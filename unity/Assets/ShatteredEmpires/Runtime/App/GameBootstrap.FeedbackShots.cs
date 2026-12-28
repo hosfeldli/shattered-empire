@@ -74,7 +74,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbair") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -118,7 +118,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "airctl" ? "fbair" : group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1167,6 +1167,33 @@ namespace SE.Runtime.App
             // teammate's base with the wall you paid for, your turret on its slot 5 and your bunker on its land; its wheel (ally_wheel_*)
             // and the one-slot wheel on an empty slot of it. A1: your Tier III base, six slot turrets and no wall: its wheel's
             // Upgrades · perimeter ring with "Build the city wall" (a1_tier3_wall_entry).
+            // airctl (2026-12-28): the 'fbair' staging (server devAirScenario.js; tools/fb-shots.mjs --scenario=air): an air wing over
+            // a ground column. The HUD with nothing selected (the air wing chip), the column and aircraft selected together (the
+            // split buttons), the aircraft split off (their order lines: escort, patrol area, hover) and the whole wing selected.
+            // With -perf-off airctl the same frames show the client as it was (the before shots).
+            if (Want("airctl"))
+            {
+                var acHome = P(fbStage?["home"]); var acCol = P(fbStage?["column"]);
+                var acGround = new System.Collections.Generic.List<int>(); var acAir = new System.Collections.Generic.List<int>();
+                if (fbStage?["ground"] is JArray acG) foreach (var t in acG) acGround.Add((int)t);
+                if (fbStage?["air"] is JArray acA) foreach (var t in acA) acAir.Add((int)t);
+                var acMid = acHome + (acCol - acHome) * .9f;
+                Cam(acMid, 6.5f, 42f, 46f); yield return Settle(6f); Cam(acMid, 6.5f, 42f, 46f);
+                if (commander != null) commander.ClearSelection();
+                yield return Wait(.6f); yield return WindowShot("airctl_hud");
+                if (commander != null)
+                {
+                    var both = new System.Collections.Generic.List<int>(acGround); both.AddRange(acAir);
+                    commander.SelectUnits(both); yield return Wait(.8f); yield return WindowShot("airctl_mixed");
+                    commander.SplitSelection(true); yield return Wait(.8f); yield return WindowShot("airctl_split");
+                    commander.ClearSelection(); yield return Wait(.3f);
+                    commander.SelectAirWing(false); yield return Wait(.8f); yield return WindowShot("airctl_wing");
+                    Cam(acCol, 3.4f, 40f, 38f); yield return Settle(1.5f); Cam(acCol, 3.4f, 40f, 38f); yield return WindowShot("airctl_wing_close");
+                    commander.ClearSelection();
+                }
+                rts.PitchOverride = -1f;
+            }
+
             if (Want("allybuild"))
             {
                 var abHome = P(fbStage?["home"]); var abAlly = P(fbStage?["ally"]);

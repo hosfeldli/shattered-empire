@@ -100,6 +100,7 @@ namespace SE.Runtime.Session
             foreach (int id in units.Selected)
             {
                 if (!units.TryGetPosition(session.Units, id, out var at)) continue;
+                if (AirOrderShown(id)) continue;   // airctl: an aircraft on an order draws that order instead (Commander.AirWing.cs)
                 legs.TryGetValue(id, out var list);
                 int head = -1;
                 if (list != null) for (int i = 0; i < list.Count; i++) if (list[i].DoneAt <= 0) { head = i; break; }

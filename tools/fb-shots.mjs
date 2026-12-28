@@ -106,6 +106,8 @@ for (const biome of biomes) {
   // --scenario=arty (fb/jank, 2026-12-27): a firing line (SP guns, mortar, tank, field gun) on a target group ('fbarty'): the SP
   // gun laying and firing close, the line at tactical and operational zoom, shells in flight (group 'arty', about 2 minutes).
   // Before frames: --perf-off=arty (the old fixed barrel lay, muzzle offsets, arcs, launch and no trail)
+  // --scenario=air (airctl, 2026-12-28): an air wing over a ground column ('fbair'): the air wing chip, the split, the order lines
+  if (arg('scenario', '') === 'air') args.push('-battle', 'fbair', '-fb-only', 'airctl');
   if (arg('scenario', '') === 'arty') args.push('-battle', 'fbarty', '-fb-only', 'arty');
   if (arg('scenario', '') === 'rubbleold') args.push('-battle', 'fbrubbleold', '-fb-only', 'rubble', '-perf-off', 'rubble');
   // --scenario=art (artaudit, 2026-12-23): every ring facility, field structure, infantry type and aircraft, settlements, point sites, a bridge (group 'art', about 4 minutes)

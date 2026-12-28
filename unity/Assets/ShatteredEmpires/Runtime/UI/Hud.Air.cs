@@ -66,6 +66,7 @@ namespace SE.Runtime.UI
             var escort = OrderButton(strip, "cover", null, "Escort",
                 "Click one of your ground units (or an ally's): the aircraft fly over it wherever it goes and attack enemies that come near it, refuelling and rearming on their own. With only aircraft selected, right-clicking a friendly ground unit does the same.",
                 () => commander.ArmAirEscort(), null);
+            if (SE.Runtime.PerfFlags.OffAirCtl) UiKit.Hide(escort);
             OrderButton(strip, "withdraw", null, "Return to base",
                 "Fly home to land, refuel and rearm. Right-click one of your airfields or headquarters to land there.",
                 () => commander.AirReturn(0), null);
@@ -80,14 +81,19 @@ namespace SE.Runtime.UI
                 patrol.EnableInClassList("selected", armed == "patrol");
                 escort.EnableInClassList("selected", armed == "escort");
             });
-            // airctl: a selection of aircraft and ground units splits in one click (or the air key, J)
-            if (commander.SelectionMixesAir(out int air, out int ground))
+            // airctl: a selection of aircraft and ground units splits in one click (or the air key, J). Its own row above the
+            // order strip: a mixed selection's strip is already full.
+            if (!SE.Runtime.PerfFlags.OffAirCtl && commander.SelectionMixesAir(out int air, out int ground) && strip.parent != null)
             {
-                UiKit.El("se-sel-cmds-divider", strip);
-                OrderButton(strip, "jet_fighter", "select_air", $"Aircraft only ({air})",
+                var split = new VisualElement();
+                split.AddToClassList("se-sel-cmds");
+                split.AddToClassList("se-sel-split");
+                strip.parent.Insert(strip.parent.IndexOf(strip), split);
+                UiKit.Text("Aircraft and ground units: split", "se-sel-split-label", split);
+                OrderButton(split, "jet_fighter", "select_air", $"Aircraft only ({air})",
                     "Keep only the aircraft of this selection, to give them their own orders. Press the key again to swap to the ground units and back.",
                     () => commander.SplitSelection(true), null);
-                OrderButton(strip, "tank", null, $"Ground units only ({ground})",
+                OrderButton(split, "tank", null, $"Ground units only ({ground})",
                     "Keep only the ground units of this selection (Shift + the air key).",
                     () => commander.SplitSelection(false), null);
             }
@@ -123,7 +129,7 @@ namespace SE.Runtime.UI
         {
             if (airWingChip == null) return false;
             var c = commander.AirWing();
-            bool show = c.Total > 0;
+            bool show = c.Total > 0 && !SE.Runtime.PerfFlags.OffAirCtl;
             UiKit.SetShown(airWingChip, show);
             if (!show) { airWingShown = -1; return false; }
             int sig = c.Total | c.Up << 8 | c.Back << 16 | (c.Servicing + c.Ready) << 24;

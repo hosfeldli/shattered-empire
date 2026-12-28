@@ -226,16 +226,27 @@ namespace SE.Runtime.Session
             routeLines.Add(InstanceData.TRS(mid, quaternion.LookRotationSafe(dir, up), new float3(width, width, len), color));
         }
 
+        /// <summary>
+        /// True for a selected own aircraft whose order DrawAirOrders draws (patrol, escort, attack, strike, return): its
+        /// server route (a patrol's racetrack, a jet's orbit legs) is left out of the ground route lines, which read as a
+        /// tangle of slabs under a wing on station.
+        /// </summary>
+        bool AirOrderShown(int id)
+        {
+            if (SE.Runtime.PerfFlags.OffAirCtl || !session.Units.TryGet(id, out var u) || !IsAircraft(u) || u.Owner != session.CivId) return false;
+            return u.AirMission >= 0 && u.AirMission != MissionOrbit;
+        }
+
         /// <summary>A dotted ring on the ground (an order's area).</summary>
         void AirAreaRing(float x, float z, float radius, float4 color, float time)
         {
             var w = session.World;
-            int n = Mathf.Clamp(Mathf.RoundToInt(radius * 2f * Mathf.PI / .5f), 12, 72);
+            int n = Mathf.Clamp(Mathf.RoundToInt(radius * 2f * Mathf.PI / .3f), 16, 96);
             float spin = time * .12f;
             for (int k = 0; k < n; k++)
             {
                 float a = spin + k * Mathf.PI * 2f / n, px = x + Mathf.Sin(a) * radius, pz = z + Mathf.Cos(a) * radius;
-                rings.Add(InstanceData.TRS(MapSpace.W(new float3(px, w.GroundHeight(px, pz) + .03f, pz)), 0, new float3(.14f), color));
+                rings.Add(InstanceData.TRS(MapSpace.W(new float3(px, w.GroundHeight(px, pz) + .03f, pz)), 0, new float3(.11f), color));
             }
         }
 
@@ -245,10 +256,12 @@ namespace SE.Runtime.Session
         /// </summary>
         void DrawAirOrders(float time)
         {
-            if (units.Selected.Count == 0 || session.Spectator) return;
+            if (units.Selected.Count == 0 || session.Spectator || SE.Runtime.PerfFlags.OffAirCtl) return;
             var w = session.World; var g = w.Grid;
             airMarkDrawn.Clear();
             int drawn = 0;
+            // line widths follow the zoom, so a line reads as a line close up and does not vanish far out
+            float lineW = Mathf.Clamp(cam.Distance * .0016f, .004f, .02f);
             foreach (int id in units.Selected)
             {
                 if (drawn >= MaxAirOrderLines) break;
@@ -261,7 +274,7 @@ namespace SE.Runtime.Session
                 {
                     // the ground mark and drop line: where over the map it flies
                     rings.Add(InstanceData.TRS(MapSpace.W(new float3(x, ground + .03f, z)), 0, new float3(.32f), AirShadowColor));
-                    AirLine(new float3(x, ground + .03f, z), new float3(x, plane.y - .08f, z), new float4(AirShadowColor.xyz, .3f), .008f);
+                    AirLine(new float3(x, ground + .03f, z), new float3(x, plane.y - .08f, z), new float4(AirShadowColor.xyz, .3f), lineW * .5f);
                 }
                 int m = u.AirMission;
                 if (m < 0 || m == MissionOrbit) continue;
@@ -273,7 +286,7 @@ namespace SE.Runtime.Session
                 { tx = g.NearX(g.CenterX(u.AirMissionTile), x); tz = g.CenterZ(u.AirMissionTile); ty = w.GroundHeight(tx, tz); }
                 else continue;
                 var color = AirOrderColor(m);
-                AirLine(plane, new float3(tx, ty + .05f, tz), color, .014f);
+                AirLine(plane, new float3(tx, ty + .05f, tz), color, lineW);
                 long key = (long)m << 40 | (uint)(unitMark ? u.AirUnit : u.AirMissionTile + (1 << 30));
                 if (!airMarkDrawn.Add(key)) continue;
                 float area = u.AirArea / 10f;

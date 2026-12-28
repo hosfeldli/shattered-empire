@@ -56,6 +56,9 @@ tanks and helicopters, any order that keeps aircraft with an army, and any feedb
   (tool chip), `Hud.Base.cs` (wheel), `Hud.cs` (tip), `FieldGuide.cs`, `Input/InputFacade.cs`, `SE.Hud.uss`;
   protocol decode: `Core/Protocol/Messages.cs`, `BinarySnapshot.cs`, `ProtocolDecoder.cs`, `Core/Units/UnitStore.cs`.
 - test: `test/airctl-2026-12-28.test.js`.
+- captures: `server/sim/devAirScenario.js` ('fbair', hooked in actionGame.stageScenario), group 'airctl' in
+  `GameBootstrap.FeedbackShots.cs`, `--scenario=air` in `tools/fb-shots.mjs`, `PerfFlags.OffAirCtl` (`-perf-off airctl`).
+- `Commander.Waypoints.cs`: one line, aircraft on a drawn air order skip the ground route lines.
 
 **Play Mode checks:** J with nothing selected (whole wing, J twice: camera), box a mixed army then J, J, Shift+J;
 the chip counts while aircraft take off, return and refuel; Escort a tank and drive it; right-click a tank with only
@@ -84,10 +87,25 @@ helicopters selected; selected aircraft show their lines and areas; attack a mov
 - `Commander.cs` / `Commander.Action.cs` / `Commander.Groups.cs` (qamove may touch selection/orders): one-line hooks.
 - `Hud.Command.cs`, `Hud.Selection.cs` area, `SE.Hud.uss` (upgrade1 moves the base perimeter bar to the bottom): the air
   wing chip lives in the bottom-right control-group row; check it does not collide with the new bottom bar.
-- `actionGame.js` airMission dispatch: one line.
+- `actionGame.js` airMission dispatch and the 'fbair' staging: one line each.
+- `Commander.Waypoints.cs` (qamove may touch routes): one line in DrawOrderRoutes (`if (AirOrderShown(id)) continue;`).
+- `GameBootstrap.FeedbackShots.cs`: the battleKey allow-list and RunOf gain 'fbair'/'airctl' (other lanes add theirs to the same lines).
 
 ## Verification
-(filled in below after the verification pass)
+- `node --test test/airctl-2026-12-28.test.js`: 4/4 pass. Air suites (action-air, air, aiair, airwing, airhimars,
+  nofuel-oneway, weather-storms, mire-air, repair-drone-team): 55/55 pass.
+- Full `npm test` (run once, before the new rules on test workers): 1000 tests, 999 pass, 0 fail (1 skipped), exit 0.
+- Unity build (BUILD_LOCK, cache server): Succeeded, 0 errors -> `D:/Projects/se_scratch/fb/player_airctl/`.
+- Captures (1920x1080, staging 'fbair' = `server/sim/devAirScenario.js`, group 'airctl',
+  `node tools/fb-shots.mjs --scenario=air`; before = same build with `--perf-off=airctl`, which turns off the chip,
+  the split row, the escort button, the air order lines and the click radius):
+  `D:/Projects/se_scratch/fb/shots_airctl/{before,after}/airctl_{hud,mixed,split,wing,wing_close}.png`.
+- Fixed after looking at the shots: (1) selected aircraft on patrol or escort drew their server routes as a tangle of
+  thick green slabs over the whole area (also in the before shots); an aircraft whose order the air overlay draws now
+  leaves its route out of the ground route lines; (2) the split buttons were pushed off the right edge of a mixed
+  selection's full order strip, so they now have their own labelled row above it; (3) the area ring dots are denser and
+  smaller so the ring reads as a ring; (4) air order line widths follow the zoom (thin slabs close up before);
+  (5) the chip's state text is 12 px (10 px was hard to read).
 
 ## Release notes
 ### Gameplay
@@ -96,5 +114,6 @@ helicopters selected; selected aircraft show their lines and areas; attack a mov
 ### Interface
 - New air wing chip at the bottom right: how many aircraft you have, how many are flying and how many are at base. Click it, or press J, to select every aircraft; press twice to bring the camera to them.
 - With aircraft and ground units selected together, J keeps only the aircraft and pressing it again swaps to the ground units (Shift+J: ground units only). The selection panel offers the same split as two buttons.
+- Selected aircraft on patrol or escort no longer draw their flight routes as a tangle of thick lines over the map.
 - Selected aircraft now show what they are doing: a line from the aircraft to its patrol area, escorted unit, target or base, the order's area on the ground, and a mark on the ground under each aircraft.
 - Aircraft are easier to click in flight, air attacks and escorts take the unit you click, and the order chip says what to click.

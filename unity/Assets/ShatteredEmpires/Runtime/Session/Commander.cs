@@ -278,7 +278,7 @@ namespace SE.Runtime.Session
                     if (!ScreenOf(s, out var sp)) continue;
                     if (box) { if (rect.Contains(sp)) units.Selected.Add(u.Id); continue; }
                     float d = (sp - mouse).sqrMagnitude;
-                    if (IsAircraft(u)) d *= AirPickScale;   // airctl: a drawn aircraft is easier to click (Commander.AirWing.cs)
+                    if (IsAircraft(u) && !SE.Runtime.PerfFlags.OffAirCtl) d *= AirPickScale;   // airctl: a drawn aircraft is easier to click (Commander.AirWing.cs)
                     if (d < bestD) { bestD = d; best = u.Id; bestType = u.TypeIndex; }
                 }
                 // Ctrl + double-click: the same type everywhere, not only on screen
