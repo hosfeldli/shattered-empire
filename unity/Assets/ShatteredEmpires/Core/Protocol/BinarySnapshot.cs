@@ -158,8 +158,9 @@ namespace SE.Core.Protocol
                     };
                     if (Uv32() != 0)
                     {
-                        int a0 = Sv32(), a1 = Sv32(); Sv32(); int a3 = Sv32(), a4 = Sv32(); Sv32(); int a6 = Sv32();
+                        int a0 = Sv32(), a1 = Sv32(), a2 = Sv32(), a3 = Sv32(), a4 = Sv32(), a5 = Sv32(), a6 = Sv32();
                         u.AirState = a0; u.Fuel = a1; u.AirMission = a3; u.AirMissionTile = a4; u.AirRadius = a6;
+                        u.AirArea = a2; u.AirUnit = a5;   // airctl 2026-12-28: order radius x 10, escorted unit / attack target
                     }
                     var h = new Held { Tile = tile, X = Sv32(), Z = Sv32(), Yaw = Sv32(), Vx = Sv32(), Vz = Sv32(), Ability = Sv32(), Altitude = Sv32() };
                     int kit = Sv32(), men = Sv32();

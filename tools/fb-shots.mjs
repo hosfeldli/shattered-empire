@@ -63,7 +63,7 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'veh') args.push('-battle', 'fbveh');
   // --scenario=deaths (fb/deaths, 2026-12-24): the 'fbveh' staging's rifle squads fight; falls through the body cam, then the bodies at six zooms (about 2 minutes)
   if (arg('scenario', '') === 'deaths') args.push('-battle', 'fbveh', '-fb-only', 'deaths');
-  // --scenario=mev (mapevents, 2026-12-22): a storm, a flood over a ford and a supply drop forced at once by a ford near your base
+  // --scenario=mev (mapevents, 2026-12-22): a storm forced over a ford near your base (floods and supply drops removed 2026-12-28)
   // ('fbmev'); --scenario=mevoff stages the same scene without the events (the before frames). Group 'mev' (about 45 s)
   if (arg('scenario', '') === 'mev') args.push('-battle', 'fbmev');
   if (arg('scenario', '') === 'mevoff') args.push('-battle', 'fbmevoff');
@@ -106,6 +106,8 @@ for (const biome of biomes) {
   // --scenario=arty (fb/jank, 2026-12-27): a firing line (SP guns, mortar, tank, field gun) on a target group ('fbarty'): the SP
   // gun laying and firing close, the line at tactical and operational zoom, shells in flight (group 'arty', about 2 minutes).
   // Before frames: --perf-off=arty (the old fixed barrel lay, muzzle offsets, arcs, launch and no trail)
+  // --scenario=air (airctl, 2026-12-28): an air wing over a ground column ('fbair'): the air wing chip, the split, the order lines
+  if (arg('scenario', '') === 'air') args.push('-battle', 'fbair', '-fb-only', 'airctl');
   if (arg('scenario', '') === 'arty') args.push('-battle', 'fbarty', '-fb-only', 'arty');
   // --scenario=upgrades (fb/upgrade1, 2026-12-28): upgraded units under fire ('fbupgrades'): the line's kit, reactive tiles and
   // active protection, smoke screens, a star shell, the headquarters' and the barracks' wheels (group 'upgrades', about 1.5 minutes)

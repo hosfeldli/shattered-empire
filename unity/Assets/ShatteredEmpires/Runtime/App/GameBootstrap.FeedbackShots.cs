@@ -74,7 +74,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -118,7 +118,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "upgrades" ? "fbupgrades" : group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "airctl" ? "fbair" : group == "upgrades" ? "fbupgrades" : group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1215,6 +1215,33 @@ namespace SE.Runtime.App
             // teammate's base with its own wall; your AA Battery (its anti-aircraft cover), bunker, anti-armour emplacement and trench
             // on its land outside the wall line; the base selected (no wheel: it is the ally's); a bunker ghost inside it (refused) and
             // outside it (allowed). A1: your Tier III base, six slot turrets and no wall: its wheel's City perimeter "Build the city wall".
+            // airctl (2026-12-28): the 'fbair' staging (server devAirScenario.js; tools/fb-shots.mjs --scenario=air): an air wing over
+            // a ground column. The HUD with nothing selected (the air wing chip), the column and aircraft selected together (the
+            // split buttons), the aircraft split off (their order lines: escort, patrol area, hover) and the whole wing selected.
+            // With -perf-off airctl the same frames show the client as it was (the before shots).
+            if (Want("airctl"))
+            {
+                var acHome = P(fbStage?["home"]); var acCol = P(fbStage?["column"]);
+                var acGround = new System.Collections.Generic.List<int>(); var acAir = new System.Collections.Generic.List<int>();
+                if (fbStage?["ground"] is JArray acG) foreach (var t in acG) acGround.Add((int)t);
+                if (fbStage?["air"] is JArray acA) foreach (var t in acA) acAir.Add((int)t);
+                var acMid = acHome + (acCol - acHome) * .9f;
+                Cam(acMid, 6.5f, 42f, 46f); yield return Settle(6f); Cam(acMid, 6.5f, 42f, 46f);
+                if (commander != null) commander.ClearSelection();
+                yield return Wait(.6f); yield return WindowShot("airctl_hud");
+                if (commander != null)
+                {
+                    var both = new System.Collections.Generic.List<int>(acGround); both.AddRange(acAir);
+                    commander.SelectUnits(both); yield return Wait(.8f); yield return WindowShot("airctl_mixed");
+                    commander.SplitSelection(true); yield return Wait(.8f); yield return WindowShot("airctl_split");
+                    commander.ClearSelection(); yield return Wait(.3f);
+                    commander.SelectAirWing(false); yield return Wait(.8f); yield return WindowShot("airctl_wing");
+                    Cam(acCol, 3.4f, 40f, 38f); yield return Settle(1.5f); Cam(acCol, 3.4f, 40f, 38f); yield return WindowShot("airctl_wing_close");
+                    commander.ClearSelection();
+                }
+                rts.PitchOverride = -1f;
+            }
+
             if (Want("allybuild"))
             {
                 var abHome = P(fbStage?["home"]); var abAlly = P(fbStage?["ally"]);
@@ -1310,22 +1337,18 @@ namespace SE.Runtime.App
             // lines log each aircraft's drawn height over the ground under it.
             // mapevents (2026-12-22): the 'fbmev' staging (server stageMapEvents; tools/fb-shots.mjs --scenario=mev, and
             // --scenario=mevoff for the same scene without events). Shots are named mev_after_* / mev_before_*: the warnings with
-            // the interface (banner, minimap marks), the ford as the water rises and once it is flooded with the column turning
-            // away, the supply crate and its smoke with your squads claiming it, and the storm at operational and strategic zoom.
+            // the interface (banner, minimap marks) and the storm at operational and strategic zoom. (The flood and the supply
+            // drop were removed 2026-12-28, and their shots with them.)
             if (Want("mev"))
             {
                 string tag = battleKey == "fbmev" ? "mev_after_" : "mev_before_";
-                var ford = P(fbStage?["ford"]); var drop = P(fbStage?["drop"]); var from = P(fbStage?["from"]);
+                var ford = P(fbStage?["ford"]); var from = P(fbStage?["from"]);
                 var fdir = fbStage?["dir"] is JObject fd ? new Vector2((float)fd["x"], (float)fd["z"]) : new Vector2(1f, 0f);
                 float across = YawAlong(-fdir.y, fdir.x), along = YawAlong(fdir.x, fdir.y);
                 float t0 = Time.realtimeSinceStartup;
                 IEnumerator At(float s) { while (Time.realtimeSinceStartup - t0 < s) yield return null; }
                 Cam(ford, 16f, along + 25f); yield return At(2.5f); Cam(ford, 16f, along + 25f);
                 yield return WindowShot(tag + "warn_ui");
-                Cam(ford, 5f, across, 30f); yield return At(4.5f); Cam(ford, 5f, across, 30f); yield return Shot(tag + "ford_rising");
-                Cam(drop, 4f, along + 40f, 32f); yield return At(7f); Cam(drop, 4f, along + 40f, 32f); yield return Shot(tag + "drop_warn");
-                Cam(ford, 5f, across, 30f); yield return At(13f); Cam(ford, 5f, across, 30f); yield return Shot(tag + "ford_flooded");
-                Cam(drop, 3.6f, along + 40f, 30f); yield return At(16f); Cam(drop, 3.6f, along + 40f, 30f); yield return Shot(tag + "drop_crate");
                 Cam(ford, 16f, along + 25f); yield return At(19f); Cam(ford, 16f, along + 25f); yield return WindowShot(tag + "live_ui");
                 Cam(ford, 22f, along); yield return Settle(1f); yield return Shot(tag + "storm_op");
                 Cam(ford, 70f, along); yield return Settle(1.5f); yield return Shot(tag + "storm_far");

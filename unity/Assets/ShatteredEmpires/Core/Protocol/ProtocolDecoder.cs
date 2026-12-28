@@ -590,6 +590,7 @@ namespace SE.Core.Protocol
             {
                 u.AirState = Int(air[0]);
                 if (air.Count > 4) { u.AirMission = Int(air[3], -1); u.AirMissionTile = Int(air[4], -1); }
+                if (air.Count > 5) { u.AirArea = Int(air[2]); u.AirUnit = Int(air[5], -1); }   // airctl 2026-12-28
                 if (air.Count > 6) u.AirRadius = Int(air[6]);
                 u.Fuel = air.Count > 1 ? Int(air[1], -1) : -1;
             }

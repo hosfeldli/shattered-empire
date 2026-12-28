@@ -80,7 +80,7 @@ export function serializeGame(g) {
       navChanges: g.nav?.changeLog || [],
       // BLIGHT survival mode (horde.js): waves, pending spawns, risings, hives, statistics and the shared flow fields
       ...(g.horde ? { horde: serializeHorde(g) } : {}),
-      // Round 4 (2026-12-22): map events (schedule, generator, running events; a live flood's hexes)
+      // Round 4 (2026-12-22): map events (schedule, generator, running storms)
       mapEvents: serializeMapEvents(g),
       // fb/matchreport (2026-12-22): the end-of-match report's record (matchReport.js; never read by the simulation)
       ...(g.matchReport ? { matchReport: g.matchReport } : {}) } } : {}),

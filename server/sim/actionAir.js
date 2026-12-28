@@ -29,13 +29,16 @@ export const AIR = {
   rearm: 6,            // seconds on the ground to rearm after the attack passes ran out (R14/R34)
   patrolRadius: 3,     // default radius of an area patrol (R14)
   maxPatrolRadius: 8,
+  escortRadius: 3.5,   // airctl 2026-12-28: an escort engages hostile ground forces this close to the escorted unit
+  escortRepath: 4,     // a helicopter or drone circling an escorted unit re-centres its circuit once the unit is this far off it
 };
 // 2026-12-18 R14 (user: "send back to base when the base is clicked on, have their movements be either strike, attack,
 // or patrol, with patrol set an area where they will engage enemies"): attack passes a jet flies before it must land
 // and rearm (R34: the bomber rearms after 3 bombing runs). Helicopters and drones have no pass count (fuel only).
 export const AIR_RUNS = { fighter: 6, bomber: 3 };
 // (appended only: the index is the snapshot's mission code. 'attack': engage one target until it dies or the passes run out)
-export const AIR_MISSIONS = ['patrol', 'route', 'intercept', 'scout', 'support', 'strike', 'return', 'orbit', 'gun_run', 'attack'];
+// airctl 2026-12-28: 'escort' (cover a friendly ground unit: fly over it as it moves and engage what comes near it)
+export const AIR_MISSIONS = ['patrol', 'route', 'intercept', 'scout', 'support', 'strike', 'return', 'orbit', 'gun_run', 'attack', 'escort'];
 // Weather and relief for aircraft (§31, W3 2026-11-17). All checks are O(1) per airborne aircraft per tick
 // (one weather-cell lookup and one elevation read at its own hex):
 //  - storm cells (weather.stormAt >= storm): aircraft do not take off from, or land at, a base under a storm
@@ -514,7 +517,8 @@ function missionScan(game, u, d, o) {
     if (u.fuel > 0) u.attack = t.id;
     return;
   }
-  if (o.kind !== 'patrol' || !o.radius || !o.point || !d.weapon || d.kamikaze || d.oneWay) return;   // the action defs carry kamikaze (oneWay was never set)
+  if (o.kind === 'escort' && !escortFollow(game, u, o)) return;
+  if (o.kind !== 'patrol' && o.kind !== 'escort' || !o.radius || !o.point || !d.weapon || d.kamikaze || d.oneWay) return;   // the action defs carry kamikaze (oneWay was never set)
   let held = u.attack ? game.units.get(u.attack) || game.buildings.get(u.attack) : null;
   if (held && (!(held.hp > 0) || distance(held, o.point) > o.radius + 1.5)) { u.attack = null; u.target = 0; held = null; }
   if (held || d.strafe || d.dogfight || u.fuel <= 0) return;   // the fighter jet hunts aircraft itself (airSuperiority.js)
@@ -528,6 +532,23 @@ function missionScan(game, u, d, o) {
     if (sc < score) { score = sc; best = v; }
   }
   if (best) u.attack = best.id;
+}
+
+// airctl 2026-12-28 (user: "There needs to be a better way to select air troops and control them"): an escort flies over
+// a friendly ground unit wherever it goes. Every 5th tick (missionScan) its point follows the unit; jets fly their oval
+// round that point by guidance (actionFlight reads the order's point live), helicopters and drones re-centre their
+// circuit once the unit has moved off it. Hostile ground forces within the order's radius of the unit are engaged like an
+// area patrol's. The unit lost (dead, or no longer friendly): the aircraft orbit where it was last. False ends the scan.
+function escortFollow(game, u, o) {
+  const v = game.units.get(o.unit);
+  if (!(v?.hp > 0) || !game.allied(u.owner, v.owner)) {
+    if (u.attack) { u.attack = null; u.target = 0; }
+    u.airOrder = { kind: 'orbit', point: { x: o.point.x, z: o.point.z }, phase: 0 };
+    return false;
+  }
+  o.point.x = v.x; o.point.z = v.z;
+  if (!FIXED_WING.has(u.type) && u.goal && !u.heliHold && distance(u.goal, o.point) > AIR.escortRepath) { u.path = []; u.goal = null; }
+  return true;
 }
 
 // ------------------------------------------------------------------ commands
@@ -619,6 +640,41 @@ export function airAttack(game, civ, air, cmd, p) {
 }
 
 /**
+ * airctl 2026-12-28 Escort: {c:'airMission', mission:'escort', units, target?, point?, radius?} - the aircraft cover one
+ * friendly ground unit (the given id, else the nearest own or allied ground unit within 1.6 of the point): they fly over
+ * it wherever it goes and engage hostile ground forces within the radius of it (AIR.escortRadius; fighter jets hunt
+ * aircraft there), refuelling and rearming on their own and coming back to it. The unit lost, they orbit where it was.
+ * One-way drones cannot escort. Reply: {escorting, target, radius}.
+ */
+export function airEscort(game, civ, air, cmd, p) {
+  let t = Number.isInteger(cmd.target) ? game.units.get(cmd.target) : null;
+  const ok = (v) => v?.hp > 0 && !v.inside && game.allied(civ.id, v.owner) && !ACTION_UNITS[v.type]?.air;
+  if (!ok(t)) t = null;
+  if (!t && p) {
+    let best = Infinity;
+    for (const v of game.movers.query(p.x, p.z, 1.6, scanNear)) {
+      if (!ok(v)) continue;
+      const sc = distance(p, v) + (v.owner === civ.id ? 0 : .3);
+      if (sc < best) { best = sc; t = v; }
+    }
+  }
+  if (!t) return { error: 'Click one of your ground units (or an ally\'s) to escort.', code: 'no_target' };
+  const r = Math.max(1.5, Math.min(AIR.maxPatrolRadius, Number(cmd.radius) > 0 ? Number(cmd.radius) : AIR.escortRadius));
+  let escorting = 0;
+  for (const u of air) {
+    const d = ACTION_UNITS[u.type];
+    if (d.kamikaze || d.oneWay || u.grounded && !game.buildings.get(u.airBase)) continue;
+    const result = moveGroup(game, [u], { x: t.x, z: t.z }, { mode: 'assault' });
+    if (result.error) continue;
+    u.airOrder = { kind: 'escort', unit: t.id, point: { x: t.x, z: t.z }, radius: r, phase: 0 };
+    u.attack = null; u.run = null; u.airResume = null; u.bingo = false;
+    escorting++;
+  }
+  if (!escorting) return { error: air.some((u) => ACTION_UNITS[u.type].kamikaze) ? 'One-way drones cannot escort.' : 'Selected aircraft cannot escort.', code: 'cannot_engage' };
+  return { escorting, target: t.id, radius: Math.round(r * 10) / 10 };
+}
+
+/**
  * R14 Patrol (area): {c:'airMission', mission:'patrol', units, point, radius} - the aircraft hold station over the circle
  * and engage hostile ground forces that enter it (missionScan; the Warthog with acquireGround), refuelling and rearming
  * on their own and coming back. The centre is pulled within fuel range like a patrol waypoint. Reply: {patrol:{patrol,
@@ -645,7 +701,11 @@ export function areaPatrol(game, civ, group, p, radius) {
   return { ...out, reply: { t: 'ack', patrol: out } };
 }
 
-/** The snapshot's air array: [state, fuel 0-255, 0, mission index, mission tile, -1, 0]. Fuel is owner-only (-1 otherwise). */
+/**
+ * The snapshot's air array: [state, fuel 0-255, radius x 10, mission index, mission tile, mission unit, route length].
+ * Fuel is owner-only (-1 otherwise). airctl 2026-12-28: slot 2 carries an area patrol's or escort's radius (x 10, 0 when
+ * none) and slot 5 the escorted unit (escort) or the target (attack), -1 when none, so the client can draw the order.
+ */
 export function airWire(u, own, game = null) {
   if (!own) return [u.grounded ? AIR_STATE.grounded : AIR_STATE.airborne, -1, 0, -1, -1, -1, 0];
   if (ACTION_UNITS[u.type]?.kamikaze) { const o = u.airOrder, p = o?.point; return [u.grounded ? AIR_STATE.grounded : AIR_STATE.airborne, -1, 0, o ? AIR_MISSIONS.indexOf(o.kind) : -1, p ? tileAt(p.x, p.z) : -1, -1, 0]; }   // no fuel on one-way drones (-1: no fuel row)
@@ -655,7 +715,9 @@ export function airWire(u, own, game = null) {
   const state = u.grounded ? fuel < 255 ? AIR_STATE.refuelling : AIR_STATE.grounded
     : fuel <= 0 ? AIR_STATE.dry : o?.kind === 'return' ? AIR_STATE.returning : AIR_STATE.airborne;
   const point = o?.kind === 'route' ? o.route[0] : o?.point;
-  return [state, fuel, 0, o ? AIR_MISSIONS.indexOf(o.kind) : -1, point ? tileAt(point.x, point.z) : -1, -1, o?.kind === 'route' ? o.route.length : 0];
+  const radius = o?.radius && (o.kind === 'patrol' || o.kind === 'escort') ? Math.round(o.radius * 10) : 0;
+  const unit = o?.kind === 'escort' ? o.unit : o?.kind === 'attack' ? o.target : -1;
+  return [state, fuel, radius, o ? AIR_MISSIONS.indexOf(o.kind) : -1, point ? tileAt(point.x, point.z) : -1, unit ?? -1, o?.kind === 'route' ? o.route.length : 0];
 }
 
 // ------------------------------------------------------------------ flak

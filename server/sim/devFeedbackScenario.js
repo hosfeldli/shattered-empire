@@ -1065,8 +1065,8 @@ export function stageCountryRoads(game) {
 // The map events (mapEvents.js) staged for captures. A fordable river stretch 6-30 units from your headquarters: a
 // column of yours (rifle squads and tanks) ordered across it, and a supply crate's landing point on dry ground beside it
 // with two of your squads waiting there; a storm front over the whole scene with two of your helicopters ordered into it.
-// 'fbmev' then forces the three events with short warnings (storm 12 s, flood 5 s, drop 10 s); 'fbmevoff' stages the same
-// scene with no events (the "before" frames). The client frames it (GameBootstrap.FeedbackShots.cs, group 'mev').
+// 'fbmev' then forces the storm with a short warning (12 s); 'fbmevoff' stages the same scene with no events (the "before"
+// frames). (The flood and the supply drop were removed 2026-12-28; the ford and the waiting squads stay as scenery.) The client frames it (GameBootstrap.FeedbackShots.cs, group 'mev').
 export function stageMapEvents(game, key) {
   const me = game.civs[0];
   game.units.clear(); game.movers.clear(); game.projectiles.clear();
@@ -1113,8 +1113,6 @@ export function stageMapEvents(game, key) {
   game.command(me.id, { c: 'patrol', units: air.map((u) => u.id), points: [f, { x: wrapX(f.x + side.x * 6), z: f.z + side.z * 6 }] });
   if (live) {
     forceMapEvent(game, MEV_KIND.STORM, { at: { x: f.x, z: f.z }, radius: 16, warn: 12, live: 240, whole: false });
-    forceMapEvent(game, MEV_KIND.FLOOD, { at: { x: f.x, z: f.z }, warn: 5, live: 240 });
-    forceMapEvent(game, MEV_KIND.DROP, { at: { x: drop.x, z: drop.z }, warn: 10, live: 240, amount: 600, res: 'materials' });
   }
   game.refreshVisibility();
   return {

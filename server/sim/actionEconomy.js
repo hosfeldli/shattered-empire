@@ -81,7 +81,7 @@ export function collectOrder(game, civ, ids, cache, queue) {
 
 /** Ground units of living civs close enough to collect from cache c, in a fixed order. */
 function collectorsAt(game, c) {
-  const reach = c.reach || CACHE_COLLECT.reach;   // a map-event supply crate is wider (mapEvents.js)
+  const reach = CACHE_COLLECT.reach;
   const near = game.movers.query(c.x, c.z, reach + .3, []).filter((u) => u.hp > 0 && !u.inside && !ACTION_UNITS[u.type].air &&
     game.civs[u.owner]?.alive && distance(c, u) <= reach + u.radius);
   return near.sort((a, b) => a.id - b.id);
@@ -97,17 +97,10 @@ function cacheStep(game, dt) {
     }
     const near = collectorsAt(game, c);
     c.collectors = near.length;
-    if (!near.length) { if (c.work) c.work = null; if (c.drop) c.contested = false; continue; }
-    // Round 4 map events (mapEvents.js): a supply drop is claimed by one side at a time (two teams on it: nobody
-    // collects, and both lose their unfinished chunk) and by at most c.crew units of each owner
-    if (c.drop) {
-      const team = game.civs[near[0].owner].team;
-      c.contested = near.some((u) => game.civs[u.owner].team !== team);
-      if (c.contested) { c.work = null; continue; }
-    }
+    if (!near.length) { if (c.work) c.work = null; continue; }
     // progress per owner present; an owner who left loses its unfinished chunk
     const count = new Map();
-    for (const u of near) count.set(u.owner, Math.min(c.crew || Infinity, (count.get(u.owner) || 0) + 1));
+    for (const u of near) count.set(u.owner, (count.get(u.owner) || 0) + 1);
     const work = {};
     for (const [owner, n] of [...count].sort((a, b) => a[0] - b[0])) work[owner] = (c.work?.[owner] || 0) + CACHE_COLLECT.rate * n * dt;
     c.work = work;

@@ -53,6 +53,7 @@ namespace SE.Runtime.Input
             new ActionDef { Id = "group_9", Label = "Control group 9 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha9 },
             new ActionDef { Id = "select_local", Label = "Select your units on screen (Ctrl: every unit; Shift adds)", Default = KeyCode.A, Wasd = KeyCode.Y },
             new ActionDef { Id = "select_type", Label = "Select every unit on screen of the selected units' types (Ctrl: whole map; Shift adds)", Default = KeyCode.Q, Wasd = KeyCode.Q },   // fb/qamove (user: "ctrl + q doesn't select all like units"): Q selects like units in both schemes; WASD select-on-screen moved to Y
+            new ActionDef { Id = "select_air", Label = "Select every aircraft (again: camera to them; with ground units selected: keep the aircraft, again swaps to the ground units; Shift: keep the ground units)", Default = KeyCode.J },
             new ActionDef { Id = "select_production", Label = "Select every production building (Ctrl: every building; Shift adds)", Default = KeyCode.E },
             new ActionDef { Id = "attack", Label = "Attack move, then click (twice: units on screen; Ctrl: whole army)", Default = KeyCode.F },
             new ActionDef { Id = "stance", Label = "Cycle stance: aggressive, defensive, hold fire", Default = KeyCode.S, Wasd = KeyCode.V },
@@ -102,10 +103,13 @@ namespace SE.Runtime.Input
         // actions whose default lands on a key the player already gave to another action start unbound instead.
         // 2026-12-12 (v7): the performance readout (F3) became a rebindable action (it was hard-wired, and F10 also hid it).
         // 2026-12-23 (v8): select the selected units' types on screen (Arrow Q / WASD Y).
-        const int BindingVersion = 9;
+        // 2026-12-28 (v9, qamove): Q is select_type in both schemes (WASD select-on-screen moves to Y).
+        // 2026-12-28 (v10, airctl): select the air wing / split air and ground (J).
+        const int BindingVersion = 10;
         static readonly string[] V6Actions = { "camera_1", "camera_2", "camera_3", "camera_4", "idle_units", "event_log", "toggle_hud" };
         static readonly string[] V7Actions = { "diagnostics" };
         static readonly string[] V8Actions = { "select_type" };
+        static readonly string[] V9Actions = { "select_air" };
         static bool migrated;
         static void Migrate()
         {
@@ -128,6 +132,7 @@ namespace SE.Runtime.Input
             PinNewActions(V7Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             PinNewActions(V8Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             if (saved < 9) UnpinSelectType();
+            PinNewActions(V9Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             PlayerPrefs.SetInt("se.keys.version", BindingVersion);
             PlayerPrefs.Save();
         }

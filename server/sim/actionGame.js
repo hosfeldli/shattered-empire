@@ -19,7 +19,7 @@ import { attackOrder, deployLine, moveGroup, ownedUnits, reachQuery, STANCES, st
 import { actionCombat, bombard, canEngage, damageActionTarget } from './actionCombat.js';
 import { burnStep } from './flames.js';   // fb/turrets: burning infantry
 import { slotWire } from './defenceSlots.js';   // fb/turrets: the empty defence slots in the site record
-import { airWire, patrolCommand, returnToBase, airAttack, areaPatrol } from './actionAir.js';
+import { airWire, patrolCommand, returnToBase, airAttack, areaPatrol, airEscort } from './actionAir.js';
 import {
   addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters, onRoad, slotTurret,
   missileCommand, openSlots, productionStep, repairFacility, startUpgrade, cancelUpgrade, train, trenchLine, trenchRoadMask, useAbility,
@@ -56,12 +56,13 @@ import { stageBattleFx } from './devBattleFxScenario.js';   // fb/battlefx: the 
 import { stageArty } from './devArtyScenario.js';   // fb/jank: the artillery captures staging
 import { stageUpgrades } from './devUpgradeScenario.js';   // fb/upgrade1: the upgrade captures staging
 import { stageQa } from './devQaScenario.js';   // fb/qamove: the behavioural UI round staging
+import { stageAir } from './devAirScenario.js';   // airctl: the air control capture staging
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
 import { lateFields, mutableCounters } from './lateFields.js';   // round 5: one hidden class for the game, nav, civs   // Scale Phase 2, round 5: the snapshot thread's unit table layout
 import { supplyStep } from './actionProduction.js';   // 2026-12-19: late-game supply growth (SUPPLY_GROWTH)
-import { mapEventsStep, mevWire, setupMapEvents } from './mapEvents.js';   // Round 4 (2026-12-22): storms, floods and supply drops
+import { mapEventsStep, mevWire, setupMapEvents } from './mapEvents.js';   // Round 4 (2026-12-22): storms (floods and supply drops removed 2026-12-28)
 import { mapEventsAI } from './actionAIEvents.js';   // ... and the AI's answers to them
 import { counterLine, noteBattle, reportStep, reportWire, tallyKill } from './matchReport.js';   // fb/matchreport: counters you can see, the match report
 
@@ -978,7 +979,7 @@ export class ActionGame extends Game {
     if (!tm) { planActionAI(this, next); mapEventsAI(this, next); return; }
     const t0 = performance.now();
     planActionAI(this, next);
-    mapEventsAI(this, next);   // Round 4: storms, floods and supply drops (actionAIEvents.js)
+    mapEventsAI(this, next);   // Round 4: storms (actionAIEvents.js)
     tm.aiPlan(next.id, performance.now() - t0);
   }
 
@@ -1235,6 +1236,7 @@ export class ActionGame extends Game {
         // R14 (2026-12-18): {mission:'return', base?} lands at the clicked own airfield / headquarters when it can take them
         if (cmd.mission === 'return') { for (const u of air) returnToBase(this, u, null, Number.isInteger(cmd.base) ? cmd.base : 0); return { returning: air.length }; }
         if (cmd.mission === 'attack') return airAttack(this, civ, air, cmd, p);
+        if (cmd.mission === 'escort') return airEscort(this, civ, air, cmd, p);   // airctl 2026-12-28: cover a friendly ground unit
         if (!p || !['patrol', 'scout', 'strike', 'intercept', 'support'].includes(cmd.mission)) return { error: 'Choose a flight objective.', code: 'no_point' };
         if (cmd.mission === 'patrol') return Number(cmd.radius) > 0 ? areaPatrol(this, civ, group, p, Number(cmd.radius)) : patrolCommand(this, civ, group, { points: [p] });
         let dispatched = 0;
@@ -1280,10 +1282,11 @@ export class ActionGame extends Game {
     if (key === 'fbclaim') return stageClaim(this);   // claimunseen 2026-12-20: a capture order on a never-seen site (fog on)
     if (key === 'fbupgrades') return stageUpgrades(this);   // fb/upgrade1 2026-12-28: upgraded units under fire, the base and barracks wheels
     if (key === 'fbqa') return stageQa(this);   // fb/qamove 2026-12-28: an idle army of 120 and two targets for the UI round (tools/qa-ui-round.ps1)
+    if (key === 'fbair') return stageAir(this);   // airctl 2026-12-28: an air wing over a ground column (the air control captures)
     if (key === 'fbarty') return stageArty(this);   // fb/jank 2026-12-27: a firing line (SP guns, mortar, tank, field gun) on a target group
     if (key === 'fbveh') return stageVehicles(this);   // vehicles 2026-12-22: every vehicle in a row (the realism pass)
     if (key === 'fbref') return stageRef(this);   // shoreline 2026-12-22: the reference views for visual reviews (a quiet sandbox, units on the coast)
-    if (key === 'fbmev' || key === 'fbmevoff') return stageMapEvents(this, key);   // mapevents 2026-12-22: a storm, a flood and a supply drop (or the scene without them)
+    if (key === 'fbmev' || key === 'fbmevoff') return stageMapEvents(this, key);   // mapevents 2026-12-22: a storm (or the scene without it)
     if (key === 'fbturret' || key === 'fbturretoff') return stageTurrets(this, key);   // mapevents 2026-12-23: the turret choice pass
     if (key === 'fbrazed' || key === 'fbrazedold' || key === 'fbrazedfix') return stageRazed(this, key);   // destroyedbase 2026-12-23: a destroyed base (before / after / restored)
     if (key === 'fbruins') return stageRuins(this);   // ruins 2026-12-22: ruined cities of each kind, units for scale, damage bands on your base

@@ -397,3 +397,11 @@
 .se-bc-alert { position: absolute; right: 44px; top: 66px; font-size: 15px; color: rgb(236, 92, 72); }
 .se-bc-exit { position: absolute; right: 40px; bottom: 28px; opacity: 0.85; }
 .se-sel-eye { margin-left: 6px; align-self: center; }
+
+/* airctl 2026-12-28: the air wing chip, first in the control-group row (Hud.Air.cs) */
+.se-group-chip.se-airwing { width: auto; min-width: 84px; padding: 0 16px 0 8px; flex-direction: row; align-items: center; }
+.se-airwing .se-chip-icon { width: 18px; height: 18px; margin-right: 5px; }
+.se-airwing-state { font-size: 12px; color: var(--se-text-dim); margin-left: 6px; }
+/* airctl: the aircraft / ground split row of a mixed selection */
+.se-sel-split { height: 34px; }
+.se-sel-split-label { font-size: 12px; color: var(--se-text-dim); margin-right: 8px; }

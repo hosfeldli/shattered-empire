@@ -31,6 +31,8 @@ namespace SE.Core.Units
             public int Id, Owner, TypeIndex, Tile, Next, Hp, Supply, Flags, Target, Formation, Veteran, Morale;
             public float Prog;
             public int AirState, AirMission, AirMissionTile, AirRadius;
+            /// <summary>airctl 2026-12-28: own aircraft order's area radius x 10 (0 none) and its unit (escorted unit or attack target; 0 or less none).</summary>
+            public int AirArea, AirUnit;
             /// <summary>Own aircraft fuel 0-255 (action RTS), -1 when unknown.</summary>
             public int Fuel;
             /// <summary>Action RTS: server stance code (0 aggressive, 1 defensive, 2 holdFire), -1 when not sent.</summary>
@@ -178,6 +180,7 @@ namespace SE.Core.Units
             u.Tile = a.Tile; u.Next = a.Next; u.Prog = a.Prog; u.Hp = a.Hp; u.Supply = a.Supply;
             u.Flags = a.Flags; u.Target = a.Target; u.Formation = a.Formation; u.Veteran = a.Veteran; u.Morale = a.Morale;
             u.AirState = a.AirState; u.AirMission = a.AirMission; u.AirMissionTile = a.AirMissionTile; u.AirRadius = a.AirRadius;
+            u.AirArea = a.AirArea; u.AirUnit = a.AirUnit;
             u.Fuel = a.Fuel; u.Stance = a.Stance;
             u.Motion = a.Motion;
         }

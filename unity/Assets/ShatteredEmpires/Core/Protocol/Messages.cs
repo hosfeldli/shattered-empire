@@ -36,6 +36,8 @@ namespace SE.Core.Protocol
         /// <summary>Aircraft state code (owner view: air[0]; others: 0 grounded, 2 airborne), -1 for ground units.</summary>
         public int AirState;
         public int AirMission, AirMissionTile, AirRadius;
+        /// <summary>airctl 2026-12-28, own aircraft: the order's area radius x 10 (air[2]: area patrol, escort; 0 none) and its unit (air[5]: the escorted unit or the attack target; 0 or less none).</summary>
+        public int AirArea, AirUnit;
         /// <summary>Action RTS: own aircraft fuel 0-255 (air[1]); -1 when not shown (enemy aircraft, ground units).</summary>
         public int Fuel;
         public WorldMotion Motion;

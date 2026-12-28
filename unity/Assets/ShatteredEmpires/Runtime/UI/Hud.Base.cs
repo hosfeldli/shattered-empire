@@ -2118,7 +2118,7 @@ namespace SE.Runtime.UI
                 });
             }
             if (types.Any(t => ProtocolDecoder.Bool(Defs?["UNITS"]?[t]?["air"])))
-                items.Add(new RadialItem { Id = "air", Icon = "airfield", Title = "Air missions", Detail = () => "Patrol, scout, intercept, support or return", Children = AirMissionItems });
+                items.Add(new RadialItem { Id = "air", Icon = "airfield", Title = "Air missions", Detail = () => "Patrol, scout, intercept, support, escort or return", Children = AirMissionItems });
             if (types.Any(t => ProtocolDecoder.Str(Defs?["UNITS"]?[t]?["move"]) == "infantry"))
                 items.Add(new RadialItem { Id = "fortify", Icon = "fortify", Title = "Dig in", Detail = () => "Brace and hold this ground",
                     Click = _ => commander.UnitCommand("fortify", null, "Digging in") });
@@ -2153,6 +2153,7 @@ namespace SE.Runtime.UI
                 ("scout", "scan", "Scout", "Fly over a point and report"),
                 ("intercept", "intercept", "Intercept", "Engage enemy aircraft near a point"),
                 ("support", "attack_move", "Support", "Attack ground targets near a point"),
+                ("escort", "cover", "Escort", "Cover one of your ground units wherever it goes"),   // airctl 2026-12-28
                 ("return", "airfield", "Return", "Return to the airfield"),
             })
             {

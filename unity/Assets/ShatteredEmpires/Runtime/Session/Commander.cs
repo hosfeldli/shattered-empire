@@ -278,6 +278,7 @@ namespace SE.Runtime.Session
                     if (!ScreenOf(s, out var sp)) continue;
                     if (box) { if (rect.Contains(sp)) units.Selected.Add(u.Id); continue; }
                     float d = (sp - mouse).sqrMagnitude;
+                    if (IsAircraft(u) && !SE.Runtime.PerfFlags.OffAirCtl) d *= AirPickScale;   // airctl: a drawn aircraft is easier to click (Commander.AirWing.cs)
                     if (d < bestD) { bestD = d; best = u.Id; bestType = u.TypeIndex; }
                 }
                 // Ctrl + double-click: the same type everywhere, not only on screen
@@ -670,6 +671,7 @@ namespace SE.Runtime.Session
             {
                 var cmd = (JObject)TargetCommand.DeepClone();
                 Bind(cmd, tile);
+                AirTargetUnderCursor(cmd);   // airctl: air attack / escort name the unit clicked (Commander.AirWing.cs)
                 if (session.ActionRts && cam.TryGround(InputFacade.MousePosition, out var p))
                 {
                     cmd["point"] = Point(p);
