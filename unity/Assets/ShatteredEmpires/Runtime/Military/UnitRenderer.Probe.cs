@@ -26,6 +26,21 @@ namespace SE.Runtime.Military
             return true;
         }
 
+        /// <summary>fb/lateperf2 (soak diagnostics): per rig role, the figures in its batch this frame, how many of them sit in
+        /// the no-shadow half, and whether the shadow half and the no-shadow half took the GPU (LOD-picking) path.</summary>
+        internal string SoldierBatchStats()
+        {
+            var sb = new System.Text.StringBuilder(160);
+            for (int r = 0; r < soldiers.Length; r++)
+            {
+                var b = soldiers[r];
+                if (b == null) continue;
+                int far = b.TotalCount - b.Count;
+                sb.Append(r).Append(':').Append(b.Count).Append('/').Append(far).Append(b.GpuPath ? "g" : "c").Append(far > 0 && b.FarHalf().GpuPath ? "g" : "c").Append(' ');
+            }
+            return sb.ToString();
+        }
+
         int probeId = -1;
         float probeAt;
         Vector2 probeAt2;

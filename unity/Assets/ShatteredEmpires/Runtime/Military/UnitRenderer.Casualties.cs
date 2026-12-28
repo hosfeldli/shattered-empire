@@ -298,6 +298,7 @@ namespace SE.Runtime.Military
         void DrawCasualties(float time, WorldModel world, Vector3 focus, float distance)
         {
             BodiesDrawn = 0;
+            if ((ProbeSkip & 4) != 0) return;   // fb/lateperf2: -perf-probe "nobodies"
             if (distance > (PerfFlags.OffDeaths ? OperationalDistance : StrategicDistance) || casualtySerial == 0) return;
             bool tactical = distance <= OperationalDistance;
             // from the operational zoom out the field thins (by seed, the same bodies stay) so it reads without clutter

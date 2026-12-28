@@ -161,13 +161,14 @@ namespace SE.Runtime.App
         // At the middle, close and tactical holds, after the settle: one category at a time left undrawn (or its shadows off)
         // for an equal window each, logging the mean GPU time and triangles of each window ("SCALE gpuprobe ..."). The
         // segment's own SCALE line is not meaningful in a probe run. Diagnostics only.
-        int gpuProbeSkip, probeState = -1, probeN;
+        int gpuProbeSkip, gpuProbeShadow, probeState = -1, probeN, probeTreeSaved = -1;
         string probeSeg;
         float probeStart;
         double probeGpu, probeTris, probeMain;
         Light[] probeSuns;
         LightShadows[] probeSunShadows;
-        static readonly string[] ProbeNames = { "base", "noterrain", "nocity", "nowarzone", "nounits", "nosoldiers", "nosoldiershadow", "nofx", "nosunshadow", "base2" };
+        static readonly string[] ProbeNames = { "base", "noterrain", "nocity", "nowarzone", "nounits", "nosoldiers", "nosoldiershadow", "nofx", "nosunshadow", "base2",
+            "nobodies", "noterrainshadow", "notreeshadow", "nocityshadow", "nowarzoneshadow", "nounitshadow" };   // fb/lateperf2: 10-15 (the soak probe)
 
         void GpuProbeStep(string segment)
         {
@@ -192,7 +193,10 @@ namespace SE.Runtime.App
         {
             probeState = state;
             gpuProbeSkip = state switch { 1 => 1, 2 => 2, 3 => 4, 4 => 8, 7 => 16, _ => 0 };
-            SE.Runtime.Military.UnitRenderer.ProbeSkip = state == 5 ? 1 : state == 6 ? 2 : 0;
+            SE.Runtime.Military.UnitRenderer.ProbeSkip = state == 5 ? 1 : state == 6 ? 2 : state == 10 ? 4 : 0;
+            gpuProbeShadow = state switch { 11 => 1, 13 => 2, 14 => 4, 15 => 8, _ => 0 };   // fb/lateperf2: one draw category's shadows off
+            if (probeTreeSaved < 0) probeTreeSaved = SE.Runtime.PerfFlags.OffTreeShadows ? 1 : 0;
+            SE.Runtime.PerfFlags.OffTreeShadows = state == 12 || probeTreeSaved == 1;
             if (probeSuns == null)
             {
                 probeSuns = System.Array.FindAll(FindObjectsByType<Light>(FindObjectsSortMode.None), l => l.type == LightType.Directional);

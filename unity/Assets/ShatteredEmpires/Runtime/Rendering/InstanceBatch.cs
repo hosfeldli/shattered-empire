@@ -193,6 +193,8 @@ namespace SE.Runtime.Rendering
             return b.center.magnitude + b.extents.magnitude;
         }
         public ShadowCastingMode Shadows = ShadowCastingMode.On;
+        /// <summary>fb/lateperf2 (-perf-probe, diagnostics only): while set, every batch drawn casts no shadow (one category at a time).</summary>
+        public static bool ProbeNoShadows;
         public bool ReceiveShadows = true;
         /// <summary>
         /// GPU buffers rotated per upload. Batches rewritten every frame (units, markers) use 3, so a
@@ -370,7 +372,7 @@ namespace SE.Runtime.Rendering
             {
                 worldBounds = b,
                 matProps = mpb,
-                shadowCastingMode = Shadows,
+                shadowCastingMode = ProbeNoShadows ? ShadowCastingMode.Off : Shadows,
                 receiveShadows = ReceiveShadows,
                 layer = layer,
             };
@@ -435,7 +437,7 @@ namespace SE.Runtime.Rendering
                 {
                     worldBounds = b,
                     matProps = mpb,
-                    shadowCastingMode = k >= lods ? ShadowCastingMode.Off : Shadows,
+                    shadowCastingMode = k >= lods || ProbeNoShadows ? ShadowCastingMode.Off : Shadows,
                     receiveShadows = ReceiveShadows,
                     layer = layer,
                 };

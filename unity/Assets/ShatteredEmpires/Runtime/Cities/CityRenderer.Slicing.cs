@@ -103,13 +103,33 @@ namespace SE.Runtime.Cities
             double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - sliceStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             jobPriorMs += ms;
             if (ms > ComposeSliceMsMax) ComposeSliceMsMax = ms;
+            if (lastSliceFrame != Time.frameCount) { lastSliceFrame = Time.frameCount; LastSliceMs = 0; LastStepMs = 0; LastStepGc = 0; }
+            LastSliceMs += ms;
             sliceActive = false;
+        }
+
+        /// <summary>fb/lateperf2 (diagnostics): compose time spent this frame, its longest single step and the collections
+        /// that finished inside that step, for the soak's hitch lines.</summary>
+        public double LastSliceMs, LastStepMs;
+        public int LastStepGc;
+        int lastSliceFrame = -1;
+        public int LastSliceFrame => lastSliceFrame;
+
+        bool TimedStep()
+        {
+            long t = System.Diagnostics.Stopwatch.GetTimestamp();
+            int g = System.GC.CollectionCount(0);
+            bool more = composeJob.MoveNext();
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            if (lastSliceFrame != Time.frameCount) { lastSliceFrame = Time.frameCount; LastSliceMs = 0; LastStepMs = 0; LastStepGc = 0; }
+            if (ms > LastStepMs) { LastStepMs = ms; LastStepGc = System.GC.CollectionCount(0) - g; }
+            return more;
         }
 
         /// <summary>Step the job until it yields over budget or ends; true when it ended.</summary>
         bool Advance()
         {
-            while (composeJob.MoveNext()) if (ComposeOverBudget) return false;
+            while (TimedStep()) if (ComposeOverBudget) return false;
             composeJob = null;
             if (jobFrames > 1) ComposeJobsSliced++;
             if (jobFrames > ComposeJobFramesMax) ComposeJobFramesMax = jobFrames;

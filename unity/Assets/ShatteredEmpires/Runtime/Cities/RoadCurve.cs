@@ -281,6 +281,7 @@ namespace SE.Runtime.Cities
         /// </summary>
         public static float RoadDistance(WorldModel w, float2 p, out float2 axis, out float half)
         {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); DistanceCalls++;   // fb/lateperf2: diagnostics (soak "roads")
             float best = float.PositiveInfinity; axis = new float2(1, 0); half = 0;
             int home = w.Grid.TileAt(p.x, p.y);
             if (home >= 0)
@@ -333,8 +334,12 @@ namespace SE.Runtime.Cities
                     if (math.distancesq(p, pts[0]) > 25f && math.distancesq(p, pts[pts.Length - 1]) > 25f && math.distancesq(p, pts[pts.Length / 2]) > 25f) continue;
                     for (int k = 0; k + 1 < pts.Length; k++) Nearest(p, pts[k], pts[k + 1], lane.Half, ref best, ref axis, ref half);
                 }
+            DistanceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
             return best;
         }
+
+        /// <summary>fb/lateperf2 (diagnostics): <see cref="RoadDistance"/> calls and Stopwatch ticks spent in them so far.</summary>
+        public static long DistanceCalls, DistanceTicks;
 
         /// <summary>A point at fraction s of the path through hex t from edge a to edge b, and its heading.</summary>
         public static void Route(WorldModel w, int t, int a, int b, float s, out float x, out float z, out float yaw)
