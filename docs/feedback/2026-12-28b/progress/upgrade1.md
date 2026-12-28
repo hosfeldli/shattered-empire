@@ -127,3 +127,22 @@ updated upgrade system."
 
 **Fixes**
 - A base with every defence slot built still offers to build or mend its walls (on the bottom bar).
+
+## Verification
+- Tests: the upgrade-related files (51 tests) pass; full `npm test`: 980 tests, 1 failure (`nofuel-oneway`: still
+  expected four R49 lines; updated to the one upgrade, passes), `test:load` passes.
+- C# checked with csc against Unity's own compile response files, then the Windows player build:
+  `D:/Projects/se_scratch/fb/player_upgrade1/` (0 errors).
+- Shots (1920×1080, `tools/fb-shots.mjs --scenario=turret`; before: player b9dc58d3 with the 0511a9a1 server):
+  `D:/Projects/se_scratch/fb/upgrade1_shots/before/turret_after_*.png` against `.../after2/turret_after_*.png`
+  (base_selected: the bar and the shorter panel; bar_paths: the path cards; wheel_paths; wheel_upgrade; wheel_slot).
+  The before files carry the scenario's own "after" tag.
+
+## Proposals for the user (not done; approve any you like)
+1. Shift-click an upgrade tile on the bar to buy it at every base that trains that unit.
+2. A brief pulse on the bar tile and on the units when an upgrade finishes (today: a toast only).
+3. Name the unit's upgrade on its hover card and selection panel ("Rifle Squad · Flamethrowers").
+4. A new turret suggests the path the base lacks (no anti-air yet → Anti-air first on the cards).
+5. The same bottom bar for a production building (its units' upgrades), so upgrades are always in one place.
+6. Rifle squad: keep Flamethrowers, or an "Assault Kit" (grenades + smoke) instead (see U1 decision).
+7. The base panel's ruin perk line is cut off at the right edge ("…build 15% fa"): wrap it to two lines.
