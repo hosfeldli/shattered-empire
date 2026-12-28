@@ -79,7 +79,7 @@ test('mutations roll by the rules: none early or on the breather wave, always on
 test('the lobby rules: blightMutations and blightModifier are named choices; the standing modifier acts on every wave', () => {
   assert.deepEqual(parseRules({ blightMutations: 'every', blightModifier: 'acid' }), { blightMutations: 'every', blightModifier: 'acid' });
   assert.deepEqual(parseRules({ blightMutations: 'rolled', blightModifier: 'none' }), {}, 'defaults are not stored');
-  assert.throws(() => parseRules({ blightModifier: 'lava' }), /Blight modifier/);
+  assert.throws(() => parseRules({ blightModifier: 'lava' }), /Black Tide modifier/);
   const g = create(5, { blightModifier: 'hides', blightMutations: 'off' }), h = g.horde;
   assert.equal(h.mod, M.MUT.hides); assert.equal(h.mrule, 'off');
   step(g, 3); quiet(g);

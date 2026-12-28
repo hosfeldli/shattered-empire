@@ -806,7 +806,7 @@ namespace SE.Runtime.UI
                             bool recommended = Recommended(m);
                             if (recommended != (pass == 0)) continue;
                             if (showAll || Seats <= 0 || m.Fits(Seats) || m.Id == Selected)
-                                Row(m.Id, m.Name, m.HordeOnly ? $"Blight co-op · 1-{m.Players}" : MapPreview.FormatLabel(m.Format) + " · designed for " + m.Players, Tip(m), recommended, m.Horde);
+                                Row(m.Id, m.Name, m.HordeOnly ? $"{ModeNames.Mode} co-op · 1-{m.Players}" : MapPreview.FormatLabel(m.Format) + " · designed for " + m.Players, Tip(m), recommended, m.Horde);
                         }
                 }
             }
@@ -821,7 +821,7 @@ namespace SE.Runtime.UI
             string fit = Seats <= 0 ? "" : Recommended(m) ? "Recommended: drawn for this format. " : m.Fits(Seats)
                 ? $"Drawn for {MapPreview.FormatLabel(m.Format)} ({m.Players} players); {Seats} play here, the spare starts stay neutral. "
                 : $"Only {m.Players} starts: choosing it switches to {MapPreview.FormatLabel(m.Format)}. ";
-            return fit + m.Description + (m.HordeOnly ? " Played only against the Blight (Survival, Holdout or Purge); the hordes come down the marked lanes." : "");
+            return fit + m.Description + (m.HordeOnly ? " Played only against " + ModeNames.EnemyLower + " (Survival, Holdout or Purge); the hordes come down the marked lanes." : "");
         }
 
         void Row(string id, string name, string mode, string tip, bool recommended, bool blight = false)
@@ -848,7 +848,7 @@ namespace SE.Runtime.UI
             if (blight)
             {
                 // a map drawn for the Blight (zombie co-op): sickly green, like the Blight HUD
-                var tag = new Label("Blight");
+                var tag = new Label(ModeNames.Mode);
                 tag.style.fontSize = 11;
                 tag.style.color = (Color)new Color32(184, 214, 76, 255);
                 tag.style.backgroundColor = (Color)new Color32(143, 174, 44, 40);

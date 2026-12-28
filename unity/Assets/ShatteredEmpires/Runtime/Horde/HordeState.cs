@@ -52,8 +52,8 @@ namespace SE.Runtime.Horde
         public static string Name(CreatureKind k) => k switch
         {
             CreatureKind.Crawler => "Crawler", CreatureKind.Husk => "Husk", CreatureKind.Spitter => "Spitter", CreatureKind.Mauler => "Mauler",
-            CreatureKind.Broodsac => "Broodsac", CreatureKind.Colossus => "Colossus", CreatureKind.Hive => "Blight Hive",
-            CreatureKind.Leaper => "Leaper", CreatureKind.Bloater => "Bloater", CreatureKind.Screamer => "Screamer", CreatureKind.Heart => "Heart of the Blight", _ => "Creature",
+            CreatureKind.Broodsac => "Broodsac", CreatureKind.Colossus => "Colossus", CreatureKind.Hive => SE.Runtime.UI.ModeNames.Hive,
+            CreatureKind.Leaper => "Leaper", CreatureKind.Bloater => "Bloater", CreatureKind.Screamer => "Screamer", CreatureKind.Heart => SE.Runtime.UI.ModeNames.Heart, _ => "Creature",
         };
     }
 
@@ -113,7 +113,7 @@ namespace SE.Runtime.Horde
         public static readonly string[] MutationNames = { "Fast Tide", "Armoured Hides", "Night of the Swarm", "Acid Rain", "Splitting Dead", "Swollen Hives" };
         public static readonly string[] MutationTexts =
         {
-            "The Mire runs a fifth faster this wave.", "Creatures and strains come a third tougher.",
+            SE.Runtime.UI.ModeNames.Enemy + " runs a fifth faster this wave.", "Creatures and strains come a third tougher.",
             "Night falls and swarms fill the sky. Bring anti-aircraft guns and machine guns.", "Corrosive rain eats at every structure while the wave lasts. Keep engineers repairing.",
             "Strains burst into three times the tar, and Brutes split in two when they fall.", "Every hive sends a quarter more strains, and the wave comes down every open approach.",
         };

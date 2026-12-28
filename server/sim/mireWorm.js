@@ -32,6 +32,7 @@ import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { emit } from './combat.js';
 import { isMire, mirePour } from './mire.js';
+import { ENEMY_NAME } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
 
 export const WORM_TYPE = 'blight_worm';
 
@@ -292,7 +293,7 @@ function rise(game, h, w, time) {
   const tile = tileAt(w.x0, w.z0);
   emit(game, { k: 'horde', o: 'worm', a: tile, b: tile, s: w.id, bx: r3(w.x0), bz: r3(w.z0), d: Math.round(w.mass), ty: 'rise' });
   for (const c of game.civs) if (!c.horde && c.alive && isFoe(game, h, w, c.id))
-    game.notify(c.id, 'The Mire has fused into a worm. It leaps over your lines and burrows under them: shell the mound.', { kind: 'war', level: 'critical', title: 'The Worm', ...(tile >= 0 && { tile }) });
+    game.notify(c.id, `${ENEMY_NAME} has fused into a worm. It leaps over your lines and burrows under them: shell the mound.`, { kind: 'war', level: 'critical', title: 'The Worm', ...(tile >= 0 && { tile }) });
   leap(game, h, w, time, w.x0, w.z0);
 }
 

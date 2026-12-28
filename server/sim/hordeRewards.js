@@ -23,6 +23,7 @@
 // Wire: rw [[civ, wave, picked, [kind index, amount, title, detail] x3]] while offers are open.
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { armyCapacity } from './actionBases.js';
+import { MODE_NAME } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
 
 export const REWARD_KINDS = ['squad', 'armour', 'cache'];
 export const REWARDS = {
@@ -133,7 +134,7 @@ export function settleRewards(game, h) {
 /** Command blightPick { i }: the player's choice of the open offer (validated; the server applies it). */
 export function blightPick(game, civ, i) {
   const h = game.horde;
-  if (!rewarding(game) || !h) return { error: 'There is no Blight reward to choose.', code: 'unavailable' };
+  if (!rewarding(game) || !h) return { error: `There is no ${MODE_NAME} reward to choose.`, code: 'unavailable' };
   const offer = h.offers?.[civ.id];
   if (!offer) return { error: 'No reward is on offer now.', code: 'none' };
   if (offer.p >= 0) return { error: 'You have already chosen this breather\'s reward.', code: 'picked' };

@@ -291,7 +291,7 @@ namespace SE.Runtime.App
             if (s.IsOutbreak)
             {
                 // a side show: one warning when the outbreak begins, no wave horns
-                if (s.WaveNo == 1 && hordeWave == 0) hordeHud?.Announce("BLIGHT OUTBREAK", "Hives have broken out of the ground. They attack whoever is nearest.", new Color(.85f, .75f, .3f), time, "THE GROUND SPLITS");
+                if (s.WaveNo == 1 && hordeWave == 0) hordeHud?.Announce(SE.Runtime.UI.ModeNames.ModeUpper + " OUTBREAK", "Hives have broken out of the ground. They attack whoever is nearest.", new Color(.85f, .75f, .3f), time, "THE GROUND SPLITS");
                 hordeWave = s.WaveNo; hordePhase = s.Phase;
                 return;
             }
@@ -308,12 +308,12 @@ namespace SE.Runtime.App
                     if (via.Length == 0) via = s.LaneNames(HordeState.LaneNext);
                     // the Mire's boss: every fifth wave part of it fuses into the Worm (server mireWorm.js)
                     bool fifth = s.WaveNo % 5 == 0;
-                    string big = "The Worm: the Mire fuses into one and leaps your lines.";
+                    string big = "The Worm: " + SE.Runtime.UI.ModeNames.EnemyLower + " fuses into one and leaps your lines.";
                     string sub = fifth ? big : s.WaveNo == 1 ? "They are coming. Hold the line." : $"{s.Total} of them. Hold the line.";
                     if (via.Length > 0) sub = fifth ? $"The Worm comes through {via}." : $"{s.Total} of them, through {via}.";
                     if (s.NightNext) sub += " They come in the dark.";   // blightatmo: a night wave
                     if (s.Mutations != 0) sub += " Mutated: " + HordeState.MutationList(s.Mutations) + ".";   // mire2
-                    hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, fifth ? "THE WORM" : "THE BLIGHT ATTACKS");
+                    hordeHud?.Announce(s.FinalWave > 0 ? $"WAVE {s.WaveNo} / {s.FinalWave}" : $"WAVE {s.WaveNo}", sub, new Color(.92f, .28f, .2f), time, fifth ? "THE WORM" : SE.Runtime.UI.ModeNames.EnemyUpper + " ATTACKS");
                 }
             }
             else if (s.Phase == HordeState.Breather && hordePhase == HordeState.Wave)
@@ -442,7 +442,7 @@ namespace SE.Runtime.App
                     case "burn":
                         fx.BlightHiveBurn(p);
                         audioDirector?.Play("blight_burn", p, 1f, 12f, 4, rts.Distance);
-                        if (e.UnitType == "blight_heart") { fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : .4f); hordeHud?.Announce("THE HEART IS BURNING", "The Blight dies with it.", new Color(.72f, .86f, .3f), time, "PURGE"); }
+                        if (e.UnitType == "blight_heart") { fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : .4f); hordeHud?.Announce("THE HEART IS BURNING", SE.Runtime.UI.ModeNames.Enemy + " dies with it.", new Color(.72f, .86f, .3f), time, "PURGE"); }
                         else if (!hordeState.IsOutbreak) hordeHud?.Announce("HIVE BURNED", $"The rot recedes. +{e.Amount} materials.", new Color(.72f, .86f, .3f), time, "OBJECTIVE");
                         break;
                     // ---- 2026-12-12: telegraphed specials, surges and breaches (docs/blight/DESIGN.md §3, server hordeCreatures.js)
@@ -519,7 +519,7 @@ namespace SE.Runtime.App
                                 fx.BlightEruption(p, 2f);
                                 fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : .25f);
                                 audioDirector?.Play("blight_worm_leap", p, 1f, 30f, 5, rts.Distance);   // blightaudio: the mass heaves up grinding
-                                hordeHud?.Announce("THE WORM", "The Mire has fused into one. It leaps your lines and burrows under them: shell the mound.", new Color(.95f, .3f, .12f), time, "BOSS");
+                                hordeHud?.Announce("THE WORM", SE.Runtime.UI.ModeNames.Enemy + " has fused into one. It leaps your lines and burrows under them: shell the mound.", new Color(.95f, .3f, .12f), time, "BOSS");
                                 break;
                             case "impact":
                                 fx.BlightEruption(p, 2.4f);
@@ -648,7 +648,7 @@ namespace SE.Runtime.App
                         // mire2: part of the wave comes round another way (the minimap pings it; the notice names the place)
                         if (hud?.Map != null && e.To >= 0) hud.Map.Ping(e.To);
                         hordeAudio?.Horn(.5f);
-                        hordeHud?.Announce("FLANK", "Part of the wave is coming round another way. Move a reserve to meet it.", new Color(.95f, .55f, .15f), time, "THE MIRE MOVES");
+                        hordeHud?.Announce("FLANK", "Part of the wave is coming round another way. Move a reserve to meet it.", new Color(.95f, .55f, .15f), time, SE.Runtime.UI.ModeNames.EnemyUpper + " MOVES");
                         break;
                     case "beat":
                         // the wave's beats (horde.js BEATS): the vanguard probes, the main body, the crest
@@ -687,7 +687,7 @@ namespace SE.Runtime.App
                                 if (near) { fx.BlightEruption(p, .8f); fx.BlightSpores(p, 1.5f); }
                                 audioDirector?.Play("blight_rise", p, .9f, 8f, 3, rts.Distance);
                                 if (hud?.Map != null) hud.Map.Ping(e.To);
-                                if (!spireWarned) { spireWarned = true; hordeHud?.Announce("SPORE SPIRE", "The Mire grows spires under your aircraft. Keep them off the slick, or shell and burn the spires.", new Color(.95f, .45f, .12f), time, "ANTI-AIR"); }
+                                if (!spireWarned) { spireWarned = true; hordeHud?.Announce("SPORE SPIRE", SE.Runtime.UI.ModeNames.Enemy + " grows spires under your aircraft. Keep them off the slick, or shell and burn the spires.", new Color(.95f, .45f, .12f), time, "ANTI-AIR"); }
                                 break;
                             case "die":
                                 if (BlightFx) mireSpires?.NoteDeath(e.Shooter, time);   // blightfx: it slumps and withers
@@ -736,7 +736,7 @@ namespace SE.Runtime.App
                     if ((movesAnnounced & (1 << kind)) == 0)
                     {
                         movesAnnounced |= 1 << kind;
-                        hordeHud?.Announce(MireMoves.Titles[kind], MireMoves.Counters[kind], new Color(.95f, .55f, .15f), time, "THE MIRE MOVES");
+                        hordeHud?.Announce(MireMoves.Titles[kind], MireMoves.Counters[kind], new Color(.95f, .55f, .15f), time, SE.Runtime.UI.ModeNames.EnemyUpper + " MOVES");
                     }
                     break;
                 case 1:

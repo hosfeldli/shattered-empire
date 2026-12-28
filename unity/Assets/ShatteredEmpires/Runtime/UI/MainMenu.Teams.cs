@@ -129,7 +129,7 @@ namespace SE.Runtime.UI
         {
             int squad = SquadOf(format);
             int allies = watching ? squad : squad - 1;
-            var card = TeamCard(skirmishAiList, SquadColor, watching ? "The squad" : "Your squad", "allied against the Mire", "se-team-card--squad");
+            var card = TeamCard(skirmishAiList, SquadColor, watching ? "The squad" : "Your squad", "allied against " + ModeNames.EnemyLower, "se-team-card--squad");
             if (!watching) YouRow(card, SquadColor);
             for (int i = 0; i < allies && i < skirmish.Ais.Count; i++)
             {
@@ -146,10 +146,10 @@ namespace SE.Runtime.UI
                 AddButton(card, watching ? "Add an AI commander" : "Add an AI ally", () => SetSkirmishFormat(SquadFormat(squad + 1)),
                     "Another AI base beside yours, on your side (up to eight in a squad)");
             MireCard(skirmishAiList, skirmish.Rules, squad == 1 && !watching ? "You alone against every wave. Add an AI ally to share the walls."
-                : "Every seat above fights on one side. The Mire is the only enemy.");
+                : "Every seat above fights on one side. " + ModeNames.Enemy + " is the only enemy.");
             if (skirmishSides != null)
-                skirmishSides.text = squad == 1 ? (watching ? "One AI commander against the Mire" : "Solo against the Mire")
-                    : $"{squad} commanders allied against the Mire" + (watching ? "" : $" · you and {allies} AI {(allies == 1 ? "ally" : "allies")}");
+                skirmishSides.text = squad == 1 ? (watching ? "One AI commander against " + ModeNames.EnemyLower : "Solo against " + ModeNames.EnemyLower)
+                    : $"{squad} commanders allied against {ModeNames.EnemyLower}" + (watching ? "" : $" · you and {allies} AI {(allies == 1 ? "ally" : "allies")}");
         }
 
         // ---- two teams
@@ -223,12 +223,12 @@ namespace SE.Runtime.UI
                 if (Members(lists, t) < 4)
                     AddButton(card, "Add AI", () => { var l = TeamLists(ts); l[team].Add(new AiSeatOption { Difficulty = "adaptive", Personality = "random" }); ApplyTeams(l); },
                         $"Another AI on Team {t + 1} (up to four a side)");
-                if (versus) Line("Holds its own walls against the Mire", "se-team-card-note", card);
+                if (versus) Line("Holds its own walls against " + ModeNames.EnemyLower, "se-team-card-note", card);
                 if (t == 0) Line("vs", "se-team-vs", skirmishAiList);
             }
             if (skirmishSides != null)
                 skirmishSides.text = (watching ? $"{perTeam[0]} v {perTeam[1]} AI nations" : $"{perTeam[0]} v {perTeam[1]} · Team 1 is yours") +
-                    (versus ? " · both teams against the Mire, and the Mire's spite against each other" : "") + MapStartsNote(format);
+                    (versus ? " · both teams against " + ModeNames.EnemyLower + ", and its spite against each other" : "") + MapStartsNote(format);
         }
 
         // ---- free for all: every nation for itself
@@ -277,14 +277,14 @@ namespace SE.Runtime.UI
             int myTeam = r.You >= 0 && r.You < r.Seats.Count ? r.Seats[r.You].Team : -1;
             if (coop)
             {
-                var card = TeamCard(lobbySeats, SquadColor, "The squad", "everyone allied against the Mire", "se-team-card--squad");
+                var card = TeamCard(lobbySeats, SquadColor, "The squad", "everyone allied against " + ModeNames.EnemyLower, "se-team-card--squad");
                 for (int i = 0; i < r.Seats.Count; i++)
                 {
                     if (!r.Seats[i].Closed) perTeam[0]++;
                     else if (i < 63) closedMask |= 1UL << i;
                     SeatRow(r, i, card, random, true);
                 }
-                MireCard(lobbySeats, rules, "Every seat fights on one side; the Mire is the only enemy. Teams do not matter in this mode.");
+                MireCard(lobbySeats, rules, "Every seat fights on one side; " + ModeNames.EnemyLower + " is the only enemy. Teams do not matter in this mode.");
                 return;
             }
             bool ffa = teamSize == 1 && teams > 2;
@@ -305,7 +305,7 @@ namespace SE.Runtime.UI
                     else if (i < 63) closedMask |= 1UL << i;
                     SeatRow(r, i, team, random);
                 }
-                if (r.Objective == "horde") Line("Holds its own walls against the Mire", "se-team-card-note", team);
+                if (r.Objective == "horde") Line("Holds its own walls against " + ModeNames.EnemyLower, "se-team-card-note", team);
                 if (!ffa && t + 1 < teams) Line("vs", "se-team-vs", lobbySeats);
             }
         }

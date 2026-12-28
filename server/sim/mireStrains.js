@@ -80,11 +80,11 @@ export const STRAINS = {
 };
 const BIT = { brute: 1, spitter: 2, bulwark: 4, delver: 8, swarm: 16 };
 const NOTICE = {
-  brute: ['Mire Brute', 'A Brute walks with the tide and smashes your walls and guns. Small arms barely scratch it: bring anti-tank weapons and tanks, and kill it before it reaches the line.'],
-  spitter: ['Mire Spitter', 'Spitters hang back in the slick and lob tar over it at your troops and guns; the tar lands alive. Outrange them with artillery and mortars, or move off the marked ground.'],
-  bulwark: ['Mire Bulwark', 'A plated Bulwark leads the tide and shields the mass round it from your fire. Kill it first: anti-tank guns, artillery and tanks. Fire still burns what it shields.'],
-  delver: ['Mire Delver', 'A Delver is tunnelling under your line toward your rear. Watch the moving mound: it surfaces with a pool of the Mire beside your guns and factories. Keep a mobile reserve inside the walls.'],
-  swarm: ['Mire Swarm', 'A Swarm flies straight over your walls at your guns and factories. Only anti-aircraft guns, flak, autocannons and machine guns bring it down well.'],
+  brute: ['Brute', 'A Brute walks with the tide and smashes your walls and guns. Small arms barely scratch it: bring anti-tank weapons and tanks, and kill it before it reaches the line.'],
+  spitter: ['Spitter', 'Spitters hang back in the slick and lob tar over it at your troops and guns; the tar lands alive. Outrange them with artillery and mortars, or move off the marked ground.'],
+  bulwark: ['Bulwark', 'A plated Bulwark leads the tide and shields the mass round it from your fire. Kill it first: anti-tank guns, artillery and tanks. Fire still burns what it shields.'],
+  delver: ['Delver', 'A Delver is tunnelling under your line toward your rear. Watch the moving mound: it surfaces with a pool of tar beside your guns and factories. Keep a mobile reserve inside the walls.'],
+  swarm: ['Swarm', 'A Swarm flies straight over your walls at your guns and factories. Only anti-aircraft guns, flak, autocannons and machine guns bring it down well.'],
 };
 const PH_WALK = 0, PH_WIND = 1, PH_DIG = 2, PH_RISE = 3;
 const r2 = (n) => Math.round(n * 100) / 100;

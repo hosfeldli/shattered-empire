@@ -26,9 +26,10 @@
 // and the standing ones. Saved with the horde state (plain numbers).
 
 import { hash2 } from './rng.js';
+import { ENEMY_NAME } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
 
 export const MUTATIONS = [
-  { key: 'fast', name: 'Fast Tide', from: 2, text: 'The Mire runs a fifth faster this wave.' },
+  { key: 'fast', name: 'Fast Tide', from: 2, text: `${ENEMY_NAME} runs a fifth faster this wave.` },
   { key: 'hides', name: 'Armoured Hides', from: 5, text: 'Creatures and strains come a third tougher.' },
   { key: 'swarm', name: 'Night of the Swarm', from: 6, text: 'Night falls and swarms fill the sky. Bring anti-aircraft guns and machine guns.' },
   { key: 'acid', name: 'Acid Rain', from: 6, text: 'Corrosive rain eats at every structure while the wave lasts. Keep engineers repairing.' },

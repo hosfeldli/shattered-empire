@@ -29,7 +29,7 @@ namespace SE.Runtime.Horde
         public static readonly string[] Titles = { "FLANK SURGE", "BREACH PILE", "TENDRIL LUNGE", "TAR VOLLEY" };
         public static readonly string[] Counters =
         {
-            "The Mire is swinging round to your weakest side. Keep a mobile reserve and defend every approach.",
+            SE.Runtime.UI.ModeNames.Enemy + " is swinging round to your weakest side. Keep a mobile reserve and defend every approach.",
             "It is piling up against your line to climb over it. Shell or burn the mound before it crests.",
             "The slick lashes out at exposed guns and support units. Screen them with infantry; fire at the bulge.",
             "A tall pile is coiling to fling tar over your walls. Put artillery on the piles.",

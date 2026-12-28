@@ -76,7 +76,7 @@ namespace SE.Runtime.UI
 
             // head: title, legend, peak
             var head = El("se-report-head", parent);
-            L(blight ? "ARMIES AND THE MIRE" : "ARMY VALUE", "se-post-chart-title se-report-title", head);
+            L(blight ? "ARMIES AND " + ModeNames.EnemyUpper : "ARMY VALUE", "se-post-chart-title se-report-title", head);
             var legend = El("se-report-legend", head);
             foreach (var s in chart.Series)
             {
@@ -85,7 +85,7 @@ namespace SE.Runtime.UI
                 string name = CivName(s.id);
                 L(s.you ? "You" : name.Length > 16 ? name.Substring(0, 15) + "…" : name, "se-report-chip-text", chip);
             }
-            if (chart.Mire != null) { var chip = El("se-report-chip", legend); El("se-report-swatch se-report-swatch--mire", chip); L("The Mire", "se-report-chip-text", chip); }
+            if (chart.Mire != null) { var chip = El("se-report-chip", legend); El("se-report-swatch se-report-swatch--mire", chip); L(ModeNames.Enemy, "se-report-chip-text", chip); }
             L($"peak {Value(peak)}", "se-post-chart-meta", head);
 
             // the chart, with its number badges and axis labels laid over it
@@ -141,7 +141,7 @@ namespace SE.Runtime.UI
             var right = El("se-report-col", cols);
             if (blight)
             {
-                L("THE MIRE", "se-report-col-title", right);
+                L(ModeNames.EnemyUpper, "se-report-col-title", right);
                 int last = chart.Waves.Count > 0 ? chart.Waves[chart.Waves.Count - 1].w : 0;
                 float mirePeak = 0; if (chart.Mire != null) foreach (var x in chart.Mire) mirePeak = Mathf.Max(mirePeak, x);
                 var row0 = El("se-report-row", right);
@@ -156,7 +156,7 @@ namespace SE.Runtime.UI
                             string k = ProtocolDecoder.Str(o["k"], "");
                             counts[k] = counts.TryGetValue(k, out var c) ? (c.n + 1, c.first) : (1, ProtocolDecoder.Float(o["t"]));
                         }
-                if (counts.Count == 0) L("The Mire came straight on: no big moves.", "se-report-empty", right);
+                if (counts.Count == 0) L(ModeNames.Enemy + " came straight on: no big moves.", "se-report-empty", right);
                 foreach (var kv in counts)
                 {
                     var row = El("se-report-row", right);

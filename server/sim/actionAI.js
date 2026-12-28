@@ -31,6 +31,7 @@ import { EARLY, ecoUpgrades, energyFlush, grabOutposts, settleEarly, waitingCity
 import { perkValue } from './ruinPerks.js';   // fb/ruinperks: ruin perks in the expansion choice
 import { ENDGAME, decided, nearestOnward, stagingHome } from './endgame.js';   // fb/endgame (2026-12-24): a dominant AI finishes the match
 import { coalitionStep, frontIds, inPact, openFront, rankDistance, runFront } from './lateFronts.js';   // ffapace (2026-12-23): second fronts, objectives by ground route, rivals allying against a runaway leader
+import { HIVE_NAME } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 /**
@@ -568,7 +569,7 @@ function blightStep(game, civ, owned, enemy, home, p) {
         if (p.troops?.length) { const s = new Set(p.hiveStrike.ids); p.troops = p.troops.filter((id) => !s.has(id)); }
         if (game.sees(civ, hive)) game.command(civ.id, { c: 'attack', target: hive.id, units: p.hiveStrike.ids });
         else moveGroup(game, group, hive, { mode: 'assault' });
-        note(game, p, 'Strike on a Blight hive.');
+        note(game, p, `Strike on a ${HIVE_NAME}.`);
       }
     }
   }

@@ -399,7 +399,7 @@ namespace SE.Runtime.UI
             ("domination", "Destroy every rival headquarters."),
             ("control", "Hold most of the command zones for a while."),
             ("operation", "Secure the operation's objective first."),
-            ("horde", "Blight: fight waves of infected creatures; choose the mode and difficulty below. The format sets the squad (1v1 solo, 2v2 with an ally)."),
+            ("horde", ModeNames.Mode + ": fight waves of tar and the creatures in it; choose the mode and difficulty below. The format sets the squad (1v1 solo, 2v2 with an ally)."),
         };
 
         static string HelpFor((string id, string text)[] table, string id)
@@ -655,7 +655,7 @@ namespace SE.Runtime.UI
             s.Sketch = s.Map == "custom" ? skirmishSketch?.Encode() : null;
             SaveSetup(kind);
             LaunchLabel = SetupSummary(kind);
-            SetStatus(kind == "watch" ? "Starting the AI match…" : kind == "blight" ? "The Mire is gathering…" : "Starting the skirmish…");
+            SetStatus(kind == "watch" ? "Starting the AI match…" : kind == "blight" ? ModeNames.Enemy + " is gathering…" : "Starting the skirmish…");
             game.StartCampaign(s);
         }
 
@@ -665,8 +665,8 @@ namespace SE.Runtime.UI
         {
             SaveSetup("blight");
             pendingBlightLobby = true;
-            LaunchLabel = "Blight co-op lobby";
-            SetStatus("Opening a Blight lobby…");
+            LaunchLabel = ModeNames.Mode + " co-op lobby";
+            SetStatus("Opening a " + ModeNames.Mode + " lobby…");
             game.HostMultiplayer(2, "random", "2v2");
         }
 
@@ -983,7 +983,7 @@ namespace SE.Runtime.UI
             browseNote.text = shown == 0 ? "No public lobbies right now. Host one and set it to Public, or join a friend by code." : $"{shown} public lobb{(shown == 1 ? "y" : "ies")} · updated every few seconds";
         }
 
-        static readonly (string id, string text)[] VictoryHelpShort = { ("domination", "Domination"), ("control", "Territory"), ("operation", "Operation"), ("horde", "Blight") };
+        static readonly (string id, string text)[] VictoryHelpShort = { ("domination", "Domination"), ("control", "Territory"), ("operation", "Operation"), ("horde", ModeNames.Mode) };
 
         void UpdateMultiplayer()
         {
@@ -1421,7 +1421,7 @@ namespace SE.Runtime.UI
                 // who is ready, in words (the per-row icon is small): "2 of 3 players ready"
                 string readyText = humans > 1 ? $" · {readyHumans} of {humans} players ready" : "";
                 bool squadOnly = BlightCoop(r.Objective, MatchRulesOptions.FromJson(r.Rules));
-                lobbySides.text = (squadOnly ? perTeam[0] + " in the squad against the Mire" : SidesText(perTeam, format.StartsWith("ffa", StringComparison.Ordinal))) + readyText +
+                lobbySides.text = (squadOnly ? perTeam[0] + " in the squad against " + ModeNames.EnemyLower : SidesText(perTeam, format.StartsWith("ffa", StringComparison.Ordinal))) + readyText +
                     (isHost ? " · Close leaves an empty seat out (uneven sides)" : "") +
                     (lm != null && lm.Players > r.Seats.Count ? $" · {lm.Name} has {lm.Players} starts; the spare ones stay neutral" : "");
             }

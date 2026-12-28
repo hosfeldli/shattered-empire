@@ -1,3 +1,4 @@
+import { ENEMY_NAME } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
 // Base menu rework (2026-11-20, docs/gameplay-overhaul/BASE_MENU_REWORK.md): the data tables of the per-building
 // upgrades. No imports (actionDefinitions re-exports them and sends them to clients). Every upgrade is a mechanic with a
 // visual (`kit`: the equipment bit drawn by the client, unit record extra[7]; bits 24-25 the kit's look, 3 (full) once
@@ -38,7 +39,7 @@ export const UNIT_UPGRADES = {
   // kit on the model, or its own effect). The reasoning per unit: docs/feedback/2026-12-28b/progress/upgrade1.md.
   // ---- Barracks ----
   // R47 / flame2: the flame troopers carry a rifle too and fire the flamer as an extra weapon when a target is close
-  rifle_squad: upgrade('flame', 'Flamethrowers', KIT.flame, 'Three men carry flamethrowers: a short flame cone that sets the ground alight. The Blight will not cross it.',
+  rifle_squad: upgrade('flame', 'Flamethrowers', KIT.flame, 'Three men carry flamethrowers: a short flame cone that sets the ground alight. ' + ENEMY_NAME + ' will not cross it.',
     { flame: { men: 3, reach: 2.4, burn: 9 } }, 1.2),
   anti_armor: upgrade('camo', 'Ghillie Ambush', KIT.camo, 'Hidden after 4 s still and silent; the first volley from hiding hits 50% harder.', { camo: { delay: 4, ambush: 1.5 } }),
   mortar_team: upgrade('smoke', 'Smoke Rounds', KIT.ammo, 'Every 20 s a smoke round: a 12 s screen over the target. Enemies in it are blind and cannot shoot out.',

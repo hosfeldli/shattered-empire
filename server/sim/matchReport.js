@@ -29,6 +29,7 @@ import { emit } from './combat.js';
 import { WEAPON_KEYS } from './weapons.js';
 import { centerOf, distance } from './actionNavigation.js';
 import { directRecap } from './matchRecap.js';   // fb/cinecam: the end-of-match recap's director
+import { ENEMY_LOWER } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
 
 // (actionAIComposition's unitValue and edge, repeated here: importing the AI from combat would close an import cycle)
 const unitValue = (t) => { const d = ACTION_UNITS[t], c = d?.cost || {}; return ((c.materials || 0) + 2 * (c.energy || 0)) / (d?.batch || 1); };
@@ -93,7 +94,7 @@ const PLURAL = {
   repair_drone_team: 'repair drone teams', repair_drone: 'repair drones', field_gun: 'field guns', mech_infantry: 'mechanized infantry', tank: 'tanks', sp_artillery: 'SP guns',
   air_defense: 'AA vehicles', missile_battery: 'missile batteries', helicopter: 'helicopters', fighter: 'Warthogs', jet_fighter: 'fighter jets',
   bomber: 'bombers', oneway_drone: 'strike drones', autonomous_tank: 'autonomous tanks', recon_drone: 'recon drones',
-  defence: 'defences', mire: 'the Mire',
+  defence: 'defences', mire: ENEMY_LOWER,
 };
 /** A unit type's plural for the summaries (falls back on its name). */
 export const plural = (t) => PLURAL[t] || (ACTION_UNITS[t]?.name ? ACTION_UNITS[t].name.toLowerCase() + 's' : 'units');

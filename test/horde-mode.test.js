@@ -171,9 +171,9 @@ test('rules: Blight mode, difficulty and outbreak are named choices; defaults ar
   const { parseRules, normalizeRules, describeRules } = await import('../server/sim/matchRules.js');
   assert.deepEqual(parseRules({ blightMode: 'holdout', blightDifficulty: 'nightmare' }), { blightMode: 'holdout', blightDifficulty: 'nightmare' });
   assert.deepEqual(parseRules({ blightMode: 'survival', blightDifficulty: 'veteran', blightOutbreak: 'off' }), {});
-  assert.throws(() => parseRules({ blightMode: 'zombies' }), /Blight mode must be one of/);
+  assert.throws(() => parseRules({ blightMode: 'zombies' }), /Black Tide mode must be one of/);
   assert.equal(normalizeRules({ blightOutbreak: 'high' }).blightOutbreak, 'high');
-  assert.match(describeRules({ blightMode: 'purge' }), /Blight: mode purge/);
+  assert.match(describeRules({ blightMode: 'purge' }), /Black Tide: mode purge/);
 });
 
 test('difficulty tiers: harder tiers bring bigger budgets, tougher creatures, a higher cap and a better score', () => {

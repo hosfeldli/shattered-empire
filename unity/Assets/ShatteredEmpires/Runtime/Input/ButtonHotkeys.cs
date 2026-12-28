@@ -13,7 +13,7 @@ namespace SE.Runtime.Input
     ///  - Interface buttons (UI Toolkit <see cref="Button"/>s of the HUD and the menus) are found by a scan of the live
     ///    panels every two seconds (<see cref="ButtonHotkeyDriver"/>). Their id is "ui:" + group + ":" + the button's
     ///    name, label, tooltip or icon, with numbers and costs stripped, so "Train (3)" and "Train (4)" are one button.
-    ///    An option inside a segmented control is named after the label in front of the control ("Victory=Blight").
+    ///    An option inside a segmented control is named after the label in front of the control ("Victory=Black Tide").
     ///  - Wheel commands (<see cref="SE.Runtime.UI.RadialMenu"/> items) register when a ring is laid out, as
     ///    "wheel:" + the item id with numeric parts removed ("train:rifle_squad"); a bound key runs the item while it
     ///    is on the open ring (with the wheel's own checks: disabled items explain why).

@@ -93,7 +93,7 @@ namespace SE.Runtime.UI
                 result = won ? "Victory" : "Overrun";
                 string mode = ProtocolDecoder.Str(run["mode"], "survival"), tier = ProtocolDecoder.Str(run["diff"], "veteran");
                 static string Cap(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
-                string blight = "Blight " + Cap(mode) + ", " + Cap(tier) + $" · wave {ProtocolDecoder.Int(run["wave"])} · score {ProtocolDecoder.Int(run["score"]):N0}";
+                string blight = ModeNames.Mode + " " + Cap(mode) + ", " + Cap(tier) + $" · wave {ProtocolDecoder.Int(run["wave"])} · score {ProtocolDecoder.Int(run["score"]):N0}";
                 string runHow = ProtocolDecoder.Str(run["how"], "");
                 how = (runHow.Length > 0 ? runHow + " · " : "") + blight;
             }
