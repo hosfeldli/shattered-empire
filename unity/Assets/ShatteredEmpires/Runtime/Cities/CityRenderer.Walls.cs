@@ -483,6 +483,23 @@ namespace SE.Runtime.Cities
                 float yaw = a + (Hash(seed, k + 703) - .5f) * .9f;
                 var tilt = math.mul(quaternion.RotateY(MapSpace.Yaw(yaw)), math.mul(quaternion.RotateX(outward * (1.35f + .25f * Hash(seed, k + 704))), quaternion.RotateZ((Hash(seed, k + 705) - .5f) * .35f)));
                 float pw = .08f + .05f * Hash(seed, k + 706), ph = WallH[li] * (.55f + .3f * Hash(seed, k + 707));
+                if (!PerfFlags.OffRubble2)
+                {
+                    // polishfx: the panel snapped into two or three shorter pieces, each settled at its own angle and
+                    // propped on the next, instead of one big flat slab lying on the ground
+                    int bits = Hash(seed, k + 720) < .5f ? 2 : 3;
+                    float seg = ph / bits;
+                    for (int b = 0; b < bits; b++)
+                    {
+                        float hb = Hash(seed, k * 4 + b + 721);
+                        var pa = at + Polar(a) * (outward * seg * b * 1.06f) + Tan(a) * ((hb - .5f) * pw * .5f);
+                        if (OverWater(pa)) continue;
+                        var rot = math.mul(quaternion.RotateY(MapSpace.Yaw(yaw + (hb - .5f) * .7f)), math.mul(quaternion.RotateX(outward * (1.05f + .5f * Hash(seed, k * 4 + b + 722))), quaternion.RotateZ((Hash(seed, k * 4 + b + 723) - .5f) * .9f)));
+                        PutRot(Part.Concrete, new float3(pa.x, Ground(pa.x, pa.y) - .004f + .01f * b * hb, pa.y), rot, new float3(pw * (.7f + .3f * hb), seg * (.78f + .18f * Hash(seed, k * 4 + b + 724)), WallT[li] * .5f),
+                            math.lerp(BarrierConcrete, new float3(.42f, .38f, .33f), .45f + .1f * b) * memory * (.78f + .16f * hb));
+                    }
+                }
+                else
                 PutRot(Part.Concrete, new float3(at.x, y - .002f, at.y), tilt, new float3(pw, ph, WallT[li] * .5f), math.lerp(BarrierConcrete, new float3(.42f, .38f, .33f), .45f) * memory * (.8f + .14f * Hash(seed, k + 708)));   // dust- and soot-stained, not the clean wall face
                 // the panel's rebar torn out along its broken edge
                 for (int s = 0; s < 2; s++)
