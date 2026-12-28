@@ -199,8 +199,9 @@ export function trenchCover(g, u, from, indirect) {
     const [ax, ay] = xy(u.tile), [bx0, by] = xy(from);
     const bx = bx0 + Math.round((ax - bx0) / P) * P;
     const vx = bx - ax, vy = by - ay, l = Math.hypot(vx, vy) || 1;
-    // occupants who captured the works face the other way: their front is the trench's rear
-    const sign = u.owner === f.owner ? 1 : -1;
+    // occupants who captured the works face the other way: their front is the trench's rear (fb/allybuild: a teammate's
+    // troops in a trench an ally dug face the same way as its digger)
+    const sign = u.owner === f.owner || g.allied?.(u.owner, f.owner) ? 1 : -1;
     const cos = sign * (vx * f.fx + vy * f.fy) / l;
     c = cos > 0.5 ? spec.front : cos > -0.5 ? spec.flank : spec.rear;
   }

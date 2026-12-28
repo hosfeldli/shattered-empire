@@ -15,6 +15,7 @@ import { onEstablished, townIncome } from './ruinPerks.js';   // fb/ruinperks
 import { raiseWalls, wallBreaches, wallBuilt, wallRadius, wallsRaised, wallWork } from './cityWalls.js';   // fb/citywalls
 import { WALLS } from './actionDefinitions.js';   // fb/citywalls
 import { GATE_SLOTS, defenceSlots, slotBlock, slotPiece } from './defenceSlots.js';   // fb/turrets
+import { allyBuilder } from './allyBuild.js';   // fb/allybuild: allies build defences in each other's territory
 
 const ERA = [0, 1, 2, 4];
 export const canPay = (civ, cost) => ACTION_RESOURCES.every((key) => civ.res[key] >= (cost[key] || 0));
@@ -176,18 +177,19 @@ export function influenceRing(game, civ) {
   byCiv.rings.set(civ.id, ring);
   return ring;
 }
-/** A build site counts as known when it is visible now or lies in your own territory. */
-const known = (game, civ, t) => !!civ.visible[t] || game.world.owner[t] === civ.id;
+/** A build site counts as known when it is visible now or lies in your own territory (fb/allybuild: or a teammate's). */
+const known = (game, civ, t) => !!civ.visible[t] || game.world.owner[t] === civ.id || allyBuilder(game, civ, game.world.owner[t]);
 /** Build-wheel ground: your own territory, and for defenses (def.defense) and neutral infrastructure (def.neutral,
- *  W2 2026-11-17: radar / repair posts) also neutral ground; never another player's land. */
-export const placeableBy = (game, civ, def, t) => { const o = game.world.owner[t]; return o === civ.id || !!(def.defense || def.neutral) && o < 0; };
+ *  W2 2026-11-17: radar / repair posts) also neutral ground and (fb/allybuild) a teammate's territory; never a rival's land. */
+export const placeableBy = (game, civ, def, t) => { const o = game.world.owner[t]; return o === civ.id || !!(def.defense || def.neutral) && (o < 0 || allyBuilder(game, civ, o)); };
 /** The price of a build-wheel structure at a tile: defenses and neutral infrastructure outside the ring of influence
  *  cost DEFENSE_INFLUENCE.factor ×. */
 export function fieldCost(game, civ, type, tile) {
   const def = ACTION_BUILDINGS[type];
   // R10 (2026-12-18): defences are cheaper for a side far behind while it is under attack (actionAIAdaptive.siegeDiscount)
   const off = def?.defense && civ.siegeShield < 1 && game.time - (civ.underAttackAt ?? -1e9) < 60 ? civ.siegeShield : 1;
-  if (!(def?.defense || def?.neutral) || tile < 0 || influenceRing(game, civ)[tile] <= DEFENSE_INFLUENCE.reach)
+  // fb/allybuild: a teammate's territory counts as inside the ring (no surcharge for helping an ally's defences)
+  if (!(def?.defense || def?.neutral) || tile < 0 || influenceRing(game, civ)[tile] <= DEFENSE_INFLUENCE.reach || allyBuilder(game, civ, game.world.owner[tile]))
     return { cost: off < 1 && def?.cost ? Object.fromEntries(Object.entries(def.cost).map(([k, v]) => [k, Math.ceil(v * off)])) : def?.cost, surcharge: 1 };
   const f = DEFENSE_INFLUENCE.factor;
   return { cost: Object.fromEntries(Object.entries(def.cost).map(([k, v]) => [k, Math.ceil(v * f * off)])), surcharge: f };
@@ -198,7 +200,9 @@ export function fieldCost(game, civ, type, tile) {
  *  'ring' (New Base). */
 export const PLACEMENT_REASONS = {
   hidden: 'Scout the construction site so it is currently visible.',
-  territory: 'Build only on your own territory or neutral ground, never in another player\'s territory.',
+  territory: 'Build only on your own or a teammate\'s territory or neutral ground, never in a rival\'s territory.',
+  // fb/allybuild: on a teammate's ground a structure keeps out of the ally's way (allyClear)
+  ally: 'Keep clear of your ally\'s wall line, defence slots and roads.',
   base: 'Too close to a base or outpost: keep its command zone and approaches clear.',
   pad: 'Keep clear of the base\'s building pads.',
   trench: 'A trench already runs here.',
@@ -218,7 +222,7 @@ const refuse = (code, error = PLACEMENT_REASONS[code]) => ({ error, code });
 
 /** Refusals the server resolves by moving the structure to the nearest valid spot nearby (2026-11-18). Never
  *  snapped: hidden, territory, base, enemy (the player must choose again), and funds. */
-const SNAP_CODES = new Set(['road', 'slope', 'blocked', 'water', 'trench', 'pad', 'forest', 'mountain']);
+const SNAP_CODES = new Set(['road', 'slope', 'blocked', 'water', 'trench', 'pad', 'forest', 'mountain', 'ally']);
 // Snap rule (contract mirrored by the client preview, CONSTRUCTION_DESIGN.md): the candidates are the centres of the
 // hexes within PLACEMENT.snapHexes (2) of the requested hex, the requested hex's own centre included, ordered by
 // straight-line distance from the requested point (rounded to 1e-6), ties broken by the lowest tile id. The first
@@ -303,7 +307,7 @@ export function constructDefense(game, civ, type, point, preview = false, yaw = 
   // its defenses); neutral ground must still be scouted.
   if (tile < 0 || !known(game, civ, tile)) return refuse('hidden');
   if (!placeableBy(game, civ, def, tile)) return def.defense || def.neutral
-    ? { error: `${def.defense ? 'Defenses' : 'This structure'} go${def.defense ? '' : 'es'} on your own territory or neutral ground, never in another player's territory.`, code: 'territory' }
+    ? { error: `${def.defense ? 'Defenses' : 'This structure'} go${def.defense ? '' : 'es'} on your own or a teammate's territory or neutral ground, never in a rival's territory.`, code: 'territory' }
     : { error: 'Build only inside your own territory.', code: 'territory' };
   if (def.newBase) return placeNewBase(game, civ, type, tile, preview);
   // 2026-11-18: a refusal the ground can resolve (SNAP_CODES: a road, a slope, an overlap, water, a trench, a pad)
@@ -335,7 +339,8 @@ export function constructDefense(game, civ, type, point, preview = false, yaw = 
 
 const round3 = (v) => Math.round(v * 1000) / 1000;
 const SNAPPED_TEXT = { road: 'kept off the road', slope: 'moved to level ground', blocked: 'moved to clear ground', water: 'moved out of the water',
-  trench: 'moved off the trench', pad: 'kept clear of the building pads', forest: 'moved out of the dense forest', mountain: 'moved off the mountain' };
+  trench: 'moved off the trench', pad: 'kept clear of the building pads', forest: 'moved out of the dense forest', mountain: 'moved off the mountain',
+  ally: 'kept clear of your ally\'s wall line, slots and roads' };
 
 /** Why a build-wheel structure (not a New Base) cannot stand at `point` (a refusal with code), or null. */
 export function siteRefusal(game, civ, def, type, point, yaw, pending) {
@@ -351,6 +356,8 @@ export function siteRefusal(game, civ, def, type, point, yaw, pending) {
     s.slots && s.owner >= 0 && s.hq && game.hostile(civ.id, s.owner) && distance(s, point) < P.hostileHq + def.radius)) return refuse('base');
   if (game.sites.some((s) => s.slots && s.parcels.some((p) => distance(p, point) < def.radius + P.parcelMargin))) return refuse('pad');
   if (game.fieldworks.has(tile)) return refuse('trench');
+  // fb/allybuild: on a teammate's ground, out of the ally's way
+  if (game.world.owner[tile] !== civ.id && game.world.owner[tile] >= 0 && allyClear(game, game.world.owner[tile], point, def.radius)) return refuse('ally');
   // 2026-11-18: every defense keeps off roads (offset beside them, never rerouting them)
   if (def.defense && onRoad(game, point.x, point.z, def.radius)) return refuse('road');
   const ground = groundRefusal(game, point.x, point.z, def.radius);
@@ -364,6 +371,7 @@ export function siteRefusal(game, civ, def, type, point, yaw, pending) {
       if (t < 0) return refuse('blocked');
       if (!known(game, civ, t)) return refuse('hidden');
       if (!placeableBy(game, civ, def, t)) return refuse('territory', 'The rotated footprint crosses into another player\'s territory.');
+      if (game.world.owner[t] !== civ.id && game.world.owner[t] >= 0 && allyClear(game, game.world.owner[t], { x, z }, .03)) return refuse('ally');
       if (t !== tile && game.fieldworks.has(t)) return refuse('trench');
       const edge = groundRefusal(game, x, z, .025, 1);
       if (edge) return refuse(edge);
@@ -372,6 +380,33 @@ export function siteRefusal(game, civ, def, type, point, yaw, pending) {
   }
   if (game.hasEnemyAt({ ...point, radius: P.contest }, civ.id)) return refuse('enemy');
   return null;
+}
+
+/**
+ * fb/allybuild: whether a structure of radius r at `point`, on ground teammate `owner` holds, would stand in the ally's
+ * way: on the wall line of one of the ally's bases (the ring its City perimeter lays, a band either side), on one of its
+ * empty defence slots, or on a road the ally is building (its pending road projects; built roads are refused for every
+ * defence already). Its pads and hubs are kept clear by the common rules (siteRefusal 'base', 'pad').
+ */
+const ALLY_WALL_BAND = .5, ALLY_SLOT_CLEAR = .45, ALLY_SITE_REACH = 6;
+export function allyClear(game, owner, point, r) {
+  for (const s of game.sites) {
+    if (!s.slots || s.owner !== owner || !s.hq) continue;
+    const d = distance(s, point);
+    if (d > ALLY_SITE_REACH) continue;
+    if (Math.abs(d - wallRadius(s)) < r + ALLY_WALL_BAND) return true;
+    const p = s.defSlots?.p || [];
+    for (let i = 0; i < p.length; i++) if (p[i] && distance({ x: p[i][0], z: p[i][1] }, point) < r + ALLY_SLOT_CLEAR && !slotPiece(game, s, i + 1)) return true;
+  }
+  const reach = (r + PLACEMENT.roadClear) ** 2;
+  for (const p of game.roadProjects || []) {
+    if (p.owner !== owner || p.kind === 'terrain' || !p.edges?.length) continue;
+    for (const e of p.edges) {
+      const a = centerOf(e.a), b = centerOf(e.b), ax = point.x + dxBetween(point.x, a.x);
+      if (segDistSq(point.x, point.z, ax, a.z, ax + dxBetween(a.x, b.x), b.z) < reach) return true;
+    }
+  }
+  return false;
 }
 
 // New Base (build wheel): own territory, on or beside a road, NEW_BASE_GAP from every base site, 3.5 from
@@ -459,6 +494,7 @@ export function advanceBase(game, civ, site) {
  */
 export function fortifyBase(game, civ, site) {
   const hq = headquarters(game, site);
+  if (site?.slots && site.owner !== civ.id && allyBuilder(game, civ, site.owner)) return allyWalls(game, civ, site, hq);   // fb/allybuild
   if (!site?.slots || site.owner !== civ.id || !hq?.done) return { error: 'Select an operational headquarters.' };
   if (hq.project) return { error: 'Finish the current headquarters project first.' };
   const missing = GATE_SLOTS.filter((slot) => !slotPiece(game, site, slot));
@@ -480,6 +516,28 @@ export function fortifyBase(game, civ, site) {
   if (wall.pieces) wallWork(game, civ, site, { duration: CITY_DEFENSES.time });
   hq.project = { kind: 'perimeter', total: CITY_DEFENSES.time, left: CITY_DEFENSES.time };
   return { placed: plans.length, skipped: missing.length - plans.length, walls: wall.pieces };
+}
+
+/**
+ * fb/allybuild: command baseDefenses { site } at a teammate's base: the builder pays for the ally's city wall (the whole
+ * ring when it has none, else its breaches), at the price the owner would pay. The pieces are the base owner's (the ring
+ * is one structure bound to its headquarters: gates open to the owner's side, it falls with the headquarters). No
+ * headquarters project: the ally's own projects are never held up. The gate turrets go up one slot at a time
+ * (perimeterTurret), owned by whoever builds them.
+ */
+function allyWalls(game, civ, site, hq) {
+  if (!hq?.done) return { error: 'Your ally\'s base has no operational headquarters.', code: 'hq' };
+  const owner = game.civs[site.owner];
+  const wall = wallWork(game, owner, site, { preview: true });
+  if (!wall.pieces) return wallBreaches(game, site) ? { error: 'Hostile troops stand in the breaches: drive them off before mending the wall.', code: 'contested' }
+    : { error: 'Your ally\'s walls stand. Build turrets on its empty defence slots instead.', code: 'complete' };
+  const error = affordable(civ, wall.cost); if (error) return error;
+  const what = site.wall ? 'mending the walls' : 'building the city wall';
+  pay(civ, wall.cost);
+  wallWork(game, owner, site, { duration: CITY_DEFENSES.time });
+  game.notify(owner.id, `${civ.name} is ${what} of ${site.name}.`, { kind: 'building', tile: site.tile });
+  game.notify(civ.id, `${site.name}: ${what} of your ally's base (${wall.pieces} piece${wall.pieces === 1 ? '' : 's'}).`, { kind: 'building', tile: site.tile });
+  return { placed: 0, skipped: 0, walls: wall.pieces, ally: site.owner };
 }
 
 /** The gate turrets (slots 5, 6) a base lacks: what a City perimeter rebuild would lay besides the breaches (the AI's price). */
@@ -511,6 +569,8 @@ export function slotTurret(game, civ, siteId, slot) {
   const t = addFacility(game, civ, site, 'city_turret', tileAt(point.x, point.z), { point, duration: PERIMETER_POST.time });
   t.perimeterSlot = slot;
   game.notify(civ.id, `${site.name}: a perimeter turret is going up on defence slot ${slot}.`, { kind: 'building', tile: t.tile });
+  // fb/allybuild: at a teammate's base the owner hears who is building on its slot
+  if (site.owner !== civ.id) game.notify(site.owner, `${civ.name} is building a turret on defence slot ${slot} of ${site.name}.`, { kind: 'building', tile: t.tile, quiet: true });
   return { id: t.id };
 }
 
@@ -839,8 +899,9 @@ export function trenchLine(game, civ, points, reverse, preview, { anywhere = fal
     let code = null;
     if (p.tile < 0 || p.tile >= N) code = 'ground';
     else if (game.world.road[p.tile] && (game.world.river[p.tile] || game.world.lake[p.tile] || isWater(game.world.terr[p.tile]))) code = 'bridge';
-    // 2026-11-17: trenches may be dug on your own or neutral ground, never in another player's territory
-    else if (!anywhere && game.world.owner[p.tile] >= 0 && game.world.owner[p.tile] !== civ.id) { code = 'territory'; outside++; }
+    // 2026-11-17: trenches may be dug on your own or neutral ground, never in another player's territory (fb/allybuild:
+    // a teammate's ground too; the trench is the digger's, its engineers dig it)
+    else if (!anywhere && game.world.owner[p.tile] >= 0 && game.world.owner[p.tile] !== civ.id && !allyBuilder(game, civ, game.world.owner[p.tile])) { code = 'territory'; outside++; }
     else if (!civ.visible[p.tile]) code = 'hidden';
     else if (game.fieldworks.has(p.tile)) code = 'dug';
     else {
@@ -855,7 +916,7 @@ export function trenchLine(game, civ, points, reverse, preview, { anywhere = fal
   const cost = { materials: valid.length * 35 };
   if (!valid.length) {
     const code = Object.entries(why).sort((x, y) => y[1] - x[1])[0]?.[0];
-    const error = code === 'territory' ? "Trenches go on your own territory or neutral ground, never in another player's territory."
+    const error = code === 'territory' ? "Trenches go on your own or a teammate's territory or neutral ground, never in a rival's territory."
       : code === 'bridge' ? 'A trench cannot be dug through a bridge: draw the line on dry ground.'
       : code === 'blocked' ? `The trench line runs through ${blockedBy}: draw it around the structure.`
       : code === 'hidden' ? 'Scout the trench line so its ground is currently visible.'

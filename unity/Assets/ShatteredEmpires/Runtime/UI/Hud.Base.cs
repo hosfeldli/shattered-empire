@@ -402,6 +402,9 @@ namespace SE.Runtime.UI
                     if (commander.SelectedDefenceSlot > 0 && s.Operational) return "dslot:" + s.Id + ":" + commander.SelectedDefenceSlot;
                     return s.Headquarters == 0 ? "ruin:" + s.Id : s.Operational ? "base:" + s.Id : "rebuild:" + s.Id;
                 }
+                // fb/allybuild: a teammate's operational base: its empty slot clicked, or the ally's-base wheel (Hud.AllyBase.cs)
+                if (session.Objectives.TryGetValue(commander.SelectedObjective, out var ally) && ally.Operational && IsAllyBase(ally))
+                    return commander.SelectedDefenceSlot > 0 ? "dslot:" + ally.Id + ":" + commander.SelectedDefenceSlot : "ally:" + ally.Id;
                 return "";
             }
             if (commander.SelectedBuildings.Count > 0)
@@ -431,6 +434,7 @@ namespace SE.Runtime.UI
             if (string.IsNullOrEmpty(subject) || session.Spectator) return;
             if (subject.StartsWith("base:") && int.TryParse(subject.Substring(5), out int baseId)) OpenBaseWheel(baseId);
             else if (subject.StartsWith("ruin:") && int.TryParse(subject.Substring(5), out int ruinId)) OpenRuinWheel(ruinId);
+            else if (subject.StartsWith("ally:") && int.TryParse(subject.Substring(5), out int allyId)) OpenAllyBaseWheel(allyId);   // fb/allybuild
             else if (subject.StartsWith("dslot:"))
             {
                 var parts = subject.Split(':');
@@ -1069,9 +1073,11 @@ namespace SE.Runtime.UI
             item.Progress = () => PerimeterProject(HqOf(siteId).Project) ? HqOf(siteId).WorksPct / 100f : -1f;
             if (PerimeterWorkDue(site))
             {
+                // fb/allybuild (A1): the gate turrets' share plus the wall's price (it read 0 with both gate turrets standing)
+                var wallCost = WallWorkCost(site);
                 item.Cost = new JObject
                 {
-                    ["materials"] = Mathf.CeilToInt(ProtocolDecoder.Float(def?["cost"]?["materials"], 200) * missing / pieces),
+                    ["materials"] = Mathf.CeilToInt(ProtocolDecoder.Float(def?["cost"]?["materials"], 200) * missing / pieces) + ProtocolDecoder.Int(wallCost?["materials"]),
                     ["energy"] = Mathf.CeilToInt(ProtocolDecoder.Float(def?["cost"]?["energy"], 50) * missing / pieces)
                 };
                 item.Seconds = ProtocolDecoder.Int(def?["time"], 25);

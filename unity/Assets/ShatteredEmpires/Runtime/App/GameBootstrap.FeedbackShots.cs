@@ -74,7 +74,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -118,7 +118,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1160,6 +1160,48 @@ namespace SE.Runtime.App
                 yield return Restage("fbwallsbreach");
                 if (fbStage?["breach"] is JObject) { var br = P(fbStage["breach"]); Cam(br, 2.6f, 60f, 30f); yield return Settle(1.5f); yield return Shot("walls_breach"); yield return Views("breach", br); }
                 if (fbStage?["rock"] is JObject) { var rk = P(fbStage["rock"]); Cam(rk, 1.6f, 40f, 28f); yield return Settle(2f); yield return Shot("rocks_close"); Cam(rk, 5f, 40f, -1f); yield return Settle(1f); yield return Shot("rocks_tactical"); }
+                rts.PitchOverride = -1f;
+            }
+
+            // fb/allybuild (2026-12-28): the 'fbally' staging (server devAllyScenario.js; tools/fb-shots.mjs --scenario=ally). A2: your
+            // teammate's base with the wall you paid for, your turret on its slot 5 and your bunker on its land; its wheel (ally_wheel_*)
+            // and the one-slot wheel on an empty slot of it. A1: your Tier III base, six slot turrets and no wall: its wheel's
+            // Upgrades · perimeter ring with "Build the city wall" (a1_tier3_wall_entry).
+            if (Want("allybuild"))
+            {
+                var abHome = P(fbStage?["home"]); var abAlly = P(fbStage?["ally"]);
+                int abAllyId = fbStage?["ally"]?["id"] != null ? (int)fbStage["ally"]["id"] : 0, abHomeId = fbStage?["home"]?["id"] != null ? (int)fbStage["home"]["id"] : 0;
+                Debug.Log("FB-SHOTS allybuild staged " + fbStage);
+                Cam(abAlly, 7f, 35f, 40f); yield return Settle(3f); Cam(abAlly, 7f, 35f, 40f); yield return Shot("ally_base_tactical");
+                if (fbStage?["turret"] is JObject abT) { var tp = P(abT); Cam(tp, 1.8f, 35f, 30f); yield return Settle(1.5f); Cam(tp, 1.8f, 35f, 30f); yield return Shot("ally_turret_close"); }
+                if (fbStage?["bunker"] is JObject abB) { var bp = P(abB); Cam(bp, 1.9f, 35f, 30f); yield return Settle(1.5f); Cam(bp, 1.9f, 35f, 30f); yield return Shot("ally_bunker_close"); }
+                if (hud != null && abAllyId != 0)
+                {
+                    Cam(abAlly, 7f, 35f, 45f); yield return Settle(1.5f);
+                    if (commander != null) commander.SelectObjective(abAllyId);
+                    yield return Wait(.8f);
+                    hud.FbOpenAllyBase(abAllyId); yield return Wait(.6f);
+                    hud.FbHover("allywall"); yield return Wait(.8f); yield return WindowShot("ally_wheel_wall");
+                    int abSlot = fbStage?["slot"]?["slot"] != null ? (int)fbStage["slot"]["slot"] : 1;
+                    hud.FbHover("dslot:" + abSlot); yield return Wait(.6f); yield return WindowShot("ally_wheel_slots");
+                    hud.FbClose(); if (commander != null) commander.ClearSelection(); yield return Wait(.4f);
+                    if (fbStage?["slot"] is JObject abS)
+                    {
+                        var sp = P(abS);
+                        Cam(abAlly + (sp - abAlly) * .5f, 6f, 35f, 45f); yield return Settle(1.2f);
+                        hud.FbOpenSlot((int)abS["site"], (int)abS["slot"]); yield return Wait(.6f);
+                        hud.FbHover("dslot:" + (int)abS["slot"]); yield return Wait(.8f); yield return WindowShot("ally_wheel_one_slot");
+                        hud.FbClose(); yield return Wait(.3f);
+                    }
+                }
+                if (hud != null && abHomeId != 0)
+                {
+                    Cam(abHome, 7f, 35f, 45f); yield return Settle(2f); Cam(abHome, 7f, 35f, 45f); yield return Shot("a1_tier3_base");
+                    hud.FbOpenBase(abHomeId); yield return Wait(.6f);
+                    hud.FbEnter("upgrades"); yield return Wait(.5f);
+                    hud.FbHover("perimeter"); yield return Wait(.8f); yield return WindowShot("a1_tier3_wall_entry");
+                    hud.FbClose(); yield return Wait(.3f);
+                }
                 rts.PitchOverride = -1f;
             }
 
