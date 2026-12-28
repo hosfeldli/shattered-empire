@@ -450,4 +450,76 @@ float4 MireCarpet(float2 p, float t, float agit, out float glow, out float rnd)
     rnd = o.w;
     return float4(lerp(.45, o.x, keep), o.yz * keep, keep);
 }
+
+// ------------------------------------------------------------------ the tar (mire2, 2026-12-28)
+// The user: the slick should be "living, glossy, viscous", not leaf shells. A thick tar surface in metres (p): broad
+// swells that heave, ropy folds that creep along the flow (pahoehoe: slow and heavy, never water ripples), and bubbles
+// that swell, pop and leave a widening ring with a breath of ember from under the crust. Analytic gradients (no extra
+// evaluations); the small detail fades out by pixel size like the carpet did. Returns (height 0..1, gradient (metres),
+// detail kept 0..1); glow = the bubbles' ember as they pop; rnd = the bubble cell's random.
+float4 MireTar(float2 p, float t, float agit, float2 flow, out float glow, out float rnd)
+{
+    float2 fw = fwidth(p);
+    float px = max(fw.x, fw.y);
+    float keep = saturate(1.5 - px * .9);
+    glow = 0; rnd = .5;
+    // broad swells (8 m), heaving slowly
+    float3 sw = MireNoiseD(p * .125 + float2(t * .021, -t * .017));
+    float h = sw.x * .45;
+    float2 g = sw.yz * .125 * .45;
+    [branch] if (keep < .02) return float4(.45 + (h - .22) * .6, g, 0);
+    // folds across the flow: a slow creep, warped so they wrinkle and rope instead of lining up
+    float fs = length(flow);
+    float2 fd = fs > .04 ? flow / fs : normalize(float2(.6, .8) + (sw.yz - .5) * .8);
+    float3 wn = MireNoiseD(p * .31 + 5.3);
+    float lam = 2.6, k = 6.2832 / lam;
+    float ph = dot(p, fd) * k + wn.x * 5.0 - t * (.25 + .35 * agit);
+    float sf = sin(ph), cf = cos(ph);
+    float fold = (.5 + .5 * sf);
+    fold = fold * fold;                                  // narrow ropes, broad troughs
+    float2 dph = fd * k + wn.yz * .31 * 5.0;
+    float2 gf = (.5 + .5 * sf) * cf * dph;               // d(fold)/dp
+    float foldK = .32 * keep * (.55 + .45 * saturate(fs * 2.5 + .3));
+    h += fold * foldK; g += gf * foldK;
+    // bubbles in 2.4 m cells: one swells for most of its cycle, pops, and its ring spreads and fades
+    float2 q = p / 2.4, ip = floor(q);
+    float bubK = keep * saturate(1.4 - px * 1.6);
+    [branch] if (bubK > .02)
+    {
+        [unroll] for (int j = 0; j <= 1; j++)
+        [unroll] for (int i = 0; i <= 1; i++)
+        {
+            float2 cc = floor(q + float2(i, j) - .5);
+            float2 hh = MireH2(cc + 31.7);
+            float period = 3.5 + 4.0 * hh.y;
+            float life = frac(t / period + hh.x);
+            float2 ctr = cc + .25 + hh * .5;
+            float2 d = (q - ctr) * 2.4;                  // metres
+            float r2 = dot(d, d);
+            float rad = .25 + .45 * hh.x;
+            if (life < .86)
+            {
+                // swelling: a glossy dome
+                float rr = rad * (.25 + .75 * smoothstep(0, .86, life));
+                float dome = saturate(1 - r2 / (rr * rr));
+                float dh = sqrt(dome) * .42 * bubK;
+                if (dome > 0) { h += dh; g += -d / (rr * rr) / max(sqrt(dome), .05) * .42 * bubK; }
+            }
+            else
+            {
+                // popped: a ring spreading out, a breath of ember at the centre
+                float u = (life - .86) / .14;
+                float rr = rad * (.6 + 2.2 * u), dist = sqrt(r2);
+                float w = .12 + .1 * u;
+                float ring = saturate(1 - abs(dist - rr) / w) * (1 - u);
+                h += ring * .16 * bubK;
+                g += (dist > 1e-3 ? d / dist : 0) * -sign(dist - rr) / w * (1 - u) * .16 * bubK * step(.001, ring);
+                float pop = saturate(1 - dist / (rad * .8)) * (1 - u) * (1 - u);
+                if (pop > glow) { glow = pop; rnd = hh.y; }
+            }
+        }
+    }
+    glow *= bubK;
+    return float4(saturate(h), g, keep);
+}
 #endif
