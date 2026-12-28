@@ -576,6 +576,7 @@ namespace SE.Runtime.Session
                     Ring(c.x, c.z, .22f, Amber);
                 }
             }
+            if (Current == Mode.Target) DrawFieldFeel(Ring, Line, (x, z) => At(x, z), time);   // fb/buildfeel: a dragged line's spots, the snap guide
             // 2026-11-19 (NUKES.md): aiming a strategic missile shows its blast from the server's definition (MISSILE
             // core / radius): the red inner circle is total destruction, the amber outer one where the falloff ends
             if (Current == Mode.Target && ProtocolDecoder.Str(TargetCommand?["c"]) == "missileLaunch" && cam.TryGround(InputFacade.MousePosition, out var aim))
@@ -715,6 +716,7 @@ namespace SE.Runtime.Session
 
         string ActionModeHint()
         {
+            if (FieldLineActive) return FieldLineHint();   // fb/buildfeel: a line of defences being dragged
             if (Current == Mode.Target && nukeFriendlies > 0 && ProtocolDecoder.Str(TargetCommand?["c"]) == "missileLaunch")
             {
                 if (nukeHintCount != nukeFriendlies) { nukeHintCount = nukeFriendlies; nukeHint = $"Warning: {nukeFriendlies} of your or your allies' units and structures are inside the blast. The warhead will hit them too."; }

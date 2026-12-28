@@ -227,18 +227,27 @@ namespace SE.Runtime.Session
             fieldToolSerial++; fieldAnswered = false; fieldBuildInFlight = false; fieldPreviewType = null;
             FieldPreviewSnapped = false; FieldPreviewCode = null; FieldPreviewFresh = false; FieldPreviewCost = null; FieldPreviewNote = null;
             FieldPreviewReason = "Checking the footprint…";
+            fieldYawManual = false; fieldPress = false; FieldLineActive = false; fieldLine.Clear(); fieldLineState.Clear(); fieldGuide = false;   // fb/buildfeel
         }
 
         void UpdateFieldPreview(float time, bool overUi)
         {
             cam.PlacementRotation = Current == Mode.Target && ProtocolDecoder.Str(TargetCommand?["c"]) == "fieldBuild";
+            // fb/buildfeel: a press, drag and release lays a line of the armed defence (Commander.BuildFeel.cs)
+            if (cam.PlacementRotation && FieldLineTick(time, overUi)) return;
             if (Current != Mode.Target || ProtocolDecoder.Str(TargetCommand?["c"]) != "fieldBuild" || overUi || !cam.TryGround(InputFacade.MousePosition, out var point))
             { FieldPreviewParcel = null; fieldPreviewType = null; FieldPreviewCost = null; FieldPreviewNote = null; FieldPreviewSnapped = false; FieldPreviewFresh = false; return; }
-            if (InputFacade.Action("rotate_left")) FieldYaw -= Mathf.PI / 12;
-            if (InputFacade.Action("rotate_right")) FieldYaw += Mathf.PI / 12;
+            if (InputFacade.Action("rotate_left")) { FieldYaw -= Mathf.PI / 12; fieldYawManual = true; }
+            if (InputFacade.Action("rotate_right")) { FieldYaw += Mathf.PI / 12; fieldYawManual = true; }
             FieldYaw = Mathf.Atan2(Mathf.Sin(FieldYaw), Mathf.Cos(FieldYaw));
             var g = session.World.Grid;
             string type = Option;
+            // fb/buildfeel: lined up beside a neighbouring defence (its facing too), else facing out from your base until you rotate it
+            if (BuildFeelOn)
+            {
+                if (LineSnap(type, ref point, out float rowYaw)) { if (!fieldYawManual) FieldYaw = rowYaw; }
+                else if (!fieldYawManual) FieldYaw = AutoFieldYaw(point);
+            }
             FieldPreviewCursor = point;
 
             bool sameAsk = fieldAnswered && fieldAnswerType == type && Mathf.Abs(FieldYaw - fieldAnswerYaw) <= .001f;
@@ -330,6 +339,8 @@ namespace SE.Runtime.Session
                 bool moved = ProtocolDecoder.Bool(r.Raw?["snapped"]) || ProtocolDecoder.Bool(r.Raw?["placement"]?["snapped"]);
                 string why = ProtocolDecoder.Str(r.Raw?["reason"], ProtocolDecoder.Str(r.Raw?["placement"]?["reason"], null));
                 Say(moved ? "Construction started · " + SnapDone(why) : "Construction started", true, Time.unscaledTime);
+                // fb/buildfeel: the spot is stamped (the ghost settles, a thud and dust) where the server put it
+                SE.Runtime.Cities.CityRenderer.StampPlacement(ProtocolDecoder.Float(r.Raw?["placement"]?["x"], p.x), ProtocolDecoder.Float(r.Raw?["placement"]?["z"], p.z), DefRadius(type) * 2f, true);
                 if (!keep && serial == fieldToolSerial && Current == Mode.Target) Cancel();
             });
             // the spot just used is taken now: ask again (with Shift the next click there snaps beside it)

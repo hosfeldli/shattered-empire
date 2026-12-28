@@ -1548,7 +1548,11 @@ namespace SE.Runtime.App
                             audioDirector?.Construction(2, at, rts.Distance);   // fixall: construction sounds
                         }
                     }
-                    else if (e.Kind >= 3) audioDirector?.Construction(e.Kind, at, rts.Distance);   // fixall: hammering, the crane
+                    else if (e.Kind >= 3)
+                    {
+                        audioDirector?.Construction(e.Kind, at, rts.Distance);   // fixall: hammering, the crane; fb/buildfeel: 5 a placement, 6 a turret waking
+                        if (e.Kind == 5 && rts.Distance < 40f) fx.CompletionDust(at, e.Radius);   // fb/buildfeel: a puff as the placed footprint settles
+                    }
                     else if (rts.Distance < 16f && Near(at, Mathf.Min(reach, 30f)))
                     {
                         if (e.Kind == 0) fx.WeldSparks(at, .55f);

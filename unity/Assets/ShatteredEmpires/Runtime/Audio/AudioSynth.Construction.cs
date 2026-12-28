@@ -23,6 +23,9 @@ namespace SE.Runtime.Audio
             if (!shots.ContainsKey("cn_weld")) shots["cn_weld"] = Variants(3, v => SiteWeld(v));
             if (!shots.ContainsKey("cn_crane")) shots["cn_crane"] = Variants(2, v => Crane(v));
             if (!shots.ContainsKey("cn_done")) shots["cn_done"] = Variants(2, v => Done(v));
+            // fb/buildfeel (2026-12-28): your placement settling, and a turret waking on completion
+            if (!shots.ContainsKey("cn_place")) shots["cn_place"] = Variants(3, v => Place(v));
+            if (!shots.ContainsKey("cn_alive")) shots["cn_alive"] = Variants(2, v => Alive(v));
         }
 
         static float Env(float t, float attack, float decay) => t < attack ? t / attack : (float)Math.Exp(-(t - attack) / decay);
@@ -175,5 +178,63 @@ namespace SE.Runtime.Audio
             Fade(d, .25f);
             return d;
         }
+
+        /// <summary>fb/buildfeel: a structure placed: a soft heavy thud into earth (stakes and a slab set down), a short wooden
+        /// knock and a quiet, low two-tick confirm.</summary>
+        static float[] Place(int variant)
+        {
+            rng = new System.Random(5600 + variant * 53);
+            int n = (int)(.75f * Rate);
+            var d = new float[n];
+            var body = new float[n]; for (int i = 0; i < n; i++) body[i] = R();
+            var grit = (float[])body.Clone();
+            LowPass(body, 180f + variant * 20f);
+            LowPass(grit, 3000f); HighPass(grit, 600f);
+            float knock = .05f + variant * .015f, kHz = 420f + variant * 60f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                float thud = body[i] * 9f * Env(t, .004f, .11f) + (float)Math.Sin(2 * Math.PI * (58f + variant * 4f) * t) * Env(t, .003f, .09f) * .8f;
+                float dust = grit[i] * .25f * Env(t, .01f, .16f);
+                float wood = t > knock ? (float)Math.Sin(2 * Math.PI * kHz * (t - knock)) * Env(t - knock, .0008f, .03f) * .35f : 0f;
+                float tick = 0f;
+                for (int k = 0; k < 2; k++) { float t0 = .2f + k * .09f; if (t > t0) tick += (float)Math.Sin(2 * Math.PI * (k == 0 ? 1180f : 1570f) * (t - t0)) * Env(t - t0, .001f, .035f) * .11f; }
+                d[i] = thud + dust + wood + tick;
+            }
+            Reverb(d, .12f, .5f);
+            Fade(d, .12f);
+            return d;
+        }
+
+        /// <summary>fb/buildfeel: a turret coming alive: the traverse motor spinning up and down twice, then the gun's bolt racked.</summary>
+        static float[] Alive(int variant)
+        {
+            rng = new System.Random(5700 + variant * 59);
+            int n = (int)(2.2f * Rate);
+            var d = new float[n];
+            var hiss = new float[n]; for (int i = 0; i < n; i++) hiss[i] = R();
+            LowPass(hiss, 1800f);
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                // two traverse runs (.1-.8 s, .9-1.6 s): a geared whine rising and falling, with a gear-tooth buzz
+                float run = 0f, f = 0f;
+                for (int k = 0; k < 2; k++) { float t0 = .1f + k * .8f, u = (t - t0) / .7f; if (u > 0 && u < 1) { run = (float)Math.Sin(Math.PI * u); f = 160f + 260f * run; } }
+                phase += 2 * Math.PI * f / Rate;
+                float whine = ((float)Math.Sin(phase) + .4f * (float)Math.Sin(phase * 3.01)) * run * .16f + hiss[i] * run * .05f;
+                float bolt = 0f;
+                for (int k = 0; k < 2; k++)
+                {
+                    float t0 = 1.75f + k * .14f;
+                    if (t > t0) bolt += ((float)Math.Sin(2 * Math.PI * (k == 0 ? 1900f : 1300f) * (t - t0)) + R() * .6f) * Env(t - t0, .0005f, .02f) * .45f;
+                }
+                d[i] = whine + bolt;
+            }
+            Reverb(d, .1f, .4f);
+            Fade(d, .15f);
+            return d;
+        }
+
     }
 }

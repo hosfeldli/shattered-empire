@@ -108,6 +108,7 @@ namespace SE.Runtime.Cities
             if (!slotInit) InitDefenceSlots();
             if (slotRings == null) return;
             slotRings.Clear(); slotIcons.Clear();
+            DrawStamps(time);   // fb/buildfeel: placements settling
             // a slot is about a turret's pad across; from far out it grows so it still reads at tactical zoom
             float size = math.max(.95f, distance * .012f);
             bool ghost = DrawTurretGhost(size);
@@ -177,6 +178,48 @@ namespace SE.Runtime.Cities
         public static void PredictTurret(int site, int slot)
         {
             PendingSite = site; PendingSlot = slot; pendingAt = Time.unscaledTime; pendingPlaced = false;
+            pendingSound = !PerfFlags.OffBuildFeel;   // fb/buildfeel: the order lands with a thud
+        }
+        static bool pendingSound;
+
+        // ------------------------------------------------------------------ fb/buildfeel: placement stamps
+        struct Stamp { public float X, Z, Size, At; public bool Fresh, Sound; }
+        static readonly Stamp[] stamps = new Stamp[16];
+        static int stampNext;
+
+        /// <summary>
+        /// fb/buildfeel (2026-12-28): a placement the server accepted (Commander.BuildFeel.cs, Commander.Rings.cs FieldBuildClick):
+        /// a warm placement ring that closes onto the footprint (diameter <paramref name="size"/>) in a quarter second and fades
+        /// over a second, so the ghost reads as settling into the ground; the first frame also sends a thud and a puff of dust
+        /// (ConstructionFx kind 5). Sixteen at most at once, no allocation.
+        /// </summary>
+        public static void StampPlacement(float x, float z, float size, bool sound)
+        {
+            if (PerfFlags.OffBuildFeel) return;
+            stamps[stampNext++ & 15] = new Stamp { X = x, Z = z, Size = math.max(.3f, size), At = Time.unscaledTime, Fresh = true, Sound = sound };
+        }
+
+        void DrawStamps(float time)
+        {
+            float now = Time.unscaledTime;
+            for (int i = 0; i < stamps.Length; i++)
+            {
+                ref var s = ref stamps[i];
+                float age = now - s.At;
+                if (s.Size <= 0f || age < 0f || age > 1.2f) continue;
+                float y = world.GroundHeight(s.X, s.Z);
+                if (s.Fresh)
+                {
+                    s.Fresh = false;
+                    if (s.Sound) ConstructionFx.Add(new BuildFx { At = new float3(s.X, y, s.Z), Kind = 5, Radius = s.Size * .45f, Owner = -1 });
+                }
+                float close = math.saturate(age / .25f), ease = close * (2f - close);
+                float k = s.Size / .9f * math.lerp(1.9f, 1.08f, ease);
+                float alpha = age < .25f ? .95f : .95f * math.saturate((1.2f - age) / .95f);
+                var p = MapSpace.W(new float3(s.X, y + .027f, s.Z));
+                slotRings.Add(InstanceData.TRS(p, 0f, new float3(k, 1, k), new float4(1f, .86f, .52f, alpha)));
+                if (age < .4f) slotRings.Add(InstanceData.TRS(p, 0f, new float3(k * .82f, 1, k * .82f), new float4(1f, .95f, .8f, (1f - age / .4f) * .6f)));
+            }
         }
 
         public static void CancelTurretPrediction(int site, int slot)
@@ -200,6 +243,7 @@ namespace SE.Runtime.Cities
                         if ((int)d[i] == PendingSlot) { pendingX = d[i + 1]; pendingZ = d[i + 2]; pendingYaw = d[i + 3]; pendingPlaced = true; }
                 }
                 if (!pendingPlaced) { PendingSite = PendingSlot = -1; return false; }
+                if (pendingSound) { pendingSound = false; ConstructionFx.Add(new BuildFx { At = new float3(pendingX, world.GroundHeight(pendingX, pendingZ), pendingZ), Kind = 5, Radius = .25f, Owner = -1 }); }   // fb/buildfeel
             }
             // the real site has arrived: the prediction hands over to it
             foreach (var b in structures.Buildings.Values)
@@ -249,7 +293,12 @@ namespace SE.Runtime.Cities
                 for (int i = 0; i + 4 < d.Length && slotClearings.Count < MaxClearings; i += 5) slotClearings.Add(new float3(d[i + 1], d[i + 2], SlotClearRadius));
             }
             foreach (var b in structures.Buildings.Values)
+            {
                 if (b.Type == "city_turret" && b.HasPosition && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(b.X, b.Z, SlotClearRadius));
+                // fb/buildfeel: no shrub or tree grows up through a finished field defence and its dressing (its body's reach and a margin)
+                else if (!PerfFlags.OffDefenceDress && b.HasPosition && !b.Memory && RoadsideDefense(b.Type) && slotClearings.Count < MaxClearings)
+                    slotClearings.Add(new float3(b.X, b.Z, DefenseClearance(b.Type) + .22f));
+            }
             // and a field position being built: no ferns or shrubs growing up through its pit and formwork
             foreach (var s in buildSites.Values)
                 // fb/polishfx (item 32): every site being built, not only field positions (a turret going up in a base slot left

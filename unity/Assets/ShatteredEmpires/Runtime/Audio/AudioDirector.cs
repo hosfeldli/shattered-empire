@@ -194,13 +194,15 @@ namespace SE.Runtime.Audio
         /// </summary>
         public void Construction(int kind, float3 mapPos, float camDistance)
         {
+            // fb/buildfeel: 5 your own placement (a settling thud, always heard: it answers your click), 6 a turret waking on completion
+            if (kind == 5) { PlayVoice("cn_place", mapPos, .55f, 3f, 2, camDistance, 0); return; }
             if (camDistance > 30f) return;
             int busy = 0;
             foreach (var x in voices) if (x.Key != null && x.Src.isPlaying && x.Key.StartsWith("cn_", StringComparison.Ordinal)) busy++;
             if (busy >= 4 && kind != 2) return;
             if (Vector3.Distance(listener.position, MapSpace.W(mapPos)) > 12f + camDistance * .5f) return;
-            string name = kind == 0 ? "cn_weld" : kind == 1 ? "cn_dig" : kind == 2 ? "cn_done" : kind == 3 ? "cn_hammer" : "cn_crane";
-            float volume = kind == 0 ? .2f : kind == 1 ? .3f : kind == 2 ? .42f : kind == 3 ? .26f : .22f;
+            string name = kind == 0 ? "cn_weld" : kind == 1 ? "cn_dig" : kind == 2 ? "cn_done" : kind == 3 ? "cn_hammer" : kind == 6 ? "cn_alive" : "cn_crane";
+            float volume = kind == 0 ? .2f : kind == 1 ? .3f : kind == 2 ? .42f : kind == 3 ? .26f : kind == 6 ? .34f : .22f;
             PlayVoice(name, mapPos, volume * (1f - Mathf.Clamp01((camDistance - 10f) / 20f) * .6f), 1.2f, 0, camDistance, 0);
         }
 
