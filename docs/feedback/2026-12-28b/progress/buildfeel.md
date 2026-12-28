@@ -61,7 +61,7 @@ group of any player build (before or after) frames each one:
 `SE_FB_DEFENCES=1 node tools/fb-shots.mjs --player=<exe> --out=<dir> --scenario=construct`.
 
 ## Merge notes
-- `CityRenderer.cs`: one new `Part.Crew` after `Part.Shrub` (enum and mesh list); anyone appending a Part must keep the
+- `CityRenderer.cs`: `Part.Crew` and `Part.Net` appended after `Part.Shrub` (enum and mesh list; test/allruins-2026-12-23.test.js now expects Shrub, Crew, Net, Count); anyone appending a Part must keep the
   mesh order.
 - `Commander.cs` PointMode: the fieldBuild branch defers to `FieldPressBegin` (click on release). qamove owns movement and
   routing in the Commander; my edits stay in the placement branch, the overlay call and the mode hint.
@@ -69,6 +69,16 @@ group of any player build (before or after) frames each one:
 - `CityRenderer.Defenses.cs` AnimateTurrets: the wake sweep; upgrade1 may touch turret heads in
   `CityRenderer.UpgradeKit.cs`, which this lane did not edit.
 - `GameBootstrap.FeedbackShots.cs`: two extra frames in the construct finisher sequence (3b_wake, 3c_sweep).
+
+## Verification
+- Construction/placement test files: 76/76; new staging test 1/1.
+- Full `npm test`: 995 tests, 993 pass, 1 fail (the allruins part-table test assumed Shrub was the last Part; updated, it
+  and the staging test now pass, 6/6).
+- Unity player builds: 4, all 0 errors.
+- Screenshots: D:/Projects/se_scratch/fb/buildfeel_shots/pairs/ (before | after sheets) and raw/ (def_before, def_after*,
+  walls_before, walls_after; the cons_finish_* frame sequence).
+- Walls, gates and trenches look the same as before: this lane dressed turrets, emplacements, bunkers, watchtowers and
+  sensor posts.
 
 ## Check in Play Mode
 - Arm a bunker: the ghost faces away from your base; move next to an existing bunker: it snaps beside it with a guide.

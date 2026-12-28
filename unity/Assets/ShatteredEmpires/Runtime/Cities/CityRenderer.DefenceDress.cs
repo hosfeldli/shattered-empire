@@ -207,7 +207,10 @@ namespace SE.Runtime.Cities
                     if (crew)
                     {
                         Crewman(c, nx + .05f, nz + .07f, .3f, seed);
-                        Crewman(c, -nx * .8f, -r * .55f, -.4f, seed + 1);
+                        // the gun crew: two at the breech, inside the pit where the close camera sees them over the parapet
+                        Crewman(c, -.085f, -.075f, .5f, seed + 1);
+                        Crewman(c, .08f, -.09f, -.6f, seed + 3);
+                        CrateStack(c, -.02f, -r * .62f, 2, .2f, seed + 4);   // ready ammunition at the gun
                         if (arty || aa) Crewman(c, nx - .08f, nz + .09f, 2.6f, seed + 2);   // carrying up from the dump
                     }
                     DefenceDamage(c, band, r * .8f, seed);
