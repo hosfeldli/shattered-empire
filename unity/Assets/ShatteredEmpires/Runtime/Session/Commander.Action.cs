@@ -79,6 +79,11 @@ namespace SE.Runtime.Session
         bool SelectActionObjective(Vector2 mouse, int tile)
         {
             if (tile < 0 || !cam.TryGround(mouse, out var p) || !SiteAt(mouse, p, tile, out var site)) return false;
+            // baseui (2026-12-28b; the user: "clicking the area around the HQ should not open the HQ menu, only clicking
+            // the actual building"): a base with a headquarters is selected through its building only (the footprint
+            // pick in SelectActionRing); a click on its open ground, its zone or its marker selects nothing here, like
+            // empty ground anywhere. Sites without one (ruins, outposts) keep their zone, which is what a capture needs.
+            if (site.Headquarters != 0) return false;
             if (BuildingAt(tile) is BuildingRecord b && b.Type != "town" && (b.Owner == session.CivId || session.Spectator)) return false;
             if (units.Selected.Count == 0) SelectedObjective = site.Id;
             return true;

@@ -489,6 +489,14 @@ namespace SE.Runtime.Session
             // fb/turrets: an empty defence slot (its blue outline) opens the perimeter wheel on it
             if (NearestOwnDefenceSlot(point, out int slotSite, out int defSlot)) { SelectDefenceSlot(slotSite, defSlot); return true; }
             if (!NearestOwnParcel(point, out var choice, out var parcel)) return false;
+            // baseui (2026-12-28b): a locked pad is open base ground, not a button: the click selects nothing (it opened
+            // the base wheel). A free pad still opens its facility ring, a built one selects its building.
+            if (choice.Slots == null || Array.IndexOf(choice.Slots, parcel.Id) < 0)
+            {
+                bool built = false;
+                foreach (var o in session.Structures.Buildings.Values) if (o.City == choice.Id && o.Slot == parcel.Id) { built = true; break; }
+                if (!built) return false;
+            }
             SelectRingSlot(choice.Id, parcel.Id); return true;
         }
 
