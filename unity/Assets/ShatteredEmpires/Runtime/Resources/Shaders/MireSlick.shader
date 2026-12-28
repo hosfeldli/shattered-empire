@@ -30,6 +30,9 @@ Shader "SE/MireSlick"
         Cull Back
 
         HLSLINCLUDE
+        // fb/trailer2: units fighting inside the tide fire their muzzle flashes right at its surface; the 1/d² falloff then
+        // burnt flat white discs into the slick (trailer Mire reveal). A softer core here; every other surface unchanged
+        #define SE_FX_SOFT_CORE .09
         #include "SECommon.hlsl"
         #include "MireHeap.hlsl"
         float _Gloss, _EmberStrength;
@@ -182,6 +185,13 @@ Shader "SE/MireSlick"
                 float pulse = .75 + .25 * sin(t * 2.1 + rnd * 17);
                 float ember = (eye * 1.6 + smoulder) * pulse;
                 color += (half3)_Ember.rgb * (half)(ember * _EmberStrength);
+                // fb/trailer2 (the Mire reveal: "plain and confusing"): from a distance the eyes are sub-pixel and the heap read as a
+                // brown carpet; a dense, compressed heap now shows dim molten seams along its open crevices that fade in past a
+                // few tens of metres, so the tide reads as a living, smouldering mass at operational zoom and at dusk
+                float farK = saturate((distance(i.positionWS, _WorldSpaceCameraPos) - 1.2) * .25);
+                float seam = 0;
+                UNITY_BRANCH if (farK > .001) seam = open * smoothstep(.5, .72, MireFbm(m * 2.6 + float2(t * .02, -t * .015))) * saturate(compress * 1.5) * pow(saturate(1 - c.x * 1.6), 2) * farK * (1 - charred) * c.w;
+                color += (half3)_Ember.rgb * (half)(seam * .7 * pulse * _EmberStrength);
                 // trailer pass 4 (user: "the Mire up close: a wet, glossy tar surface with specular highlights, ember emissive
                 // that blooms"): within a few tens of metres of the lens the ichor is a wet mirror (the sky and the sun in a
                 // tight highlight, by Fresnel, strongest in the gaps and on the thin film), and hot seams open in the crevices

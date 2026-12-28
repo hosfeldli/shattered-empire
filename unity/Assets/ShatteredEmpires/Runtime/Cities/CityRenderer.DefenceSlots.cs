@@ -196,8 +196,26 @@ namespace SE.Runtime.Cities
             // and a field position being built: no ferns or shrubs growing up through its pit and formwork
             foreach (var s in buildSites.Values)
                 if (s.Field && !s.Memory && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(s.X, s.Z, math.max(s.HalfW, s.HalfD) * 1.15f + .05f));
+            // fb/trailer2 (trailer s3: a hedge sprang up over a slot for a second after the one-click turret order): the slot
+            // leaves the empty list before its turret's site arrives, so for one sync the disc was gone and the trees grew
+            // back. A disc stays for a few seconds after it was last wanted, covering the hand-over from slot to site.
+            int wanted = slotClearings.Count;
+            for (int k = 0; k < wanted; k++)
+            {
+                var c = slotClearings[k]; int at = -1;
+                for (int j = 0; j < recentClearings.Count; j++) { var r = recentClearings[j]; if (math.abs(r.x - c.x) < .05f && math.abs(r.y - c.y) < .05f) { at = j; break; } }
+                if (at >= 0) recentClearings[at] = new float4(c, time); else if (recentClearings.Count < MaxClearings) recentClearings.Add(new float4(c, time));
+            }
+            for (int j = recentClearings.Count - 1; j >= 0; j--)
+            {
+                var r = recentClearings[j];
+                if (time - r.w > ClearingGrace) { recentClearings.RemoveAt(j); continue; }
+                if (r.w < time && slotClearings.Count < MaxClearings) slotClearings.Add(r.xyz);
+            }
             clearTerrain.SetClearings(slotClearings);
         }
+        const float ClearingGrace = 6f;
+        readonly System.Collections.Generic.List<float4> recentClearings = new System.Collections.Generic.List<float4>();
         const int MaxClearings = 256;
         const float SlotClearRadius = .8f;   // the outline's radius (.48) plus a canopy
         readonly System.Collections.Generic.List<float3> slotClearings = new System.Collections.Generic.List<float3>();

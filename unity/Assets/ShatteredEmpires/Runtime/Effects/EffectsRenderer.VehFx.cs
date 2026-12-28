@@ -17,10 +17,10 @@ namespace SE.Runtime.Effects
             if (speed > .06f && (dusty || GroundSnow > .4f) && R() < .7f)
             {
                 bool snow = GroundSnow > .4f;
-                var c0 = snow ? new float3(.86f, .88f, .9f) : new float3(.55f, .48f, .37f);
-                var c1 = snow ? new float3(.9f, .92f, .95f) : new float3(.62f, .58f, .5f);
+                var c0 = snow ? new float3(.86f, .88f, .9f) : new float3(.68f, .62f, .52f);   // fb/trailer2: paler and thinner (the trailer march: the plumes read as dark smoke columns over green fields)
+                var c1 = snow ? new float3(.9f, .92f, .95f) : new float3(.76f, .72f, .64f);
                 EmitBlast(back + new float3((R() - .5f) * .06f, .01f, (R() - .5f) * .06f), Wind * .08f - velocity * .15f + new float3(0, .03f, 0),
-                    .09f + .06f * R(), .12f, 2.2f + R(), c0, c1, .32f * math.min(1f, speed * 2f), 0f, 1.6f, .004f, 24f + R() * 12f, true, .15f, point.y - .01f);
+                    .09f + .06f * R(), .12f, 2.2f + R(), c0, c1, .22f * math.min(1f, speed * 2f), 0f, 1.6f, .004f, 24f + R() * 12f, true, .15f, point.y - .01f);
             }
             if (hp < 70f && hp >= 35f && R() < .35f)   // stage 1: grey smoke from the engine deck
                 Emit(point + new float3(0, .1f, 0), Wind * .1f + new float3(0, .1f, 0), .03f, .1f, 2f, new float3(.42f), new float3(.6f), .25f, false, 0, .5f, .03f);
