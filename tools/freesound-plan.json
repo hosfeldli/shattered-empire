@@ -1,0 +1,20 @@
+[
+ { "key": "rocket_launch", "queries": ["rocket launch whoosh", "missile launch", "rpg launch"], "maxDur": 8 },
+ { "key": "missile_fly", "queries": ["missile flyby", "rocket fly by whoosh"], "maxDur": 8 },
+ { "key": "flare", "queries": ["flare gun", "flare launch countermeasure"], "maxDur": 5 },
+ { "key": "jet_flyby", "queries": ["jet flyby", "fighter jet fly by"], "minDur": 3, "maxDur": 20 },
+ { "key": "heli_loop", "queries": ["helicopter loop", "helicopter hover"], "minDur": 5, "maxDur": 40 },
+ { "key": "tank_tracks", "queries": ["tank tracks", "tank tracks squeak"], "minDur": 3, "maxDur": 40 },
+ { "key": "artillery", "queries": ["artillery fire", "howitzer", "mortar fire"], "maxDur": 10 },
+ { "key": "shell_whistle", "queries": ["incoming artillery whistle", "mortar whistle incoming"], "maxDur": 8 },
+ { "key": "explosion_far", "queries": ["distant explosion", "far explosion boom"], "maxDur": 12 },
+ { "key": "battle_distant", "queries": ["distant battle ambience", "war ambience distant gunfire"], "minDur": 15, "maxDur": 180 },
+ { "key": "creature_screech", "queries": ["creature screech", "monster screech"], "maxDur": 5 },
+ { "key": "creature_growl", "queries": ["monster growl", "creature growl"], "maxDur": 6 },
+ { "key": "creature_squelch", "queries": ["insect creature hiss", "alien creature"], "maxDur": 5 },
+ { "key": "hammer", "queries": ["hammering wood", "hammer nails"], "maxDur": 6 },
+ { "key": "drill", "queries": ["power drill", "pneumatic drill"], "maxDur": 6 },
+ { "key": "weld", "queries": ["welding arc", "welding"], "maxDur": 8 },
+ { "key": "birds", "queries": ["birds forest morning", "birdsong ambience"], "minDur": 20, "maxDur": 180 },
+ { "key": "cheer", "queries": ["soldiers cheer", "crowd men cheer hurrah"], "maxDur": 6 }
+]

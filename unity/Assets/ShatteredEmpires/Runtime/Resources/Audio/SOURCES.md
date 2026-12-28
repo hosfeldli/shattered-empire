@@ -160,3 +160,68 @@ Credits are available in the in-game Field Guide and Settings. No endorsement by
 The `cheer` cue (a squad's "hur-RAH!" when its side takes a site) has no recording: `AudioSynth.Cheer` builds it at start-up
 from formant-filtered pulse trains and noise (original, no licence). A recording named `cheer_01` / `cheer_02` in
 `Recorded/` (or the ingested Workshop library) replaces it; any added recording must be CC0 or similarly free and credited here.
+
+<!-- fb/music begin -->
+## Recorded effects from freesound.org — CC0 / CC BY / CC BY-NC (fb/music, 2026-12-28)
+
+This game is non-commercial: it is played by its owner and friends. Non-commercial (NC) licences are therefore acceptable, and NC files
+may be redistributed non-commercially with credit, so they are committed. `Recorded/world-edits.json` lists each output's exact edit
+(excerpt, pitch, gain, loop crossfade) and the SHA-256 of the HQ preview it was made from. Rebuild with
+`node tools/freesound-fetch.mjs tools/freesound-plan.json <dl-dir>` and `node tools/music/prepare-world-audio.mjs <dl-dir>`.
+
+| Outputs | Sound | Author | Licence |
+|---|---|---|---|
+| rocket_01 | [M142 HIMARS Rocket Launch 8](https://freesound.org/people/qubodup/sounds/854476/) | qubodup | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| rocket_02 | [Missile firing fl.mp3](https://freesound.org/people/NHMWretched/sounds/151858/) | NHMWretched | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| rocket_03 | [Rapid Missile launch](https://freesound.org/people/Alxy/sounds/190469/) | Alxy | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| rocket_04 | [Missile](https://freesound.org/people/Jacco18/sounds/428360/) | Jacco18 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| flare_01, flare_02 | [Guns & Explosions Album - Flare gun 5-2.wav](https://freesound.org/people/OGsoundFX/sounds/423109/) | OGsoundFX | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| far_boom_01 | [Distant Explosion](https://freesound.org/people/Qvantor/sounds/879283/) | Qvantor | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| far_boom_02 | [Distant Explosion](https://freesound.org/people/Mr_KeybOred/sounds/372086/) | Mr_KeybOred | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| far_boom_03 | [Far_Off_Boom.wav](https://freesound.org/people/CaCtUs2003/sounds/147584/) | CaCtUs2003 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| far_boom_04 | [distant explosion w32t](https://freesound.org/people/Setuniman/sounds/131967/) | Setuniman | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
+| far_boom_05 | [Distant Huge Explosion.wav](https://freesound.org/people/RogerBoyX69/sounds/396795/) | RogerBoyX69 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| artillery_01 | [120mm Mortar Shell Shot 2](https://freesound.org/people/qubodup/sounds/854478/) | qubodup | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| artillery_02 | [Ship artillery blast classic.wav](https://freesound.org/people/CGEffex/sounds/95749/) | CGEffex | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| artillery_03 | [Telskuf_IRAQ_Gun.aif](https://freesound.org/people/ikbenraar/sounds/339976/) | ikbenraar | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| whistle_01 | [Incoming mortar 1](https://freesound.org/people/Zagge28/sounds/241840/) | Zagge28 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| whistle_02 | [Incoming mortar 2](https://freesound.org/people/Zagge28/sounds/241839/) | Zagge28 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| whistle_03 | [Incoming mortar 3](https://freesound.org/people/Zagge28/sounds/241838/) | Zagge28 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| whistle_04 | [Incoming mortar 4](https://freesound.org/people/Zagge28/sounds/241837/) | Zagge28 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| mire_screech_01 | [Monster Screech.wav](https://freesound.org/people/YuriNikolai/sounds/361051/) | YuriNikolai | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| mire_screech_02 | [Monster screech](https://freesound.org/people/Elth2010/sounds/807383/) | Elth2010 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| mire_screech_03 | [Monster Scream](https://freesound.org/people/Mega-X-stream/sounds/427412/) | Mega-X-stream | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| mire_growl_01 | [Slow Monster Growl](https://freesound.org/people/MeijstroAudio/sounds/531500/) | MeijstroAudio | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
+| mire_growl_02 | [Growl - Large Creature, Fantasy.wav](https://freesound.org/people/8bitmyketison/sounds/699932/) | 8bitmyketison | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| mire_growl_03 | [Deep Growl Echo 1.wav](https://freesound.org/people/noahpardo/sounds/345732/) | noahpardo | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| mire_growl_04 | [Creature Monster Alien Vocal FX (part 2)-070.wav](https://freesound.org/people/CVLTIV8R/sounds/803951/) | CVLTIV8R | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| mire_hiss_01 | [Insects - Madagascar Hissing Cockroach, Short Hiss](https://freesound.org/people/TheKingOfGeeks360/sounds/758900/) | TheKingOfGeeks360 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| mire_hiss_02 | [Creature Monster Alien Vocal FX-61.wav](https://freesound.org/people/CVLTIV8R/sounds/803035/) | CVLTIV8R | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| cn_hammer_01 | [Hitting nails with Hammer.wav](https://freesound.org/people/aidansamuel/sounds/540139/) | aidansamuel | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| cn_hammer_02 | [hammer v1.wav](https://freesound.org/people/blukotek/sounds/337816/) | blukotek | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| cn_hammer_03 | [02052 wooden hammering.wav](https://freesound.org/people/Robinhood76/sounds/106481/) | Robinhood76 | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
+| cn_hammer_04 | [Pneumatic Drill Song.wav](https://freesound.org/people/ton_macht_musik/sounds/179212/) | ton_macht_musik | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| cn_hammer_05 | [Estlack_pneumatic_rattly_1.aif](https://freesound.org/people/estlacksensory/sounds/118726/) | estlacksensory | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| cn_weld_01 | [welder 4.wav](https://freesound.org/people/SpeedY/sounds/62925/) | SpeedY | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| cn_weld_02 | [ac_welding.wav](https://freesound.org/people/Ferdinger/sounds/146231/) | Ferdinger | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
+| cn_weld_03 | [Alien Welding 3.wav](https://freesound.org/people/FiveBrosStopMosYT/sounds/554407/) | FiveBrosStopMosYT | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| cheer_01, cheer_02 | [3 Men Cheering](https://freesound.org/people/jbeetle/sounds/274510/) | jbeetle | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| jet_pass_01 | [Jet Flyby 02](https://freesound.org/people/mrspivey/sounds/805169/) | mrspivey | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| jet_pass_02 | [Eurofighter Typhoon Flyby 005 – Close Proximity](https://freesound.org/people/TimoSchmied/sounds/640505/) | TimoSchmied | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| engine_rotor_02 | [Helicopter Rotor Loop.flac](https://freesound.org/people/qubodup/sounds/187681/) | qubodup | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| tracks_01 | [t26_moving_01.wav](https://freesound.org/people/greatmganga/sounds/329800/) | greatmganga | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| amb_battle | [BattleField Ambience (Loop)](https://freesound.org/people/banan_/sounds/385895/) | banan_ | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| amb_birds | [The Awakening Forest-Early Morning Birds Symphony](https://freesound.org/people/Funkelfang/sounds/851196/) | Funkelfang | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+Edits: excerpted at the transient, 35 Hz high-pass, mono for positional playback (the battle and birdsong beds stay stereo),
+gain-matched to a loudness target, peak-limited to -1 dBTP, short fades (loops: an equal-power crossfaded seam), Ogg Vorbis.
+
+## Score — generated with ACE-Step 1.5 (fb/music, 2026-12-28)
+
+The `Score/sc_*` tracks were generated on the owner's PC with [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) (MIT licence;
+the 2B `acestep-v15-sft` DiT, DiT-only, 50 steps, guidance 6), from the captions in `tools/music/score-plan.json`, then
+ranked, looped on bar lines, loudness-matched and encoded by `tools/music/master-score.mjs`. `Score/score-report.json` holds every
+candidate's measurements (EBU R128 loudness, true peak, clipping, band balance, loop seam) and the seed of each keeper.
+
+
+<!-- fb/music end -->

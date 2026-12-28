@@ -1,0 +1,1421 @@
+[
+ {
+  "output": "rocket_01.ogg",
+  "source": {
+   "id": 854476,
+   "title": "M142 HIMARS Rocket Launch 8",
+   "author": "qubodup",
+   "url": "https://freesound.org/people/qubodup/sounds/854476/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "8867b9bcb165e7c7608b2de5f85baf82a316c9d40d6aef8ba98b9b4bcb2f34c3",
+   "file": "854476-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 3.6,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": -4.2,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20.2,
+   "TP": -6.7
+  }
+ },
+ {
+  "output": "rocket_02.ogg",
+  "source": {
+   "id": 151858,
+   "title": "Missile firing fl.mp3",
+   "author": "NHMWretched",
+   "url": "https://freesound.org/people/NHMWretched/sounds/151858/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "6feab7be1b27c516e20ec03efc19ec7eed3e096d2d32a7f9a82ab7190b9288be",
+   "file": "151858-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.095,
+   "seconds": 3.4,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": -6.9,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20.3,
+   "TP": -8
+  }
+ },
+ {
+  "output": "rocket_03.ogg",
+  "source": {
+   "id": 190469,
+   "title": "Rapid Missile launch",
+   "author": "Alxy",
+   "url": "https://freesound.org/people/Alxy/sounds/190469/",
+   "licence": {
+    "kind": "CC BY",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+   },
+   "sha256": "4bb2c310d86bd2d43ae25ef47bca89ced648f2c514f399d4bdae1179d2955902",
+   "file": "190469-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 2.6,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": 1.1,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20.2,
+   "TP": -4.3
+  }
+ },
+ {
+  "output": "rocket_04.ogg",
+  "source": {
+   "id": 428360,
+   "title": "Missile",
+   "author": "Jacco18",
+   "url": "https://freesound.org/people/Jacco18/sounds/428360/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "a318fc939426060624e4823ed93f5a79984505dc0605b15b723a453e722400b0",
+   "file": "428360-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 3.2,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": -5.2,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21.2,
+   "TP": -8.8
+  }
+ },
+ {
+  "output": "flare_01.ogg",
+  "source": {
+   "id": 423109,
+   "title": "Guns & Explosions Album - Flare gun 5-2.wav",
+   "author": "OGsoundFX",
+   "url": "https://freesound.org/people/OGsoundFX/sounds/423109/",
+   "licence": {
+    "kind": "CC BY",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+   },
+   "sha256": "4a9f54967867636c804b6e0a3e3b2e9720370f3d3281e1e6ff0fb971c24ec481",
+   "file": "423109-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 2.6,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": -4,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -24,
+   "gainDb": -5.5,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -24.1,
+   "TP": -6.2
+  }
+ },
+ {
+  "output": "flare_02.ogg",
+  "source": {
+   "id": 423109,
+   "title": "Guns & Explosions Album - Flare gun 5-2.wav",
+   "author": "OGsoundFX",
+   "url": "https://freesound.org/people/OGsoundFX/sounds/423109/",
+   "licence": {
+    "kind": "CC BY",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+   },
+   "sha256": "4a9f54967867636c804b6e0a3e3b2e9720370f3d3281e1e6ff0fb971c24ec481",
+   "file": "423109-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 2.6,
+   "channels": 1,
+   "pitch": 0.88,
+   "preGainDb": -4,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -24,
+   "gainDb": -5.5,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -23.3,
+   "TP": -6.2
+  }
+ },
+ {
+  "output": "far_boom_01.ogg",
+  "source": {
+   "id": 879283,
+   "title": "Distant Explosion",
+   "author": "Qvantor",
+   "url": "https://freesound.org/people/Qvantor/sounds/879283/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "229d74db95d4cda928b1afd74239de48b5a3eee2ed295855a5336288aead53b1",
+   "file": "879283-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 7,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": 2.3,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21,
+   "TP": -2.6
+  }
+ },
+ {
+  "output": "far_boom_02.ogg",
+  "source": {
+   "id": 372086,
+   "title": "Distant Explosion",
+   "author": "Mr_KeybOred",
+   "url": "https://freesound.org/people/Mr_KeybOred/sounds/372086/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "b68671a1eaba8d6b6ff1fdacd758df218e6fa0199d921885367f069b6c3a7074",
+   "file": "372086-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.005,
+   "seconds": 4.3,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": 4.8,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21.6,
+   "TP": -1.2
+  }
+ },
+ {
+  "output": "far_boom_03.ogg",
+  "source": {
+   "id": 147584,
+   "title": "Far_Off_Boom.wav",
+   "author": "CaCtUs2003",
+   "url": "https://freesound.org/people/CaCtUs2003/sounds/147584/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "0647eb4b3a0b828df813223eb354d0c08c79f93d98bba4df3e3c540c895515a5",
+   "file": "147584-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.065,
+   "seconds": 3.226,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": 1.1,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21,
+   "TP": -2.2
+  }
+ },
+ {
+  "output": "far_boom_04.ogg",
+  "source": {
+   "id": 131967,
+   "title": "distant explosion w32t",
+   "author": "Setuniman",
+   "url": "https://freesound.org/people/Setuniman/sounds/131967/",
+   "licence": {
+    "kind": "CC BY-NC",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by-nc/4.0/"
+   },
+   "sha256": "6cb18478c9642301d5e4750572d24c1f6fea65d74fddccf55d578c783cdae2f9",
+   "file": "131967-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.065,
+   "seconds": 6,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": 1.9,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21,
+   "TP": -3.8
+  }
+ },
+ {
+  "output": "far_boom_05.ogg",
+  "source": {
+   "id": 396795,
+   "title": "Distant Huge Explosion.wav",
+   "author": "RogerBoyX69",
+   "url": "https://freesound.org/people/RogerBoyX69/sounds/396795/",
+   "licence": {
+    "kind": "CC BY",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+   },
+   "sha256": "fb79cfa99f6d8a1327659e50c840e0f0ae4703d825676cbcafb3cab521923b38",
+   "file": "396795-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.005,
+   "seconds": 6,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": 6,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21.1,
+   "TP": -4.2
+  }
+ },
+ {
+  "output": "artillery_01.ogg",
+  "source": {
+   "id": 854478,
+   "title": "120mm Mortar Shell Shot 2",
+   "author": "qubodup",
+   "url": "https://freesound.org/people/qubodup/sounds/854478/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "49f55217499cbbd2deb207504e1d413caaa01c2b0bbbd281651f48191007f149",
+   "file": "854478-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 1.8,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": -3.3,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20.2,
+   "TP": -7
+  }
+ },
+ {
+  "output": "artillery_02.ogg",
+  "source": {
+   "id": 95749,
+   "title": "Ship artillery blast classic.wav",
+   "author": "CGEffex",
+   "url": "https://freesound.org/people/CGEffex/sounds/95749/",
+   "licence": {
+    "kind": "CC BY",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+   },
+   "sha256": "77ba8bd6dd373ec3f5579f11bf94641a4d9b14000d0c9eb14b9384ca69cac2e1",
+   "file": "95749-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.035,
+   "seconds": 1.469,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": -2,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20.1,
+   "TP": -7.8
+  }
+ },
+ {
+  "output": "artillery_03.ogg",
+  "source": {
+   "id": 339976,
+   "title": "Telskuf_IRAQ_Gun.aif",
+   "author": "ikbenraar",
+   "url": "https://freesound.org/people/ikbenraar/sounds/339976/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "d9330e1831e6c28ce66f7054c57f9deb3a2bbbc6be456ba093284c3ae6563294",
+   "file": "339976-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.905,
+   "seconds": 3.4,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": -4.6,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20.2,
+   "TP": -7.5
+  }
+ },
+ {
+  "output": "whistle_01.ogg",
+  "source": {
+   "id": 241840,
+   "title": "Incoming mortar 1",
+   "author": "Zagge28",
+   "url": "https://freesound.org/people/Zagge28/sounds/241840/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "72787dda656ee6d3b6443516ccd297aeb10fd18c82344f609f51776b79868689",
+   "file": "241840-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 1.681,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -22,
+   "gainDb": -8.5,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -22.1,
+   "TP": -8.4
+  }
+ },
+ {
+  "output": "whistle_02.ogg",
+  "source": {
+   "id": 241839,
+   "title": "Incoming mortar 2",
+   "author": "Zagge28",
+   "url": "https://freesound.org/people/Zagge28/sounds/241839/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "95304db0feca7f4d0a03b3f47f356a8ab8c1c2f8172b25ae648e3a266ee3a18a",
+   "file": "241839-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 1.683,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -22,
+   "gainDb": -11.1,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -22,
+   "TP": -10.8
+  }
+ },
+ {
+  "output": "whistle_03.ogg",
+  "source": {
+   "id": 241838,
+   "title": "Incoming mortar 3",
+   "author": "Zagge28",
+   "url": "https://freesound.org/people/Zagge28/sounds/241838/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "ae6b4d9853af4e1194063e114a7502ab08f6f13aee408ca82f6d7485576d5d3b",
+   "file": "241838-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 2.1,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -22,
+   "gainDb": -7.2,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -22.1,
+   "TP": -8
+  }
+ },
+ {
+  "output": "whistle_04.ogg",
+  "source": {
+   "id": 241837,
+   "title": "Incoming mortar 4",
+   "author": "Zagge28",
+   "url": "https://freesound.org/people/Zagge28/sounds/241837/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "26d9b920e1c31804c498cf1c71016d164c1e094e61fd3f5f353213a20d8e7fd7",
+   "file": "241837-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 1.6,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": -3,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -22,
+   "gainDb": -10.5,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -22.1,
+   "TP": -12.1
+  }
+ },
+ {
+  "output": "mire_screech_01.ogg",
+  "source": {
+   "id": 361051,
+   "title": "Monster Screech.wav",
+   "author": "YuriNikolai",
+   "url": "https://freesound.org/people/YuriNikolai/sounds/361051/",
+   "licence": {
+    "kind": "CC BY",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+   },
+   "sha256": "31566d8231b8c1b562948937bb641b98e3ab98424cba7de8636c46d532019f79",
+   "file": "361051-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.145,
+   "seconds": 3.4,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": -7.8,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20.2,
+   "TP": -10.3
+  }
+ },
+ {
+  "output": "mire_screech_02.ogg",
+  "source": {
+   "id": 807383,
+   "title": "Monster screech",
+   "author": "Elth2010",
+   "url": "https://freesound.org/people/Elth2010/sounds/807383/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "9cb26676a3da0d158833e89f2bd8e4375183c723228d2bf3d5df16edf3f47732",
+   "file": "807383-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.045,
+   "seconds": 3.5,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": -3,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": -6.4,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20.1,
+   "TP": -10.7
+  }
+ },
+ {
+  "output": "mire_screech_03.ogg",
+  "source": {
+   "id": 427412,
+   "title": "Monster Scream",
+   "author": "Mega-X-stream",
+   "url": "https://freesound.org/people/Mega-X-stream/sounds/427412/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "dde12e2ecfc92e1abb6ce395cbf0cc9ac32e7650091c27cda6e0ef863edad121",
+   "file": "427412-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 2,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": 4.2,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20,
+   "TP": -7.1
+  }
+ },
+ {
+  "output": "mire_growl_01.ogg",
+  "source": {
+   "id": 531500,
+   "title": "Slow Monster Growl",
+   "author": "MeijstroAudio",
+   "url": "https://freesound.org/people/MeijstroAudio/sounds/531500/",
+   "licence": {
+    "kind": "CC BY-NC",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by-nc/4.0/"
+   },
+   "sha256": "47730577a8a50a5217a468686bf14e8d6812dd8ee371f14d9342fa069de8352f",
+   "file": "531500-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.275,
+   "seconds": 5,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": -5.1,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21,
+   "TP": -5
+  }
+ },
+ {
+  "output": "mire_growl_02.ogg",
+  "source": {
+   "id": 699932,
+   "title": "Growl - Large Creature, Fantasy.wav",
+   "author": "8bitmyketison",
+   "url": "https://freesound.org/people/8bitmyketison/sounds/699932/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "bc1a727d62a7b1eded1d49890863f077a2097f47ca48a408880c016ad2c7159a",
+   "file": "699932-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.175,
+   "seconds": 1.289,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": -1.8,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21,
+   "TP": -6.2
+  }
+ },
+ {
+  "output": "mire_growl_03.ogg",
+  "source": {
+   "id": 345732,
+   "title": "Deep Growl Echo 1.wav",
+   "author": "noahpardo",
+   "url": "https://freesound.org/people/noahpardo/sounds/345732/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "352ebbfbabfe6f4b925c24470d5e844aaa5a344611fe0a5ed888d395c9445f8c",
+   "file": "345732-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.585,
+   "seconds": 2.289,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": -3.3,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21.1,
+   "TP": -5.1
+  }
+ },
+ {
+  "output": "mire_growl_04.ogg",
+  "source": {
+   "id": 803951,
+   "title": "Creature Monster Alien Vocal FX (part 2)-070.wav",
+   "author": "CVLTIV8R",
+   "url": "https://freesound.org/people/CVLTIV8R/sounds/803951/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "e3c1bb5807a7816f9033afbc4cbb4dfb0c57d99815210f3815e69e7796d63fb9",
+   "file": "803951-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 3.8,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": -5.2,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21.1,
+   "TP": -8.2
+  }
+ },
+ {
+  "output": "mire_hiss_01.ogg",
+  "source": {
+   "id": 758900,
+   "title": "Insects - Madagascar Hissing Cockroach, Short Hiss",
+   "author": "TheKingOfGeeks360",
+   "url": "https://freesound.org/people/TheKingOfGeeks360/sounds/758900/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "0897827e4862394c9b9e9d6caa262cfcc9a9626bdd5e80a3e6a12847a57754c6",
+   "file": "758900-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.205,
+   "seconds": 1.49,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -24,
+   "gainDb": 2.7,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -24.2,
+   "TP": -9.9
+  }
+ },
+ {
+  "output": "mire_hiss_02.ogg",
+  "source": {
+   "id": 803035,
+   "title": "Creature Monster Alien Vocal FX-61.wav",
+   "author": "CVLTIV8R",
+   "url": "https://freesound.org/people/CVLTIV8R/sounds/803035/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "bff0a16b82481f9735bae28c8e21649f2d01b7ea2327849198bd8535eadb1216",
+   "file": "803035-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.095,
+   "seconds": 3,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -23,
+   "gainDb": -6.9,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -23.1,
+   "TP": -7.8
+  }
+ },
+ {
+  "output": "cn_hammer_01.ogg",
+  "source": {
+   "id": 540139,
+   "title": "Hitting nails with Hammer.wav",
+   "author": "aidansamuel",
+   "url": "https://freesound.org/people/aidansamuel/sounds/540139/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "cfd7aa4f269c46dd38020ea501beac4524aac0e739bba15cd72199436a453230",
+   "file": "540139-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.275,
+   "seconds": 3.6,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": -4,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -24,
+   "gainDb": 1.3,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -24.1,
+   "TP": -0.6
+  }
+ },
+ {
+  "output": "cn_hammer_02.ogg",
+  "source": {
+   "id": 337816,
+   "title": "hammer v1.wav",
+   "author": "blukotek",
+   "url": "https://freesound.org/people/blukotek/sounds/337816/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "c60efdf58494ce44a9648d0a6100e78c7f396e795025f0c9f2d365ec11ad7a85",
+   "file": "337816-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.055,
+   "seconds": 3.6,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -24,
+   "gainDb": 1.9,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -24.9,
+   "TP": -0.6
+  }
+ },
+ {
+  "output": "cn_hammer_03.ogg",
+  "source": {
+   "id": 106481,
+   "title": "02052 wooden hammering.wav",
+   "author": "Robinhood76",
+   "url": "https://freesound.org/people/Robinhood76/sounds/106481/",
+   "licence": {
+    "kind": "CC BY-NC",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by-nc/4.0/"
+   },
+   "sha256": "2b706313f793196ee7e9093ba7bce792631c5fb24d949ec78b178cf13cde92d3",
+   "file": "106481-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.185,
+   "seconds": 1.535,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -24,
+   "gainDb": -2.1,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -24.3,
+   "TP": -4.4
+  }
+ },
+ {
+  "output": "cn_hammer_04.ogg",
+  "source": {
+   "id": 179212,
+   "title": "Pneumatic Drill Song.wav",
+   "author": "ton_macht_musik",
+   "url": "https://freesound.org/people/ton_macht_musik/sounds/179212/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "d8b5a8db354c75afc8876620785e23e484ecfa0a4a2ffedb972dabd6e322e27c",
+   "file": "179212-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.085,
+   "seconds": 3,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -27,
+   "gainDb": -9,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -27.2,
+   "TP": -13
+  }
+ },
+ {
+  "output": "cn_hammer_05.ogg",
+  "source": {
+   "id": 118726,
+   "title": "Estlack_pneumatic_rattly_1.aif",
+   "author": "estlacksensory",
+   "url": "https://freesound.org/people/estlacksensory/sounds/118726/",
+   "licence": {
+    "kind": "CC BY",
+    "version": "3.0",
+    "url": "https://creativecommons.org/licenses/by/3.0/"
+   },
+   "sha256": "70a3a113a77b2c7b7957757146cdfe2093da15cd30b43d39de22a4acf99e093f",
+   "file": "118726-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.065,
+   "seconds": 3,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -27,
+   "gainDb": -14.7,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -27.2,
+   "TP": -15
+  }
+ },
+ {
+  "output": "cn_weld_01.ogg",
+  "source": {
+   "id": 62925,
+   "title": "welder 4.wav",
+   "author": "SpeedY",
+   "url": "https://freesound.org/people/SpeedY/sounds/62925/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "f18353a9d4c894af520e009ad1e84e7688be10d4c7116d2dd6231bd0ce893565",
+   "file": "62925-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.185,
+   "seconds": 4.2,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -26,
+   "gainDb": -6.9,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -26,
+   "TP": -10.2
+  }
+ },
+ {
+  "output": "cn_weld_02.ogg",
+  "source": {
+   "id": 146231,
+   "title": "ac_welding.wav",
+   "author": "Ferdinger",
+   "url": "https://freesound.org/people/Ferdinger/sounds/146231/",
+   "licence": {
+    "kind": "CC BY-NC",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by-nc/4.0/"
+   },
+   "sha256": "0dd849f8a7c26c61ddf1a356fc3a1bc9393e0615f34c9b89ffa2d9426f65089a",
+   "file": "146231-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 3.6,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": -3,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -26,
+   "gainDb": -3,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -26.1,
+   "TP": -6
+  }
+ },
+ {
+  "output": "cn_weld_03.ogg",
+  "source": {
+   "id": 554407,
+   "title": "Alien Welding 3.wav",
+   "author": "FiveBrosStopMosYT",
+   "url": "https://freesound.org/people/FiveBrosStopMosYT/sounds/554407/",
+   "licence": {
+    "kind": "CC BY",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+   },
+   "sha256": "747c82e24caecaae8a5b90090784f16bbbce20f0b607d109bcfc2d9d3ed0658a",
+   "file": "554407-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.085,
+   "seconds": 4,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -26,
+   "gainDb": -5.3,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -26.2,
+   "TP": -12.8
+  }
+ },
+ {
+  "output": "cheer_01.ogg",
+  "source": {
+   "id": 274510,
+   "title": "3 Men Cheering",
+   "author": "jbeetle",
+   "url": "https://freesound.org/people/jbeetle/sounds/274510/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "85e862de1456bfd901e3a9fc8601d92723f306ea041278428a02d423013570c3",
+   "file": "274510-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.125,
+   "seconds": 1.975,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": -8.9,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21,
+   "TP": -10.7
+  }
+ },
+ {
+  "output": "cheer_02.ogg",
+  "source": {
+   "id": 274510,
+   "title": "3 Men Cheering",
+   "author": "jbeetle",
+   "url": "https://freesound.org/people/jbeetle/sounds/274510/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "85e862de1456bfd901e3a9fc8601d92723f306ea041278428a02d423013570c3",
+   "file": "274510-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0.125,
+   "seconds": 1.975,
+   "channels": 1,
+   "pitch": 0.93,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -21,
+   "gainDb": -8.6,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21,
+   "TP": -10.3
+  }
+ },
+ {
+  "output": "jet_pass_01.ogg",
+  "source": {
+   "id": 805169,
+   "title": "Jet Flyby 02",
+   "author": "mrspivey",
+   "url": "https://freesound.org/people/mrspivey/sounds/805169/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "02cf83c0993d2316b29e4abaeb5eaf66a9fba00c40aefc492e32eb7b8ebc1285",
+   "file": "805169-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 7.6,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": 6.4,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20.1,
+   "TP": -4
+  }
+ },
+ {
+  "output": "jet_pass_02.ogg",
+  "source": {
+   "id": 640505,
+   "title": "Eurofighter Typhoon Flyby 005 – Close Proximity",
+   "author": "TimoSchmied",
+   "url": "https://freesound.org/people/TimoSchmied/sounds/640505/",
+   "licence": {
+    "kind": "CC BY",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+   },
+   "sha256": "9e4f1492bcbafbe05b9ac0e397e4759814b423cd1cca0e778e3a428fb502664a",
+   "file": "640505-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 1.5,
+   "seconds": 8.5,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0,
+   "targetLufs": -20,
+   "gainDb": 6.9,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -20.6,
+   "TP": -1.1
+  }
+ },
+ {
+  "output": "engine_rotor_02.ogg",
+  "source": {
+   "id": 187681,
+   "title": "Helicopter Rotor Loop.flac",
+   "author": "qubodup",
+   "url": "https://freesound.org/people/qubodup/sounds/187681/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "ceef20913cb66bd0c8dde703976d3f3ed7b36a95caec550496a20211d02a360b",
+   "file": "187681-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 5.718,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 0.6,
+   "targetLufs": -21.5,
+   "gainDb": 1.3,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -21.7,
+   "TP": -1.1
+  }
+ },
+ {
+  "output": "tracks_01.ogg",
+  "source": {
+   "id": 329800,
+   "title": "t26_moving_01.wav",
+   "author": "greatmganga",
+   "url": "https://freesound.org/people/greatmganga/sounds/329800/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "2cf2a87600c48f523bd56a634a958df12d0136d97e4482c5c15dacc4d144a9ef",
+   "file": "329800-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 1,
+   "seconds": 12,
+   "channels": 1,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 1,
+   "targetLufs": -28,
+   "gainDb": -14.1,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -28.2,
+   "TP": -13.7
+  }
+ },
+ {
+  "output": "amb_battle.ogg",
+  "source": {
+   "id": 385895,
+   "title": "BattleField Ambience (Loop)",
+   "author": "banan_",
+   "url": "https://freesound.org/people/banan_/sounds/385895/",
+   "licence": {
+    "kind": "CC0",
+    "version": "1.0",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+   },
+   "sha256": "df87d746e63e2731f6188f3249aceb7f4511682d505339bdf6564efbbb7dffc3",
+   "file": "385895-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 0,
+   "seconds": 56.151,
+   "channels": 2,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 3,
+   "targetLufs": -22,
+   "gainDb": 1,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -22.1,
+   "TP": -4.3
+  }
+ },
+ {
+  "output": "amb_birds.ogg",
+  "source": {
+   "id": 851196,
+   "title": "The Awakening Forest-Early Morning Birds Symphony",
+   "author": "Funkelfang",
+   "url": "https://freesound.org/people/Funkelfang/sounds/851196/",
+   "licence": {
+    "kind": "CC BY",
+    "version": "4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+   },
+   "sha256": "a75ff4162dd15ab925c0932ab4d0ddb7ebdedbbf058453af657065495723a557",
+   "file": "851196-hq.mp3 (freesound HQ preview)"
+  },
+  "edit": {
+   "start": 20,
+   "seconds": 64,
+   "channels": 2,
+   "pitch": 1,
+   "preGainDb": 0,
+   "highpassHz": 35,
+   "loopCrossfade": 4,
+   "targetLufs": -32,
+   "gainDb": -8,
+   "limiterDbtp": -1,
+   "codec": "vorbis q4"
+  },
+  "result": {
+   "I": -32.2,
+   "TP": -17
+  }
+ }
+]
