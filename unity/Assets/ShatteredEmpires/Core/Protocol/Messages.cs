@@ -231,6 +231,8 @@ namespace SE.Core.Protocol
         public float Heading;
         public bool HasOrigin, HasDestination;
         public WorldPoint Origin, Destination;
+        /// <summary>fb/upgrade1 (2026-12-28): on a 'hit', 'ra' 1 a reactive tile blew off the hull, 2 active protection shot a rocket down.</summary>
+        public int Reactive;
     }
 
     /// <summary>

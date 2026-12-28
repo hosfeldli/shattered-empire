@@ -70,7 +70,7 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
   'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents', 'cxSeen', 'cxSec', 'cxLeft', 'matchReport', 'reportStaged',
-  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats', 'burns', 'wallOpened']);   // fb/citywalls; fb/rubble; fb/turrets (flames.setAlight)
+  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats', 'burns', 'wallOpened', 'starShells']);   // fb/citywalls; fb/rubble; fb/turrets (flames.setAlight)
 // fb/rubble: what a structure leaves when it comes down (battlefield.js RUBBLE): kind by what it was built of
 const RUBBLE_OF = { town: RUBBLE_KIND.concrete, barracks: RUBBLE_KIND.brick, depot: RUBBLE_KIND.concrete, motor_works: RUBBLE_KIND.steel,
   power_plant: RUBBLE_KIND.steel, heavy_weapons: RUBBLE_KIND.steel, missile_silo: RUBBLE_KIND.steel, aa_battery: RUBBLE_KIND.steel,
@@ -810,6 +810,13 @@ export class ActionGame extends Game {
       if (!teams.get(team)) continue;
       const radar = !s.slots && OUTPOST_TYPES[s.kind].vision;
       this.visStamp(s, states.get(team), this.fogTiles(s, radar || (s.slots ? 3.8 : 2.5)), radar ? this.fogTiles(s, radar) : null, recs, gen);
+    }
+    // fb/upgrade1: a star shell's light (actionUnitUpgrades.shellBurst) sees and detects round its point for its team
+    if (this.starShells?.length) for (const f of this.starShells) {
+      const team = this.civs[f.owner]?.team;
+      if (!teams.get(team)) continue;
+      const tiles = this.fogTiles(f, f.r);
+      this.visStamp(f, states.get(team), tiles, tiles, recs, gen);
     }
     for (const [source, r] of recs) if (r.gen !== gen) { visTake(r); recs.delete(source); }
     // what each living civ sees; the snapshot scan may use a team's turned-on list only where nothing below overrides it

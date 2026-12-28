@@ -380,6 +380,7 @@ namespace SE.Core.Protocol
                         Grenade = Int(e["gr"]) == 1, Rocket = Int(e["rk"]) == 1, Marksman = Int(e["mk"]) == 1, Armoured = Int(e["ar"]) == 1,
                         BurstRound = Int(e["bu"]), Tow = Int(e["tw"]) == 1, Decoy = Int(e["dc"]) == 1, Heading = Float(e["h"]),
                         ArmourResult = Int(e["ar"]), DeathVariant = Int(e["dv"]),
+                        Reactive = Int(e["ra"]),   // fb/upgrade1
                     };
                 }
             }

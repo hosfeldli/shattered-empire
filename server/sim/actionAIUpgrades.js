@@ -140,19 +140,20 @@ function upgradeScore(spec, need) {
   const t = spec?.mech || {};
   let s = 0;
   const vs = t.vs || {}, res = t.res || {};
-  if (vs.inf || t.grenade || t.coax || t.snipe || t.suppOut || t.blast || t.shell) s += need.inf;
+  if (vs.inf || t.grenade || t.coax || t.snipe || t.suppOut || t.blast || t.shell || t.napalm || t.cluster) s += need.inf;
+  if (t.smokeShell) s += (need.inf + need.at) * .5;   // fb/upgrade1: the mortar's smoke rounds blind what they land on
   if (t.flame) s += need.inf * .6 + need.flame;
   if (vs.armour || t.tandem || t.atgm || t.pierce || t.charge?.armour) s += need.armour;
   if (vs.air || vs.drone || t.sam || t.racks) s += need.air * 1.2;   // (racks: the fighter jet's missiles a sortie)
   if (t.sam?.jets) s += need.heli;   // fb/ruinperks: MANPADS (helicopters and drones)
   if (vs.bldg || t.charge) s += need.bldg;
   if (res.small || t.supp || t.dig) s += need.small;
-  if (res.at || res.rocket || t.reactive || t.smoke) s += need.at;
+  if (res.at || res.rocket || t.reactive || t.smoke || t.aps) s += need.at;
   if (res.blast || t.dig) s += need.blast;
   if (res.air || t.flares) s += need.aa;
-  if (t.detect || t.camo) s += need.sight;
+  if (t.detect || t.camo || t.star) s += need.sight;
   if (t.terr || t.sprint || t.setup || t.speed) s += need.mobility;
-  if (t.rof || t.range || t.extra || t.regen || t.aura || t.resupply || t.fuel || t.vision || t.hp || t.build || t.crew) s += need.generic;
+  if (t.rof || t.range || t.extra || t.minRange || t.regen || t.aura || t.resupply || t.fuel || t.vision || t.hp || t.build || t.crew) s += need.generic;
   return s;
 }
 

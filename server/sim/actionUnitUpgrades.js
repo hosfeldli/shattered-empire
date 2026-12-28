@@ -23,7 +23,7 @@ import { addSmoke } from './battlefield.js';
 import { disk } from './hex.js';
 import { headquarters, setLevel } from './actionBases.js';
 import { damageActionTarget, fireAtgm } from './actionCombat.js';
-import { flameCone, setAlight } from './flames.js';
+import { flameCone, scorch, setAlight } from './flames.js';
 import { menOf } from './actionUpgrades.js';
 import { unitHp } from './matchRules.js';   // Ticket 4: the match's unit health multiplier
 import { T } from './constants.js';
@@ -324,6 +324,18 @@ export function afterFire(game, actor, def, target) {
     }
     if (m.atgm && !def.atgm) fireAtgm(game, actor, m, target);
     if (m.pierce) pierce(game, actor, def, target, m.pierce);
+    // fb/upgrade1: the mortar's smoke round (its cooldown in smokeReady: a mortar has no dischargers) and the SP gun's star
+    // shell (in samReady: it carries no SAM). Both fly as a shell of no damage and burst over the target (shellBurst).
+    const ss = m.smokeShell;
+    if (ss && (actor.smokeReady || 0) <= game.time) {
+      actor.smokeReady = game.time + ss.cooldown;
+      lob(game, actor, target, 'mortar', 0, 0, 'ss', { kit: 'smoke', ss: ss.seconds, sw: ss.wide ? 1 : 0 });
+    }
+    const st = m.star;
+    if (st && (actor.samReady || 0) <= game.time) {
+      actor.samReady = game.time + st.cooldown;
+      lob(game, actor, target, 'howitzer', 0, 0, 'st', { kit: 'star', ss: st.seconds, sr: st.radius });
+    }
   }
   if (!actor.isUnit) {
     if (actor.type === 'town' && (actor.gun || 0) >= 1 && (actor.grenadeReady || 0) <= game.time && tu?.move === 'infantry') {
@@ -421,11 +433,18 @@ export function incoming(game, target, source, weapon, blast = 0) {
     if (r.flame && (w?.flame || weapon?.startsWith?.('flame'))) f *= r.flame;
   }
   if (m.dig && dug(game, target)) f *= isBlast ? m.dig.blast : SMALL.has(weapon) ? m.dig.small : 1;
+  // fb/upgrade1: active protection shoots the next rocket or missile down (its cooldown in reactiveReady: no unit has both)
+  if (m.aps && ROCKET.has(weapon) && (target.reactiveReady || 0) <= game.time) {
+    target.reactiveReady = game.time + m.aps.cooldown;
+    emit(game, { k: 'hit', a: source?.tile ?? target.tile, b: target.tile, s: source?.id || 0, t: target.id, w: VID[weapon], d: 0, bx: target.x, bz: target.z, ar: 1, ra: 2 });
+    return 0;
+  }
   if (m.reactive && AT.has(weapon) && (target.reactiveReady || 0) <= game.time) {
     const by = shooterOf(game, source);
     if (by?.mods?.tandem || by?.path === 'av' && (by.level || 1) >= 2) return f;   // tandem warheads and sabot defeat the tiles
     target.reactiveReady = game.time + m.reactive.cooldown;
-    emit(game, { k: 'hit', a: source?.tile ?? target.tile, b: target.tile, s: source?.id || 0, t: target.id, w: VID[weapon], d: 0, bx: target.x, bz: target.z, ar: 1 });
+    // ra 1: the client blows a tile off the hull (fb/upgrade1)
+    emit(game, { k: 'hit', a: source?.tile ?? target.tile, b: target.tile, s: source?.id || 0, t: target.id, w: VID[weapon], d: 0, bx: target.x, bz: target.z, ar: 1, ra: 1 });
     return f * (1 - m.reactive.cut);
   }
   if (m.flares && isAir && (target.flareReady || 0) <= game.time) {
@@ -476,7 +495,63 @@ export function afterHit(game, target) {
   const t = tileAt(target.x, target.z);
   if (t < 0) return;
   for (const n of s.wide ? disk(t, 1) : [t]) if (n >= 0) addSmoke(game, n, .85, s.seconds);
-  emit(game, { k: 'smoke', a: t, b: t, s: target.id, t: target.id, bx: target.x, bz: target.z });
+  // f: seconds, r: 1 for a wide screen (fb/upgrade1: the client draws the screen for as long as it stands)
+  emit(game, { k: 'smoke', a: t, b: t, s: target.id, t: target.id, bx: target.x, bz: target.z, f: s.seconds, r: s.wide ? 1 : 0 });
+}
+
+// ---- fb/upgrade1: shells and bombs that do more than burst ------------------------------------------------------------
+const r3 = (n) => Math.round(n * 1000) / 1000;
+/**
+ * A smoke round or a star shell reached its target (actionCombat.resolveProjectiles; it deals no damage). Smoke: a screen
+ * over the hex (and its ring when wide) for p.ss seconds; event 'smoke' as the dischargers'. Star shell: a light over the
+ * point (game.starShells, stamped as a vision and detection source of the shooter's team by refreshVisibility until it
+ * burns out); event 'star' {f: seconds, r: radius}.
+ */
+export function shellBurst(game, p, at, t) {
+  if (p.kit === 'smoke') {
+    for (const n of p.sw ? disk(t, 1) : [t]) if (n >= 0) addSmoke(game, n, .85, p.ss || 10);
+    emit(game, { k: 'smoke', a: t, b: t, s: p.shooter, t: 0, bx: r3(at.x), bz: r3(at.z), f: p.ss || 10, r: p.sw ? 1 : 0 });
+    return;
+  }
+  const list = game.starShells || (game.starShells = []);
+  list.push({ owner: p.owner, x: at.x, z: at.z, tile: t, r: p.sr || 3, until: game.time + (p.ss || 12) });
+  // gl: a flare in the sky is seen from far off (and its own side sees the point before the next visibility pass)
+  emit(game, { k: 'star', a: t, b: t, s: p.shooter, t: 0, bx: r3(at.x), bz: r3(at.z), f: p.ss || 12, r: p.sr || 3, ow: p.owner, gl: 1 });
+}
+
+const NAPALM_NEAR = [];
+/**
+ * After a bomb from a bomber with Incendiary Bombs (p.napalm) or a one-way drone with a Cluster Warhead (p.cluster) burst
+ * (actionCombat.bombard tags the projectile). Napalm: hostile infantry in the blast burn (flames.setAlight) and the ground
+ * burns (flames.scorch). Cluster: n bomblets scatter round the point and burst a moment later as small blasts.
+ */
+export function bombAfter(game, p, at, t) {
+  const n = p.napalm;
+  if (n) {
+    const by = { id: p.shooter, owner: p.owner };
+    for (const v of game.targets.query(at.x, at.z, p.radius + .6, NAPALM_NEAR))
+      if (v.isUnit && v.hp > 0 && game.hostile(p.owner, v.owner) && distance(at, v) <= p.radius + (v.radius || 0)) setAlight(game, v, by, n.dps, n.seconds);
+    scorch(game, p.owner, at.x, at.z, n.ground);
+  }
+  const c = p.cluster;
+  if (!c) return;
+  for (let k = 0; k < c.n; k++) {
+    const a = k * 6.2832 / c.n + (p.id % 7) * .45;
+    const x = wrapX(at.x + Math.cos(a) * c.spread), z = at.z + Math.sin(a) * c.spread, to = tileAt(x, z);
+    if (to < 0) continue;
+    const id = game.id_(), flight = .22 + k * .05;
+    game.projectiles.set(id, { id, owner: p.owner, shooter: p.shooter, from: t, ax: at.x, az: at.z, to, x, z, weapon: 'mortar', damage: c.damage,
+      radius: c.radius, arrive: game.time + flight, target: 0, air: false, small: true, kit: 'grenade' });
+    emit(game, { k: 'launch', a: t, b: to, s: p.shooter, t: 0, w: VID.mortar, f: r3(flight), ax: r3(at.x), az: r3(at.z), bx: r3(x), bz: r3(z), gr: 1 });
+  }
+}
+
+/** Burnt-out star shells leave the list (in place; upgradeStep). */
+function starStep(game) {
+  const list = game.starShells;
+  let w = 0;
+  for (let i = 0; i < list.length; i++) if (list[i].until > game.time) list[w++] = list[i];
+  list.length = w;
 }
 
 // ---- mechanics: sight and movement -------------------------------------------------------------------------------
@@ -522,6 +597,7 @@ const AURA_NEAR = [], SCAN_NEAR = [];
  * team's launches, and the scanning secondaries: aircraft rockets, the marksman's aimed shot, the SAM launcher.
  */
 export function upgradeStep(game, dt) {
+  if (game.starShells?.length) starStep(game);
   for (const u of game.units.values()) {
     if (u.hp <= 0) continue;
     const d = ACTION_UNITS[u.type], m = u.mods;

@@ -14,9 +14,9 @@ const AA_WEAPONS = ['flak', 'airburst', 'aam', 'autocannon'];
 
 // Upgrade simplification (fb/upgrade1, 2026-12-28; the user: "Change the upgrade system so that each unit only has 1 upgrade
 // that has a single level"; was R49 2026-12-18: four lines of three levels per unit). Every unit has ONE upgrade with ONE
-// level, bought per building (b.ug[unit] = 1; the engineers' at their base's headquarters). Each is the old line that
-// mattered most for the unit, at its old level III (two lines merged for the bomber), so a unit with its upgrade fights
-// about as it did with that line full. `desc`: the player-facing text, short and concrete. Mechanic keys (merged into the
+// level, bought per building (b.ug[unit] = 1; the engineers' at their base's headquarters). Each gives the unit a new
+// behaviour or ability (or changes what it counters) that shows on the battlefield, at about the strength of the old
+// line at level III. `desc`: the player-facing text, one short line. Mechanic keys (merged into the
 // unit's u.mods by actionUnitUpgrades.upgradeMods; the hooks are generic, docs/balance/UPGRADES.md):
 //   range / vision (+hexes), detect (hidden-unit detection radius), rof (reload x), hp (max health x), extra (+projectiles
 //   per attack), blast (blast radius x), suppOut (suppression inflicted x), tandem (defeats reactive armour), build
@@ -24,48 +24,59 @@ const AA_WEAPONS = ['flak', 'airburst', 'aam', 'autocannon'];
 //   air, drone }: outgoing damage x by target class; secondaries: flame { men, reach, burn } (flame troopers in the squad),
 //   grenade { damage, cooldown, radius, reach, n, cover }, charge { damage, cooldown, reach, armour }, atgm { damage,
 //   cooldown, range }, rocket { damage, cooldown, range } (aircraft), coax { atk, range, cooldown }, racks (missiles a
-//   sortie), bay { drones, relaunch } (repair drones); passives: reactive { cut, cooldown }, flares { cooldown }.
+//   sortie), bay { drones, relaunch } (repair drones), sam { damage, cooldown, range }, pierce (railgun share), shell
+//   (a blast for a gun without one), minRange (dead zone x); passives: reactive { cut, cooldown }, flares { cooldown },
+//   camo { delay, ambush }, dig { delay, small, blast, supp }, smoke { cooldown, seconds, wide, at }; fb/upgrade1:
+//   smokeShell { cooldown, seconds, wide } and star { cooldown, seconds, radius } (shells that burst over the target:
+//   actionUnitUpgrades.shellBurst), aps { cooldown } (shoots down a rocket or missile), napalm { dps, seconds, ground } and
+//   cluster { n, damage, radius, spread } (on the bombs: actionUnitUpgrades.bombAfter).
 // `kit`: the equipment bit the client draws (0: nothing visible); `w`: price weight (default 1).
 const upgrade = (key, name, kit, desc, mech, w = 1) => ({ key, name, kit, desc, mech, w });
 export const UNIT_UPGRADES = {
+  // fb/upgrade1 (2026-12-28, the user: "Pick unique and visually apparent upgrades that can change gameplay and are useful"):
+  // each upgrade gives the unit a new behaviour or ability, or changes what it counters, and shows on the battlefield (its
+  // kit on the model, or its own effect). The reasoning per unit: docs/feedback/2026-12-28b/progress/upgrade1.md.
   // ---- Barracks ----
   // R47 / flame2: the flame troopers carry a rifle too and fire the flamer as an extra weapon when a target is close
-  rifle_squad: upgrade('flame', 'Flamethrowers', KIT.flame, 'Three men also carry flamethrowers: a short flame cone that sets the ground alight. The Blight will not cross it.',
+  rifle_squad: upgrade('flame', 'Flamethrowers', KIT.flame, 'Three men carry flamethrowers: a short flame cone that sets the ground alight. The Blight will not cross it.',
     { flame: { men: 3, reach: 2.4, burn: 9 } }, 1.2),
-  anti_armor: upgrade('tandem', 'Tandem Warheads', KIT.ammo, 'Rockets ignore reactive armour and hit vehicles 20% harder.', { tandem: 1, vs: { armour: 1.2 } }),
-  mortar_team: upgrade('bombs', 'Heavy Bombs', KIT.ammo, 'Blasts 40% wider that pin squads harder; 35% more damage to structures.', { blast: 1.4, suppOut: 1.6, vs: { bldg: 1.35 } }),
+  anti_armor: upgrade('camo', 'Ghillie Ambush', KIT.camo, 'Hidden after 4 s still and silent; the first volley from hiding hits 50% harder.', { camo: { delay: 4, ambush: 1.5 } }),
+  mortar_team: upgrade('smoke', 'Smoke Rounds', KIT.ammo, 'Every 20 s a smoke round: a 12 s screen over the target. Enemies in it are blind and cannot shoot out.',
+    { smokeShell: { cooldown: 20, seconds: 12, wide: 1 } }),
   special_forces: upgrade('charges', 'Demolition Charges', KIT.grenades, 'A satchel charge every 12 s at a structure or vehicle within 1.3 (110 damage).',
     { charge: { damage: 110, cooldown: 12, reach: 1.3, armour: 1 } }),
   // ---- Vehicle Works ----
-  armored_car: upgrade('hmg', 'Heavy Machine Gun', 0, '60% more damage to vehicles, double to helicopters and drones, and +0.4 reach.', { vs: { armour: 1.6, air: 2 }, range: .4 }),
+  armored_car: upgrade('smoke', 'Smoke Dischargers', KIT.smoke, 'Below 80% health it fires a smoke screen round itself (every 25 s) and slips away unseen.',
+    { smoke: { cooldown: 25, seconds: 10, wide: 1, at: .8 } }),
   mech_infantry: upgrade('ports', 'Firing Ports', 0, 'The squad inside fights from the carrier: a machine gun at infantry within 2.2 and a grenade every 8 s.',
     { coax: { atk: 9, range: 2.2, cooldown: 1.1 }, grenade: { damage: 16, cooldown: 8, radius: .5, reach: 2.2, n: 1, cover: 1 } }),
-  exo_infantry: upgrade('missile', 'Twin Missiles', KIT.atgm, 'A heavier anti-tank missile every 4 s out to 4.4 (was 6.5 s and 3.6) that defeats reactive armour.',
-    { atgm: { damage: 80, cooldown: 4, range: 4.4 }, tandem: 1 }),
-  tank: upgrade('reactive', 'Reactive Armour', KIT.reactive, 'Explosive tiles cut the next anti-armour hit by 70%; a fresh tile every 8 s.', { reactive: { cut: .7, cooldown: 8 } }),
+  exo_infantry: upgrade('aps', 'Active Protection', KIT.optics, 'Shoots down the next rocket, missile or anti-tank shell fired at it, every 10 s.', { aps: { cooldown: 10 } }),
+  tank: upgrade('reactive', 'Reactive Armour', KIT.reactive, 'Explosive tiles blow off the next anti-armour hit and cut it by 70%; a fresh tile every 8 s.', { reactive: { cut: .7, cooldown: 8 } }),
   // ---- Heavy Weapons ----
-  field_gun: upgrade('ammo', 'Sabot Rounds', KIT.ammo, '25% more damage to vehicles, defeats reactive armour, and +0.4 reach.', { vs: { armour: 1.25 }, tandem: 1, range: .4 }),
-  sp_artillery: upgrade('loader', 'Autoloader', 0, 'Two shells a salvo and reloads 25% faster.', { rof: .75, extra: 1 }),
-  air_defense: upgrade('fuzes', 'Proximity Fuzes', 0, '20% more damage to aircraft, 60% more to drones, and reloads 20% faster.', { vs: { air: 1.2, drone: 1.6 }, rof: .8 }),
+  field_gun: upgrade('shell', 'HE Shells', 0, 'Every round bursts: the anti-tank gun now hits squads and crews round its target too.', { shell: .5, vs: { inf: 1.6 } }),
+  sp_artillery: upgrade('star', 'Star Shells', 0, 'Every 20 s a star shell over its target lights 3 hexes for 12 s: your side sees all there, hidden units too.',
+    { star: { cooldown: 20, seconds: 12, radius: 3 } }),
+  air_defense: upgrade('sam', 'SAM Launcher', KIT.atgm, 'A guided missile at aircraft out to 7, past its flak, every 8 s (40 damage).', { sam: { damage: 40, cooldown: 8, range: 7 } }),
   // repairDrones.js: the team's drones aloft and their relaunch time
   repair_drone_team: upgrade('bay', 'Drone Bay', KIT.pods, 'Three repair drones aloft instead of one; a lost drone relaunches after 15 s (was 25).', { bay: { drones: 3, relaunch: 15 } }),
   // ---- Airfield ----
   helicopter: upgrade('atgm', 'Anti-tank Missiles', KIT.atgm, 'Fires an anti-tank missile beside its rockets: 85 damage within 4.2, every 8 s.', { atgm: { damage: 85, cooldown: 8, range: 4.2 } }),
   fighter: upgrade('rockets', 'Hardpoint Rockets', KIT.hardpoints, 'Fires a rocket at armour on its gun runs: 70 damage within 2.4, every 8 s.', { rocket: { damage: 70, cooldown: 8, range: 2.4 } }),
-  jet_fighter: upgrade('racks', 'Missile Racks', KIT.hardpoints, 'Twelve missiles a sortie instead of six, and reloads 15% faster.', { racks: 6, rof: .85 }),
-  // the bomber's Flares and ECM Suite lines merged: the big, slow target needs both
-  bomber: upgrade('flares', 'Countermeasures', KIT.flares, 'Flares decoy one anti-aircraft hit or missile every 12 s; jammers cut anti-aircraft damage by 25%.',
-    { flares: { cooldown: 12 }, res: { air: .75 } }),
+  jet_fighter: upgrade('flares', 'Flares', KIT.flares, 'Flares pull the next missile or anti-aircraft hit off it, every 10 s.', { flares: { cooldown: 10 } }),
+  bomber: upgrade('napalm', 'Incendiary Bombs', 0, 'Its bombs set the infantry they catch alight and leave the ground burning.', { napalm: { dps: 4, seconds: 6, ground: 10 } }),
   // ---- Advanced Lab ----
-  oneway_drone: upgrade('warhead', 'Thermobaric Warhead', KIT.ammo, 'Blast 40% wider; 25% more damage to armour and 30% more to structures.', { blast: 1.4, vs: { armour: 1.25, bldg: 1.3 } }),
+  oneway_drone: upgrade('cluster', 'Cluster Warhead', KIT.ammo, 'Bursts into four bomblets round its target: deadly to squads and crews.', { cluster: { n: 4, damage: 22, radius: .45, spread: .7 } }),
   recon_drone: upgrade('thermal', 'Thermal Camera', KIT.mast, 'Detects hidden units within 6 and sees 1.5 further.', { detect: 6, vision: 1.5 }),
-  autonomous_tank: upgrade('capacitor', 'Capacitor Banks', 0, 'The railgun reloads 35% faster.', { rof: .65 }),
-  missile_battery: upgrade('salvo', 'Extra Salvo', KIT.pods, 'Two more missiles a salvo, and reloads 10% faster.', { extra: 2, rof: .9 }),
+  autonomous_tank: upgrade('pierce', 'Over-penetration', 0, 'Each railgun slug goes on through and hits the next enemy behind its target for 60%.', { pierce: .6 }),
+  missile_battery: upgrade('guidance', 'Close-in Guidance', KIT.pods, 'Two guided tubes: it fires at targets right up close (no dead zone), one more missile a salvo.',
+    { minRange: .01, extra: 1 }),
   // ---- Headquarters ----
-  militia: upgrade('grenades', 'Rifle Grenades', KIT.grenades, 'Two rifle grenades every 5 s at infantry within 2.4, into bunkers and trenches too.',
-    { grenade: { damage: 24, cooldown: 5, radius: .65, reach: 2.4, n: 2, cover: 1 } }),
-  scout_buggy: upgrade('mast', 'Spotter Mast', KIT.mast, 'Detects hidden units within 5 and sees 1.5 further.', { detect: 5, vision: 1.5 }),
-  technical: upgrade('gun', 'Heavy Gun', 0, 'Twin heavy guns: 40% more damage to vehicles, double to helicopters and drones, reloads 25% faster.', { vs: { armour: 1.4, air: 2 }, rof: .75 }),
+  militia: upgrade('dig', 'Foxholes', KIT.dig, 'Hold still 4 s and they dig in: half damage from bullets, 40% less from blasts, hard to pin.',
+    { dig: { delay: 4, small: .5, blast: .6, supp: .6 } }),
+  scout_buggy: upgrade('recoilless', 'Recoilless Rifle', KIT.atgm, 'An anti-tank round every 8 s within 3.2 (50 damage): the scout can now kill light armour.',
+    { atgm: { damage: 50, cooldown: 8, range: 3.2 } }),
+  technical: upgrade('grenades', 'Grenade Launcher', KIT.grenades, 'Three grenades every 6 s at infantry within 2.4, into trenches and bunkers too.',
+    { grenade: { damage: 20, cooldown: 6, radius: .6, reach: 2.4, n: 3, cover: 1 } }),
   // the base's automatic engineers: bought at its headquarters, it applies to that base's engineers
   engineer: upgrade('tools', 'Power Tools', KIT.tools, 'Engineers build, dig trenches and repair twice as fast.', { build: 2 }, 1.6),
 };

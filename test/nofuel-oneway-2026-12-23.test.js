@@ -39,7 +39,7 @@ test('the one-way drone has one upgrade and it is not fuel (fb/upgrade1)', () =>
   assert.ok(spec, 'found the one-way drone upgrade');
   const src = JSON.stringify(spec);
   assert.ok(!src.includes('"fuel"') && !/fuel/i.test(spec.name), 'no fuel upgrade');
-  assert.equal(spec.key, 'warhead');
+  assert.equal(spec.key, 'cluster');   // fb/upgrade1: the Cluster Warhead (was Thermobaric, a plain stat)
 });
 
 // 2026-12-23: actionAir checked d.oneWay, which no action unit sets (they carry kamikaze); both orders below were dead

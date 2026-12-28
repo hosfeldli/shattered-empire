@@ -68,6 +68,7 @@ export function serializeGame(g) {
       // Round 6 (adaptive tick rate, stepRate.js): the 2-tick steps taken so far (absent while every step was one tick)
       stepLog: g.stepLog?.length ? g.stepLog : undefined,
       burns: g.burns?.length ? g.burns : undefined,   // fb/turrets: burning infantry (flames.setAlight)
+      starShells: g.starShells?.length ? g.starShells : undefined,   // fb/upgrade1: star shells still alight (actionUnitUpgrades.shellBurst)
       // Pass 3: convoy pace (actionOrders.unitMotion) reads last tick's lead distance; unsaved, a restored match drove
       // its convoys at a different speed on the first tick and diverged from the uninterrupted one (Infinity -> null)
       convoys: [...(g.convoys || new Map())].map(([id, c]) => [id, Number.isFinite(c.lead) ? c.lead : null, Number.isFinite(c.next) ? c.next : null, c.tick]),
@@ -182,6 +183,7 @@ export function restoreGame(data) {
     // fb/citywalls: the large rocks as placed at the match's start (an older save places them on its terrain now); the
     // wall index and the static obstacles are rebuilt from the restored buildings and sites
     g.burns = data.action.burns?.length ? data.action.burns : undefined;   // fb/turrets
+    g.starShells = data.action.starShells?.length ? data.action.starShells : undefined;   // fb/upgrade1
     g.rocks = data.action.rocks || placeRocks(g); g.staticObs = null; g.wallIx = null; g.wallsVer = (g.wallsVer || 0) + 1; g.nav.invalidate();
     migrateProduction(g);   // W1: pre-scheduler saves carry one FIFO `queue` per building
     // 2026-11-19: a removed troop upgrade in progress is abandoned and its cost (paid up front) refunded

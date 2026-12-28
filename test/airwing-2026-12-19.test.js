@@ -57,8 +57,8 @@ test('rosters: four units at the airfield and at the lab; the strike swarm is go
   assert.equal(ACTION_UNITS.fighter.name, 'Warthog', 'the Warthog keeps the id fighter');
   assert.equal(j.weapon, 'aam');
   assert.equal(j.ability, 'patrol');
-  assert.equal(j.upgrade.key, 'racks');
-  assert.equal(j.upgrade.mech.racks, 6, 'twelve missiles a sortie with the upgrade');
+  assert.equal(j.upgrade.key, 'flares');   // fb/upgrade1: flares (was Missile Racks, a plain stat)
+  assert.equal(j.upgrade.mech.flares.cooldown, 10, 'a decoy every 10 s');
   assert.ok(j.speed > Math.max(...['fighter', 'bomber', 'helicopter', 'oneway_drone'].map((t) => ACTION_UNITS[t].speed)), 'the fastest aircraft');
   assert.ok(!j.capture, 'aircraft do not capture');
 });

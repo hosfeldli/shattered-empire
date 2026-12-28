@@ -14,7 +14,7 @@ import { SMALL_ARMS, squadFirepower, squadHit, structureDamage, structureRange, 
 import { firingSlot, garrisonRange, shelterBlast, sightFrom } from './actionGarrison.js';
 import { GARRISON } from './actionDefinitions.js';
 // 2026-11-20 per-building upgrades (BASE_MENU_REWORK.md): the mechanics' combat hooks
-import { afterFire, afterHit, blastRadius, fireMul, incoming, launchDecoy, minRangeMul, rangeBonus, rofMul, salvoExtra, setupMul, structureDef, suppressMul } from './actionUnitUpgrades.js';
+import { afterFire, afterHit, blastRadius, bombAfter, fireMul, shellBurst, incoming, launchDecoy, minRangeMul, rangeBonus, rofMul, salvoExtra, setupMul, structureDef, suppressMul } from './actionUnitUpgrades.js';
 // 2026-12-12 troop micro behaviour (combat agent): postures, armour facing, blast reactions (behaviour.js)
 import { behaviourStep } from './behaviour.js';
 import { DIG, onBlastNear, postureDefence } from './infantryBehaviour.js';
@@ -308,6 +308,7 @@ function projectile(game, shooter, target, weapon, damage, radius = null, delay 
     ax: shooter.x, az: shooter.z, bx: point.x, bz: point.z, ab: w?.airburst ? 1 : undefined, dl: delay > 0 ? Math.round(delay * 100) / 100 : undefined,
     dc: decoy ? 1 : undefined });
   if (MISSILE_DEFENSE.tactical.has(weapon)) armIntercept(game, game.projectiles.get(id), game.time + delay);
+  return game.projectiles.get(id);
 }
 
 // ---- Missile defense (§44, W3 2026-11-17) ----
@@ -366,8 +367,10 @@ function resolveIntercept(game, p) {
 export function bombard(game, shooter, point, bonus = 1) {
   const def = ACTION_UNITS[shooter.type];
   const radius = shooter.type === 'bomber' ? 1.28 : shooter.type === 'oneway_drone' ? .85 : .97;
-  projectile(game, shooter, point, def.weapon, def.atk * 1.75 * bonus, blastRadius(shooter, def.weapon, radius));
-  for (let k = salvoExtra(shooter); k > 0; k--) projectile(game, shooter, { x: point.x + (k % 2 ? .3 : -.3), z: point.z + (k > 1 ? .3 : -.2) }, def.weapon, def.atk * 1.75 * bonus, blastRadius(shooter, def.weapon, radius));
+  // fb/upgrade1: a bomber's incendiary bombs and a one-way drone's cluster warhead ride on the projectile (actionUnitUpgrades.bombAfter)
+  const m = shooter.mods, tag = (p) => { if (p && m) { if (m.napalm) p.napalm = m.napalm; if (m.cluster) p.cluster = m.cluster; } };
+  tag(projectile(game, shooter, point, def.weapon, def.atk * 1.75 * bonus, blastRadius(shooter, def.weapon, radius)));
+  for (let k = salvoExtra(shooter); k > 0; k--) tag(projectile(game, shooter, { x: point.x + (k % 2 ? .3 : -.3), z: point.z + (k > 1 ? .3 : -.2) }, def.weapon, def.atk * 1.75 * bonus, blastRadius(shooter, def.weapon, radius)));
   shooter.lastCombat = game.time;
 }
 
@@ -521,6 +524,7 @@ function resolveProjectiles(game, near) {
     const t = tileAt(aim.x, aim.z);
     if (t < 0 || t >= N) continue;
     const source = { id: p.shooter, owner: p.owner, tile: p.from, x: p.ax, z: p.az, kit: p.kit };
+    if (p.kit === 'smoke' || p.kit === 'star') { shellBurst(game, p, aim, t); continue; }   // fb/upgrade1: a smoke round, a star shell
     // a strategic missile from a save made before §44 (no launch-time decision): decide now, at impact
     if (p.strategic && p.mint === undefined) {
       const v = interceptMissile(game, p);
@@ -555,6 +559,7 @@ function resolveProjectiles(game, near) {
     emit(game, { k: p.strategic ? 'mimpact' : 'impact', a: p.from, b: t, ax: p.ax, az: p.az, bx: aim.x, bz: aim.z, o: p.decoy ? 'decoy' : undefined,
       t: target?.id, w: VID[p.weapon], r: p.strategic ? MISSILE_PROJECT.radius : p.radius, ab: p.air ? 1 : undefined,
       gr: p.kit === 'grenade' ? 1 : undefined, rk: p.kit === 'rocket' ? 1 : undefined });   // R48: a squad's grenade or rocket lands small
+    if (p.napalm || p.cluster) bombAfter(game, p, aim, t);   // fb/upgrade1: incendiary bombs, a cluster warhead
     if (w.airburst) flakBurst(game, source, target, aim, p.weapon, aim === target);
     if (p.air || p.small) continue;
     const ctr = centerOf(t);
