@@ -7,7 +7,7 @@ Shots: `D:/Projects/se_scratch/fb/polishfx_shots/` (`<item>_before.png` / `<item
 | # | item | status | switch | files |
 |---|---|---|---|---|
 | 1 | Mire: small white glowing discs on the tar | done | `mirelight` | SECommon.hlsl (soft FX-light core on Mire surfaces), MireCreature.shader, MireHeap.hlsl (hit flash) |
-| 2 | Rubble: smooth cones and flat wall slabs at a breach | done | `rubble2` | tools/blender/build_town.py (`broken_heap`, RubbleMound2_A/B/C), Models/RubbleMound2_*.bytes, CityRenderer.cs, CityRenderer.Walls.cs (BreachSpill) |
+| 2 | Rubble: smooth cones and flat wall slabs at a breach | done | `rubble2` | tools/blender/build_town.py (`broken_heap`, RubbleMound2_A/B/C), Models/RubbleMound2_*.bytes, CityRenderer.cs, CityRenderer.Walls.cs (WallRubble, BreachSpill), WarzoneRenderer.Rubble.cs |
 | 3 | Artillery flash over-lights the close scene for a frame | done | `artyflash` | EffectsRenderer.Shells.cs (HowitzerLaunch) |
 | 4 | Shell trails inconsistent across zooms | done | `shelltrail2` | EffectsRenderer.Shells.cs (ShellTrail2), GameBootstrap.cs (eye and pixel angle) |
 | 5 | Flame cards on collapsing buildings flat at ruin angles | done | `flamecards` | Billboard.shader (flipbook tongue roll, ragged foot, soft sides, size-scaled soft depth) |
@@ -15,7 +15,7 @@ Shots: `D:/Projects/se_scratch/fb/polishfx_shots/` (`<item>_before.png` / `<item
 | 7 | Spring afternoons hazy / overcast in clear weather | done | `springclear` | Atmosphere.cs (Season, clear-spring weight), GameBootstrap.cs (`-season`) |
 | 8 | Winter units and siege ground pale under a bright sky | done | `wintertone` | Atmosphere.cs (winter grade), InstancedLit.shader (snow on models and units) |
 | 9 | No shoreline foam | done | `foam` | WaterSurface.shader |
-| 10 | Fern clumps inside a turret construction site | done | `siteferns` | ChunkMeshJob.cs, TerrainRenderer.cs |
+| 10 | Fern clumps inside a turret construction site | done | `siteferns` | ChunkMeshJob.cs, TerrainRenderer.cs, CityRenderer.DefenceSlots.cs |
 
 Capture tooling: `-season summer|autumn|winter|spring` (visual only) and `-fb-weather <mode>` (Showcase.Weather for the run;
 new `snowclear` mode: lying snow under a clear sky).
@@ -27,7 +27,9 @@ new `snowclear` mode: lying snow under a clear sky).
    broad glow.
 2. New mound models: a faceted, jittered core under tumbled blocks, broken slab pieces and rebar; the concrete mound's floor
    slabs are snapped into tilted pieces. LOD0/1/2 ≈ 2.3–2.8k / 0.7–0.9k / 270–330 tris (old 1.7k / 0.5–0.7k / 160–210).
-   Breach panels split into two or three propped pieces. The spill already used the mound models, so it inherits them.
+   Breach panels split into three or four narrower propped pieces; WallRubble's tilted slab per heap is two or three small
+   pieces and its heap is taller; a wall piece's rubble apron (WarzoneRenderer) uses the broken-concrete field model
+   instead of RubbleField_Wall's big panels. The first captures showed those, not the mounds, made the breach slabs.
 3. The launch light was intensity 4 with a 2.3 reach, gone in a frame or two. It is now 1.8 (2.1 for the emplacement) with
    a 1.0 (1.2) reach, lifted slightly above the muzzle, fading over about a third of a second. The bore streak is a little
    shorter and thinner. Smoke ring, gas cloud, dust kick, shake and recoil are unchanged.
@@ -43,7 +45,9 @@ new `snowclear` mode: lying snow under a clear sky).
    white, units hold half as much.
 9. The foam band's alpha was multiplied by the water body's coverage, which is near zero at the waterline. It now has its
    own coverage, a slightly wider band and a gentler threshold, at a subtle .55 strength (toned down after the first captures).
-10. Woodland-floor grass patches (ferns) skipped the clearing check trees and shrubs used.
+10. Woodland-floor grass patches (ferns) skipped the clearing check trees and shrubs used, and a turret going up in a
+   base slot had no clearing at all once its site replaced the empty slot (only field sites had one). Every site
+   being built now keeps a disc reaching its corners (CityRenderer.DefenceSlots.cs).
 
 ## Release notes
 
