@@ -150,6 +150,7 @@ namespace SE.Runtime.App
             PrepareReleaseShots();   // GameBootstrap.ReleaseShots.cs (-release-shots)
             PrepareFeedbackShots();   // GameBootstrap.FeedbackShots.cs (-fb-shots, perf lane 2026-12-19)
             PrepareAudioProbe();      // GameBootstrap.AudioProbe.cs (-audio-probe, blightaudio 2026-12-20)
+            PrepareCineShots();       // GameBootstrap.CineShots.cs (-cine-shots, fb/cinecam 2026-12-28)
             PerfFlags.Parse(opts.Get("perf-legacy"));
             PerfFlags.ParseOff(opts.Get("perf-off"));   // 2026-12-19: feature switches for bisecting frame cost
             // Review/benchmark launches can explicitly choose a small window. Ordinary
@@ -203,6 +204,7 @@ namespace SE.Runtime.App
             rts.Bind(session.World);
             commander = new Commander(session, rts, units);
             InitBodyCam();   // body cam (GameBootstrap.BodyCam.cs)
+            InitBattleCam();   // fb/cinecam: the battle camera and the match recap (GameBootstrap.BattleCam.cs, .Recap.cs)
             session.BeforeGeometryChange = terrain.CompleteAll;
             session.GeometryBusy = terrain.PollBusy;
             session.Welcomed += OnWelcomed;
@@ -350,6 +352,7 @@ namespace SE.Runtime.App
         void ShowMenu(string status, bool rootPage = true)
         {
             ResetBodyCam();
+            ResetBattleCam();
             EndMatchAudio();   // the last match's sound stops here (GameBootstrap.Horde.cs; blightaudio 2026-12-20)
             audioDirector?.MenuScore(true);
             // back from a match or a lobby: leave the Steam lobby too (never on the first menu, where an
@@ -896,6 +899,7 @@ namespace SE.Runtime.App
             stallHud = Ms(th);
             StepSoak();
             StepReleaseShots();
+            StepCineShots();
             if (perfRunning && net != null && net.State == GameConnection.Status.Ready && time > probeAt)
             {
                 probeAt = time + 0.5f;
@@ -913,7 +917,7 @@ namespace SE.Runtime.App
         void Present(float dt)
         {
             var world = session.World;
-            session.Units.AdvanceClock(dt, session.ClockRate, session.Paused);
+            session.Units.AdvanceClock(dt, session.Replaying ? 1f : session.ClockRate, session.Paused && !session.Replaying);   // fb/cinecam: recap footage plays at its own pace
             // queued geometry (craters, trenches, heights) goes in once the terrain jobs reading it are done;
             // meanwhile no new jobs start, so the queue drains within a few frames without a blocking wait
             session.FlushGeometry(false);
@@ -929,8 +933,10 @@ namespace SE.Runtime.App
             bool overUi = hud != null && hud.IsPointerOverUi(InputFacade.MousePosition);
             rts.PointerOverUi = overUi;
             if (phase == Phase.Playing && !(hud?.MenuVisible ?? false))
-            { if (reviewCapturing) rts.UserControl = false; rts.Update(dt); }
+            { if (reviewCapturing) rts.UserControl = false; if (!BattleCamDriving) rts.Update(dt); }
             BodyCamBegin(dt);
+            StepBattleCam(dt);   // fb/cinecam: drives rts in place of its update while on
+            hud?.CineFrame();
             // comfort settings: shake, flashes, edge pan, pan speed, weather, marker contrast
             rts.Shake = fx.Shake * GameSettings.ShakeScale;
             fx.ViewFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z); fx.ViewDistance = rts.Distance;   // blasts shake by proximity to the view
@@ -943,11 +949,12 @@ namespace SE.Runtime.App
             rts.PanSpeed = GameSettings.CameraSpeed;
             atmosphere.VisualIntensity = GameSettings.WeatherIntensity;
             units.HighContrast = GameSettings.HighContrastMarkers;
-            if (phase == Phase.Playing && !reviewCapturing) commander.Update(time, overUi || BodyCamTakesPointer);
+            if (phase == Phase.Playing && !reviewCapturing) commander.Update(time, overUi || BodyCamTakesPointer || BattleCamTakesPointer);
             long tq = Stopwatch.GetTimestamp();
             PhaseAllocMark(-1);
             PhaseMarkers[0].Begin();
             PresentHorde(dt);   // BLIGHT survival mode (GameBootstrap.Horde.cs); reads this frame's events first
+            NoteBattleEvents();   // fb/cinecam: the battle camera's interest field
             PresentEvents();
             Mark(0, ref tq);
             fog.Update(world);

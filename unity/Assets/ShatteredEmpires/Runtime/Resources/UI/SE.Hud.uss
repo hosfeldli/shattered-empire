@@ -397,3 +397,31 @@
 .se-bc-alert { position: absolute; right: 44px; top: 66px; font-size: 15px; color: rgb(236, 92, 72); }
 .se-bc-exit { position: absolute; right: 40px; bottom: 28px; opacity: 0.85; }
 .se-sel-eye { margin-left: 6px; align-self: center; }
+
+/* ---- fb/cinecam (2026-12-28): the battle camera and the match recap (Hud.Cinematic.cs). Letterbox bars (thin live,
+   wider for the recap), a caption bottom left on a brass rule, a hint top centre, a black fade for cuts, the recap's
+   cards (Cormorant title, the army and income curves). Nothing here takes the pointer. */
+.se-cine { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.se-cine-bar { position: absolute; left: 0; right: 0; height: 4.5%; background-color: rgb(0, 0, 0); transition-property: height; transition-duration: 0.6s; }
+.se-cine-bar--top { top: 0; }
+.se-cine-bar--bottom { bottom: 0; }
+.se-cine--recap .se-cine-bar { height: 9%; }
+.se-cine-caption { position: absolute; left: 6%; bottom: 10%; flex-direction: row; align-items: stretch; max-width: 60%; opacity: 0; transition-property: opacity; transition-duration: 0.7s; }
+.se-cine--recap .se-cine-caption { bottom: 13%; }
+.se-cine-rule { width: 3px; background-color: rgb(226, 182, 96); margin-right: 14px; }
+.se-cine-caption-text { flex-direction: column; }
+.se-cine-cap { -unity-font: resource("Fonts/CormorantGaramond"); font-size: 34px; letter-spacing: 1px; color: rgb(244, 234, 208); -unity-font-style: bold; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95); white-space: normal; }
+.se-cine-cap-sub { font-size: 16px; margin-top: 2px; color: rgba(226, 214, 186, 0.88); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95); white-space: normal; }
+.se-cine-hint { position: absolute; left: 0; right: 0; top: 7%; -unity-text-align: middle-center; font-size: 14px; letter-spacing: 3px; color: rgba(238, 232, 214, 0.85); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); opacity: 0; transition-property: opacity; transition-duration: 0.8s; }
+.se-cine-fade { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: rgb(0, 0, 0); opacity: 0; }
+.se-cine-card { position: absolute; left: 0; right: 0; top: 0; bottom: 0; align-items: center; justify-content: center; background-color: rgba(4, 6, 8, 0.55); }
+.se-cine-card-box { align-items: center; padding: 22px 36px; background-color: rgba(8, 12, 14, 0.72); border-top-width: 2px; border-top-color: rgba(226, 182, 96, 0.8); border-radius: 6px; max-width: 78%; }
+.se-cine-card-box--big { background-color: rgba(0, 0, 0, 0); border-top-width: 0; }
+.se-cine-kicker { font-size: 14px; letter-spacing: 5px; color: rgb(226, 182, 96); margin-bottom: 6px; -unity-text-align: middle-center; }
+.se-cine-title { -unity-font: resource("Fonts/CormorantGaramond"); font-size: 48px; letter-spacing: 3px; color: rgb(244, 234, 208); -unity-font-style: bold; -unity-text-align: middle-center; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9); white-space: normal; }
+.se-cine-card-box--big .se-cine-title { font-size: 66px; letter-spacing: 6px; }
+.se-cine-sub { font-size: 17px; margin-top: 6px; color: rgba(226, 214, 186, 0.9); -unity-text-align: middle-center; white-space: normal; max-width: 820px; }
+.se-cine-charts { flex-direction: row; margin-top: 18px; }
+.se-cine-chart-col { margin-left: 14px; margin-right: 14px; align-items: flex-start; }
+.se-cine-chart-title { font-size: 12px; letter-spacing: 3px; color: rgb(150, 164, 160); margin-bottom: 4px; }
+.se-cine-chart { width: 340px; height: 120px; }

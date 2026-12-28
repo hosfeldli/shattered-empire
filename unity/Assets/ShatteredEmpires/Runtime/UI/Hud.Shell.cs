@@ -812,6 +812,10 @@ namespace SE.Runtime.UI
                 .EnableInClassList("selected", !session.ObserverFog);
             UiKit.Button("Their fog of war", () => { net?.ObserverCommand(new JObject { ["c"] = "fog", ["on"] = true }); ClosePopover(); }, popover, null, "se-popover-row")
                 .EnableInClassList("selected", session.ObserverFog);
+            // fb/cinecam: the battle camera films the fighting across the map; any key or click takes the view back
+            L("Camera", "heading", popover).style.marginTop = 6;
+            UiKit.Button("Battle camera (" + HudKey("battlecam", "F9") + ")", () => { ClosePopover(); BattleCamToggle?.Invoke(); }, popover, null, "se-popover-row")
+                .EnableInClassList("selected", BattleCamOn?.Invoke() ?? false);
         }
 
         // ------------------------------------------------------------------ toast (B3)
