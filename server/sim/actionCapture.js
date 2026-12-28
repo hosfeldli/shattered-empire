@@ -1,7 +1,7 @@
 // Site capture (workstream W2, requirement R7, 2026-11-17). Extracted from ActionGame.captureStep.
 //
 // Rules (constants: actionDefinitions.CAPTURE; per site: site.captureTime, set from CAPTURE when the map is built):
-//  - An eligible ground unit (ACTION_UNITS[type].capture: infantry, not artillery) of a civ that is not already the
+//  - An eligible ground unit (ACTION_UNITS[type].capture: every infantry squad, mortar crews and drone teams too since fb/qamove) of a civ that is not already the
 //    site's owner (or an ally of it) inside site.radius advances `site.progress` by dt per second. A city ruin takes
 //    CAPTURE.base (20 s) and an outpost CAPTURE.outpost (12 s) of uncontested presence. Progress starts at 0, so a
 //    capture never completes on entry.

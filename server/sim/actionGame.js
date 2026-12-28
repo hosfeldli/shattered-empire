@@ -14,7 +14,7 @@ import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from
 import { ActionNavigation, centerOf, distance, dxBetween, footprintReach, MoverIndex, SpatialIndex, tileAt, TILE_X, TILE_Z, wrapX } from './actionNavigation.js';
 import { TargetIndex } from './targetIndex.js';
 import { baseStreets, buildActionMap, denseWire, markDenseForest } from './actionMap.js';
-import { deployLine, moveGroup, ownedUnits, reachQuery, STANCES, stanceOf, stopUnit, unitMotion } from './actionOrders.js';
+import { attackOrder, deployLine, moveGroup, ownedUnits, reachQuery, STANCES, stanceOf, stopUnit, unitMotion } from './actionOrders.js';
 import { actionCombat, bombard, canEngage, damageActionTarget } from './actionCombat.js';
 import { burnStep } from './flames.js';   // fb/turrets: burning infantry
 import { slotWire } from './defenceSlots.js';   // fb/turrets: the empty defence slots in the site record
@@ -54,6 +54,7 @@ import { stageBaseGround } from './devBaseGroundScenario.js';   // fb/baseground
 import { stageRubble } from './devRubbleScenario.js';   // fb/rubble: the destruction captures staging
 import { stageBattleFx } from './devBattleFxScenario.js';   // fb/battlefx: the destruction and battle captures staging
 import { stageArty } from './devArtyScenario.js';   // fb/jank: the artillery captures staging
+import { stageQa } from './devQaScenario.js';   // fb/qamove: the behavioural UI round staging
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
@@ -94,6 +95,7 @@ const VALID_SCENARIOS = new Set(['domination', 'control', 'operation', HORDE_OBJ
 // Starting resources (lobby / New Skirmish option startRes); 'standard' is the classic opening.
 export const START_RES = { low: { materials: 300, energy: 50 }, standard: { materials: 500, energy: 100 }, high: { materials: 1500, energy: 500 }, max: { materials: 5000, energy: 2000 } };
 const MAX_TEAMS = 12;
+const QUEUES_AFTER_JOB = new Set(['move', 'capture', 'attack', 'deploy', 'collect']);   // fb/qamove: field orders a Shift-queue puts behind a waiting group route
 const FOG_GENERATION = 8000;   // fogTiles cache: entries per generation (two generations kept)
 let FOG_SCRATCH = new Int32Array(1024);   // fogTiles: one reusable buffer for a miss (copied out with slice)
 
@@ -1060,7 +1062,10 @@ export class ActionGame extends Game {
     const p = this.point(cmd.point || cmd, cmd.tile), group = ownedUnits(this, civ, cmd.units).filter((u) => !u.auto && !ACTION_UNITS[u.type].drone);   // + repair drones (2026-12-23)
     if (['move', 'capture', 'attack', 'hold', 'withdraw', 'deploy', 'collect'].includes(cmd.c)) for (const u of group) {
       u.supportTask = null; u.enter = 0;
-      if (u.groupJob) u.groupJob = 0;   // Pass 3: a field order replaces a queued group route
+      // Pass 3: a field order replaces a queued group route; fb/qamove (user: "the shift click objective captures still
+      // don't work"): a Shift-queued one goes after it (assign). Clearing it lost the first order of every member of a
+      // large group still waiting for its route, so the second capture of a quick Shift-click pair was the only one done.
+      if (u.groupJob && !(cmd.queue === true && QUEUES_AFTER_JOB.has(cmd.c))) u.groupJob = 0;
       // W4: a garrisoned squad given a field order steps out first ('hold' keeps it inside)
       if (u.inside && cmd.c !== 'hold') leaveBuilding(this, u);
     }
@@ -1099,8 +1104,9 @@ export class ActionGame extends Game {
         const eligible = group.filter((u) => canEngage(u, target));
         if (!eligible.length) return { error: 'Selected weapons cannot engage that target.', code: 'cannot_engage' };
         let ordered = 0;
+        const now = [];
         for (const u of eligible) {
-          if (cmd.queue === true && (u.goal || u.attack || u.airOrder)) {
+          if (cmd.queue === true && (u.goal || u.attack || u.airOrder || u.groupJob)) {
             if (u.orders.length < 8) { u.orders.push({ kind: 'attack', target: target.id }); ordered++; }
             continue;
           }
@@ -1109,8 +1115,10 @@ export class ActionGame extends Game {
           u.mode = 'assault';
           u.attack = target.id; u.pursuit = null;
           u.airOrder = null;
-          ordered++;
+          ordered++; now.push(u);
         }
+        attackOrder(this, now, target);   // fb/qamove: the members further off march there as one group
+
         return ordered ? {} : { error: 'The order queue is full.', code: 'queue_full' };
       }
       case 'deploy': {
@@ -1262,6 +1270,7 @@ export class ActionGame extends Game {
     if (key === 'fbmoves') return stageMoves(this);   // miremoves 2026-12-22: the Mire's moves, forced in turn (needs objective 'horde')
     if (key === 'fbreward') return stageReward(this);   // blightally 2026-12-22: the breather reward picker (needs objective 'horde')
     if (key === 'fbclaim') return stageClaim(this);   // claimunseen 2026-12-20: a capture order on a never-seen site (fog on)
+    if (key === 'fbqa') return stageQa(this);   // fb/qamove 2026-12-28: an idle army of 120 and two targets for the UI round (tools/qa-ui-round.ps1)
     if (key === 'fbarty') return stageArty(this);   // fb/jank 2026-12-27: a firing line (SP guns, mortar, tank, field gun) on a target group
     if (key === 'fbveh') return stageVehicles(this);   // vehicles 2026-12-22: every vehicle in a row (the realism pass)
     if (key === 'fbref') return stageRef(this);   // shoreline 2026-12-22: the reference views for visual reviews (a quiet sandbox, units on the coast)

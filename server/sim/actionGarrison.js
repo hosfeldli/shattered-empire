@@ -18,10 +18,10 @@ import { ACTION_BUILDINGS, ACTION_UNITS, GARRISON } from './actionDefinitions.js
 import { distance, tileAt } from './actionNavigation.js';
 import { moveGroup, stopUnit } from './actionOrders.js';
 
-/** Can this unit enter a garrison at all (capture-capable infantry squads, not the automatic engineers)? */
+/** Can this unit enter a garrison at all (infantry squads but mortar crews and drone teams, def.garrison; not the automatic engineers)? */
 export const canGarrison = (u) => {
   const d = ACTION_UNITS[u?.type];
-  return !!d && d.capture && !d.auto && !d.air && u.hp > 0;
+  return !!d && d.garrison && !d.auto && !d.air && u.hp > 0;
 };
 export const capacityOf = (b) => ACTION_BUILDINGS[b?.type]?.garrison || 0;
 const occupants = (b) => b.garrison || (b.garrison = []);
