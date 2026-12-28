@@ -116,7 +116,8 @@ if (process.env.CM_WORKER) {
   const shards = Array.from({ length: nJobs }, (_, k) => pairs.filter((_, i) => i % nJobs === k));
   const t0 = Date.now();
   const results = (await Promise.all(shards.map((jobs) => new Promise((res, rej) => {
-    const p = fork(fileURLToPath(import.meta.url), [], { env: { ...process.env, CM_WORKER: '1' } });
+    // aabal: the workers get the same arguments (--budget and --seconds were ignored by them: every run used 1500 and 180)
+    const p = fork(fileURLToPath(import.meta.url), args, { env: { ...process.env, CM_WORKER: '1' } });
     p.on('message', res); p.on('error', rej); p.send(jobs);
   })))).flat();
   const errs = results.filter((r) => r.error);
