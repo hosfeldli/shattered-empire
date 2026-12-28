@@ -31,7 +31,7 @@ namespace SE.Runtime
         public static bool LegacyRoadLanes;
         /// <summary>fb/lateperf2: rigged soldier batches under 256 figures draw every figure at its full mesh again (no GPU LOD). <c>-perf-legacy soldierlod</c>.</summary>
         public static bool LegacySoldierLod;
-        /// <summary>fb/lateperf2: the late-game shadow work as before (UnitRenderer, TerrainRenderer, GameBootstrap). <c>-perf-legacy shadows2</c>.</summary>
+        /// <summary>fb/lateperf2: map-wide compute-culled batches take the GPU path only from 256 instances again (InstanceBatch). <c>-perf-legacy shadows2</c>.</summary>
         public static bool LegacyShadows2;
         /// <summary>Pass 2: compose each dirty city cell start to finish in one frame, coupled base cells together (no time slicing, CityRenderer.Slicing.cs).</summary>
         public static bool LegacyCompose;
