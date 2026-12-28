@@ -373,6 +373,7 @@ namespace SE.Runtime.App
                 ["slice"] = city.LastSliceFrame == Time.frameCount - 1 ? new JArray(R(city.LastSliceMs), R(city.LastStepMs), city.LastStepGc) : null, ["units"] = new JArray(R(units.PositionsMs), R(units.BuildMs), R(units.UploadMs)),
                 ["cityParts"] = new JArray(R(city.FrameParts[0]), R(city.FrameParts[1]), R(city.FrameParts[2]), R(city.FrameParts[3]), R(city.FrameParts[4])),
             };
+            { var us = new JArray(); foreach (var v in units.SubMs) us.Add(R(v)); j["unitSub"] = us; }   // UnitRenderer.SubNames
             FrameTimingManager.CaptureFrameTimings();
             if (FrameTimingManager.GetLatestTimings(1, soakTimings) > 0)
                 j["timing"] = new JArray(R(soakTimings[0].cpuFrameTime), R(soakTimings[0].cpuMainThreadFrameTime), R(soakTimings[0].cpuRenderThreadFrameTime), R(soakTimings[0].gpuFrameTime));
