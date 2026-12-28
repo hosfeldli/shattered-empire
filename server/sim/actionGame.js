@@ -973,15 +973,16 @@ export class ActionGame extends Game {
     for (const civ of this.civs) {
       if (!civ.alive || civ.horde) continue;   // The Blight holds no bases (horde.js)
       const sites = this.sites.filter((s) => s.owner === civ.id && s.slots);
-      if (sites.some((s) => headquarters(this, s)?.done)) { civ.recoveryUntil = null; continue; }
-      if (civ.recoveryUntil == null) {
+      const quit = civ.concede === true;   // polishai (2026-12-28): a beaten all-AI side conceded (endgame.concedeStep)
+      if (!quit && sites.some((s) => headquarters(this, s)?.done)) { civ.recoveryUntil = null; continue; }
+      if (!quit && civ.recoveryUntil == null) {
         civ.recoveryUntil = this.time + 58;
         this.notify(civ.id, 'Command lost. Secure a ruin and restore a headquarters.', { kind: 'loss', level: 'critical' });
       }
-      if (sites.some((s) => s.hq)) continue;
+      if (!quit && sites.some((s) => s.hq)) continue;
       const captureForce = [...this.units.values()].some((u) => u.owner === civ.id && !u.auto && ACTION_UNITS[u.type].capture);
       const secured = sites.some((s) => !s.hq) && civ.res.materials >= (civ.emergencyUsed ? ACTION_BUILDINGS.town.cost.materials : 140);
-      if ((captureForce || secured) && this.time < civ.recoveryUntil) continue;
+      if (!quit && (captureForce || secured) && this.time < civ.recoveryUntil) continue;
       // blightally (2026-12-22): in the Blight modes a fallen player's units, field works and a share of its stockpile and
       // income pass to its teammates first (hordeAllies.js); what is left falls with it as before
       if (this.horde) hordeHandover(this, civ);
@@ -998,7 +999,7 @@ export class ActionGame extends Game {
     const alive = this.civs.filter((c) => c.alive && !c.horde);
     const teams = new Set(alive.map((c) => c.team));
     if (teams.size <= 1) {
-      if (alive.length) this.endGame(alive[0], 'Military Domination');
+      if (alive.length) this.endGame(alive[0], this.civs.some((c) => c.concede) ? 'Surrender' : 'Military Domination');
       else {
         this.over = true;
         this.winner = { civ: -1, name: 'Draw', how: 'Both sides lost command' };

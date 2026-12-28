@@ -901,6 +901,7 @@ namespace SE.Runtime.UI
             {
                 case "Military Domination": return "\nEvery rival headquarters fell.";
                 case "Territorial Control": return "\nHeld most of the bases long enough.";
+                case "Surrender": return "\nThe beaten rival conceded the war.";   // polishai: server endgame.concedeStep
                 default: return "";
             }
         }

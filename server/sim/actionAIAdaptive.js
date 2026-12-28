@@ -37,6 +37,7 @@ import { distance } from './actionNavigation.js';
 import { WAVES, tempo, teamPushing } from './actionAIWaves.js';
 import { proxyOf } from './actionAIProxy.js';   // fb/aiplay: the probes' human stand-ins (never set in play)
 import { lateClock, paceSiege } from './mapPace.js';   // aimatch (2026-12-22): per-map pacing   // 2026-12-19: late-game waves and team offensives
+import { concedeStep } from './endgame.js';   // polishai (2026-12-28): a beaten all-AI side concedes
 
 export const ADAPT = {
   every: 20,        // s between strength evaluations
@@ -150,6 +151,10 @@ export const HUMAN = {
   // well ahead of the human side: the ease (bigger pushes, longer breathers, a surplus kept unspent) without the late fade,
   // and an income handicap of up to `max` (25 %) from `from` to `full` times the human side's power, both building up slowly
   lead: { ease: [1.25, 1.9], from: 1.25, full: 2, max: .35, low: [1.4, 2], min: .6 },
+  // polishai (2026-12-28, jank list 34: "1v1 matches drag on"): the catch-up boost fades out over this window of the
+  // map's late-game clock (minutes 30-45). Kept up all match, it held a beaten AI level with a human 1.3-1.7x ahead:
+  // 6 of 8 strong-stand-in 1v1s that reached the 60-minute cap had the stand-in ahead and the AI on a +6-28 % boost
+  late: [1800, 2700],
 };
 /** A seat played by a person (or a probe's stand-in for one, actionAIProxy). */
 export const humanSide = (civ) => !!civ && (!!civ.human || !!civ.aiPlan?.script?.human);
@@ -201,7 +206,9 @@ export function humanStep(game, a, mine, theirs, band = 1) {
   // the catch-up boost behind, the handicap well ahead
   // none in a match whose lobby set seat income multipliers: a handicap the players chose is not evened out
   const tuned = game.civs.some((c) => (c.income ?? 1) !== 1);
-  const B = HUMAN.boost, target = tuned ? 0 : B.max * clamp((projected - B.from) / (B.full - B.from)) - L.max * clamp((lead - L.from) / (L.full - L.from));
+  // polishai: the boost fades late (HUMAN.late), so whoever leads by then can close the match out
+  const lateK = clamp((HUMAN.late[1] - lateClock(game)) / (HUMAN.late[1] - HUMAN.late[0]));
+  const B = HUMAN.boost, target = tuned ? 0 : B.max * clamp((projected - B.from) / (B.full - B.from)) * lateK - L.max * clamp((lead - L.from) / (L.full - L.from));
   const b = a.boost || 0;
   a.boost = Math.round((b + Math.max(-B.down, Math.min(B.up, target - b))) * 1000) / 1000;
 }
@@ -229,6 +236,7 @@ export function updateStanding(game) {
     const [l0, l1, lf] = SHIELD.late, worn = (1 + (lf - 1) * Math.max(0, Math.min(1, (clock - l0) / (l1 - l0)))) * paceSiege(game);
     c.siegeShield = Math.round((1 - (1 - SHIELD.min) * k) * worn * 1000) / 1000;
   }
+  concedeStep(game, pw, tp, humanSide);
 }
 /** The damage factor on a civ's structures (1 when none applies). */
 export const siegeShield = (civ) => (civ && civ.siegeShield > 0 ? civ.siegeShield : 1);
