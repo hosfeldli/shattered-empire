@@ -278,7 +278,11 @@ half3 SE_FxLights(float3 positionWS, half3 normalWS)
         {
             half fade = (half)saturate(1.0 - f * f);
             half ndl = saturate((half)dot(normalWS, (half3)(d * rsqrt(max(d2, 1e-6)))) * .7h + .3h);
+            #if defined(SE_FX_SOFT_CORE)
+            sum += _SE_FxLightColor[k].rgb * (fade * fade / (half)max(d2, SE_FX_SOFT_CORE)) * ndl;
+            #else
             sum += _SE_FxLightColor[k].rgb * (fade * fade / (half)max(d2, .012)) * ndl;
+            #endif
         }
     }
     return sum;

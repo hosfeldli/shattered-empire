@@ -30,6 +30,9 @@ Shader "SE/MireSlick"
         Cull Back
 
         HLSLINCLUDE
+        // fb/trailer2: units fighting inside the tide fire their muzzle flashes right at its surface; the 1/d² falloff then
+        // burnt flat white discs into the slick (trailer Mire reveal). A softer core here; every other surface unchanged
+        #define SE_FX_SOFT_CORE .09
         #include "SECommon.hlsl"
         #include "MireHeap.hlsl"
         float _Gloss, _EmberStrength;
