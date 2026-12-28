@@ -43,8 +43,12 @@ namespace SE.Runtime.Landscape
         /// World round 3: march the bank at half resolution and composite it with a depth-aware upsample (a render
         /// graph pass enqueued on the camera's URP renderer) below the Ultra preset; Ultra keeps the full-resolution
         /// draw. About a quarter of the march cost; the shroud is the largest full-screen cost on Low to High.
+        /// Late-perf lane (2026-12-27): Ultra now runs the same render graph pass at full resolution. The old plain
+        /// Graphics.RenderMesh draw (a UniversalForward pass in the transparent queue, no declared depth input) turned the
+        /// body cam view almost black on Ultra while the render graph path was correct (bisected with -perf-off
+        /// shroudfull). Every preset now shares the explicit pass; the plain draw is only a fallback.
         /// </summary>
-        public bool HalfResolution => !SE.Runtime.Effects.Atmosphere.UltraPreset;
+        public bool HalfResolution => !SE.Runtime.Effects.Atmosphere.UltraPreset || SE.Runtime.PerfFlags.OffShroudFull;
         ShroudHalfPass halfPass;
         bool halfQueued;
 
@@ -89,7 +93,7 @@ namespace SE.Runtime.Landscape
             Shader.SetGlobalVector(WindId, new Vector4(drift.x, Time.time, drift.y, 0));
             SetRays(cam);
             // half resolution: the pass is enqueued in BeginCamera; the plain draw is the fallback when that fails
-            halfQueued = HalfResolution && material.passCount >= 3 && cam.GetUniversalAdditionalCameraData()?.scriptableRenderer != null;
+            halfQueued = material.passCount >= 3 && cam.GetUniversalAdditionalCameraData()?.scriptableRenderer != null;
             if (halfQueued) return;
             Graphics.RenderMesh(new RenderParams(material) { camera = cam, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false,
                 worldBounds = new Bounds(cam.transform.position, Vector3.one * 1e5f) }, triangle, 0, Matrix4x4.identity);
@@ -102,6 +106,7 @@ namespace SE.Runtime.Landscape
             SetRays(cam);
             if (!halfQueued) return;
             halfPass ??= new ShroudHalfPass(material, triangle);
+            halfPass.Full = !HalfResolution;
             cam.GetUniversalAdditionalCameraData().scriptableRenderer.EnqueuePass(halfPass);
         }
 
@@ -118,6 +123,8 @@ namespace SE.Runtime.Landscape
             static readonly int TargetId = Shader.PropertyToID("_SE_ShroudTarget");
             readonly Material material;
             readonly Mesh triangle;
+            /// <summary>Ultra: march at full resolution (the composite then reads one texel per pixel).</summary>
+            public bool Full;
             class PassData { public Material Material; public Mesh Triangle; public int Pass; }
 
             public ShroudHalfPass(Material material, Mesh triangle)
@@ -133,7 +140,7 @@ namespace SE.Runtime.Landscape
                 var camera = frameData.Get<UniversalCameraData>();
                 if (!resources.cameraDepthTexture.IsValid() || !resources.activeColorTexture.IsValid()) return;
                 var full = camera.cameraTargetDescriptor;
-                int w = Mathf.Max(1, (full.width + 1) / 2), h = Mathf.Max(1, (full.height + 1) / 2);
+                int w = Full ? Mathf.Max(1, full.width) : Mathf.Max(1, (full.width + 1) / 2), h = Full ? Mathf.Max(1, full.height) : Mathf.Max(1, (full.height + 1) / 2);
                 material.SetVector(TargetId, new Vector4(1f / w, 1f / h, w, h));
                 var color = renderGraph.CreateTexture(new TextureDesc(w, h)
                     { colorFormat = GraphicsFormat.R16G16B16A16_SFloat, filterMode = FilterMode.Point, clearBuffer = false, name = "SE shroud half" });
