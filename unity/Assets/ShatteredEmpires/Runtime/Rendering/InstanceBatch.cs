@@ -165,7 +165,11 @@ namespace SE.Runtime.Rendering
         /// True when <see cref="Draw"/> without a mesh override takes the GPU path this frame (it picks <see cref="Lods"/> per
         /// instance); callers that otherwise swap a whole batch's mesh by distance pass no override then (B3, CityRenderer.Regions.cs).
         /// </summary>
-        public bool GpuPath => GpuCull && Count >= GpuCulling.MinInstances && GpuCulling.Ready && GpuShader;
+        public bool GpuPath => GpuCull && Count >= GpuMin && GpuCulling.Ready && GpuShader;
+        /// <summary>fb/lateperf2: the fewest instances that take the GPU path for this batch (-1: <see cref="GpuCulling.MinInstances"/>). Batches
+        /// with <see cref="Lods"/> of a heavy mesh set it low: on the CPU path every instance is drawn at LOD 0, in every pass.</summary>
+        public int GpuMinCount = -1;
+        int GpuMin => GpuMinCount >= 0 ? Math.Max(1, GpuMinCount) : GpuCulling.MinInstances;
         /// <summary>Only SE/InstancedLit (and materials copied from it) reads instances through the visible list.</summary>
         bool GpuShader
         {
@@ -275,7 +279,7 @@ namespace SE.Runtime.Rendering
             far ??= new InstanceBatch(Mesh, Material, initialCapacity)
             {
                 Buffering = Buffering, Shadows = ShadowCastingMode.Off, ReceiveShadows = ReceiveShadows, AutoBounds = AutoBounds, Bounds = Bounds,
-                GpuCull = GpuCull, Lods = Lods, LodDistances = LodDistances, MaxDistance = MaxDistance,   // client phase 3: the far half keeps the GPU LODs
+                GpuCull = GpuCull, Lods = Lods, LodDistances = LodDistances, MaxDistance = MaxDistance, GpuMinCount = GpuMinCount,   // client phase 3: the far half keeps the GPU LODs
             };
             return far;
         }
@@ -363,7 +367,7 @@ namespace SE.Runtime.Rendering
             if (buffer == null) return;
             // a batch whose model failed to load (a renamed or missing mesh) draws nothing instead of throwing every frame
             if ((meshOverride != null ? meshOverride : Mesh) == null) return;
-            if (GpuCull && meshOverride == null && Count >= GpuCulling.MinInstances && GpuCulling.Ready && GpuShader && DrawGpu(imageOffset, layer)) return;
+            if (GpuCull && meshOverride == null && Count >= GpuMin && GpuCulling.Ready && GpuShader && DrawGpu(imageOffset, layer)) return;
             var mpb = blocks[block];
             mpb.SetVector(ImageOffsetId, new Vector4(imageOffset, 0, 0, 0));
             var b = CullBounds;
