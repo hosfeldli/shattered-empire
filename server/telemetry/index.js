@@ -5,6 +5,7 @@
 // returns a no-op whose methods do nothing. Telemetry never blocks or slows a match: the match workers post compact
 // per-minute aggregates (server/telemetry/probe.js), the flush is async and a failed flush backs off and drops.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import { monitorEventLoopDelay, performance, PerformanceObserver } from 'node:perf_hooks';
 import { CLIENT_TABLES, COMMON, SCHEMA_VERSION, TABLES, fieldsOf } from './schema.js';
@@ -23,7 +24,19 @@ export const LIMITS = Object.freeze({
   clientRefillMs: 10_000,
   clientRowsPerMinute: 3000, // all clients together, per instance
   stringChars: 1024, detailsChars: 4000, repeated: 64,
+  // v4 crash reports (kind 'crash', table client_crashes): one report per incident, sent by the next launch
+  crashBytes: 96 * 1024,     // one report (the client caps its own at 64 KB)
+  crashBurst: 3,             // per install: a bucket of 3, refilled one per 20 minutes
+  crashRefillMs: 20 * 60_000,
+  crashesPerMinute: 30,      // all installs together, per instance
+  crashInstalls: 20_000,     // install buckets kept (cleared beyond this)
+  crashSeen: 5000,           // report ids remembered to drop repeats
+  logTailChars: 40_000,      // client_crashes.log_tail
 });
+const STRING_CAPS = { details: LIMITS.detailsChars, log_tail: LIMITS.logTailChars };
+const CRASH_KINDS = new Set(['native_crash', 'unclean_exit']);
+const REPORT_ID = /^[0-9a-f]{32}$/;
+const MATCH_ID = /^[0-9A-Za-z_-]{1,24}$/;
 
 const FIELD_INDEX = new Map(Object.keys(TABLES).map((t) => [t, fieldsOf(t)]));
 const COMMON_NAMES = new Set(COMMON.map((x) => x.name));
@@ -53,7 +66,7 @@ function coerce(field, v, client) {
     case 'BOOL': return typeof v === 'boolean' ? v : v === 1 || v === 0 ? !!v : undefined;
     case 'STRING': {
       if (typeof v === 'object') v = JSON.stringify(v);
-      const s = String(v).slice(0, field.name === 'details' ? LIMITS.detailsChars : LIMITS.stringChars);
+      const s = String(v).slice(0, STRING_CAPS[field.name] || LIMITS.stringChars);
       return client ? scrub(s) : s;
     }
     case 'TIMESTAMP': { const d = new Date(typeof v === 'number' ? v : String(v)); return Number.isFinite(d.getTime()) ? d.toISOString() : undefined; }
@@ -78,6 +91,7 @@ export function shapeRow(table, row, client = false) {
 class NullTelemetry {
   get enabled() { return false; }
   start() {} stop() { return Promise.resolve(); } record() {} hello() {} client() {} lifecycle() {} fromWorker() {} flush() { return Promise.resolve(); }
+  crash() { return 'off'; }
   helloReply() { return undefined; }
   workerOptions() { return null; }
 }
@@ -86,6 +100,9 @@ export class Telemetry {
   constructor({ env = process.env, log = console, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
     this.env = env; this.log = log; this.fetch = fetchImpl; this.now = now;
     this.dataset = env.TELEMETRY_DATASET;
+    // local development only: rows are appended to this JSON-lines file instead of BigQuery (no credentials, no network)
+    this.localFile = env.TELEMETRY_DATASET ? null : env.TELEMETRY_LOCAL_FILE || null;
+    this.crashBuckets = new Map(); this.crashSeen = new Set();
     this.envName = env.TELEMETRY_ENV || (env.K_SERVICE ? 'prod' : 'dev');
     this.serverVersion = env.APP_VERSION || 'dev';
     this.revision = env.K_REVISION || null;
@@ -100,7 +117,7 @@ export class Telemetry {
     this.manager = null; this.connections = () => 0; this.wireBytes = null; this.wirePrev = null;
   }
   get enabled() { return true; }
-  freshMinute() { return { sent: 0, dropped: 0, rejected: 0, failures: 0, bytes: 0, clientRows: 0, clientRefused: 0, optouts: 0 }; }
+  freshMinute() { return { sent: 0, dropped: 0, rejected: 0, failures: 0, bytes: 0, clientRows: 0, clientRefused: 0, optouts: 0, crashes: 0, crashRefused: 0 }; }
 
   /** Start the flush timer and the per-instance minute sampler. */
   start({ manager = null, connections = null, wireBytes = null } = {}) {
@@ -114,7 +131,7 @@ export class Telemetry {
     try { this.gcObs = new PerformanceObserver((list) => { for (const e of list.getEntries()) { this.gc.count++; this.gc.ms += e.duration; } }); this.gcObs.observe({ entryTypes: ['gc'] }); } catch { /* unsupported */ }
     const sample = setInterval(() => { try { this.sampleInstance(); } catch (e) { this.log.warn?.(`telemetry sample: ${e.message}`); } }, 60_000); sample.unref?.();
     this.timers.push(flush, sample);
-    this.log.info?.(`telemetry on: dataset ${this.dataset} (${this.envName}), instance ${this.instance}`);
+    this.log.info?.(`telemetry on: ${this.localFile ? `local file ${this.localFile}` : `dataset ${this.dataset}`} (${this.envName}), instance ${this.instance}`);
   }
 
   async stop() {
@@ -126,7 +143,7 @@ export class Telemetry {
   }
 
   /** Add one row. `row` holds the table's own columns plus any common ones known to the caller. */
-  record(table, row, client = false) {
+  record(table, row, client = false, insertId = undefined) {
     if (!TABLES[table]) return;
     const r = { ...row };
     r.schema_version = SCHEMA_VERSION;
@@ -139,7 +156,7 @@ export class Telemetry {
     if (r.ruleset && !r.ruleset_version) r.ruleset_version = rulesetVersion(r.ruleset);
     const shaped = shapeRow(table, r, client);
     if (!shaped) return;
-    this.buffer.push({ table, json: shaped, insertId: crypto.randomUUID(), tries: 0 });
+    this.buffer.push({ table, json: shaped, insertId: insertId || crypto.randomUUID(), tries: 0 });
     this.trim();
     if (this.buffer.length >= LIMITS.flushAtRows && !this.flushing) this.flush().catch(() => {});
   }
@@ -154,6 +171,7 @@ export class Telemetry {
 
   async flushNow() {
     const rows = this.buffer.splice(0);
+    if (this.localFile) return this.flushLocal(rows);
     let token;
     try { this.project ??= await projectId({ env: this.env, fetchImpl: this.fetch }); token = await this.token(); }
     catch (e) { this.fail(rows, `token: ${e.message}`, true); return; }
@@ -178,6 +196,14 @@ export class Telemetry {
       if (res.retry) { const rest = batches.slice(k + 1).flatMap(([, b]) => b); if (rest.length) { this.buffer.unshift(...rest); this.trim(); } break; }
     }
     if (!failed) this.backoffS = 0;
+  }
+
+  // local development sink (TELEMETRY_LOCAL_FILE): one JSON line per row
+  async flushLocal(rows) {
+    const ingest = new Date(this.now()).toISOString();
+    const text = rows.map((r) => JSON.stringify({ table: r.table, insertId: r.insertId, json: { ...r.json, ingest_time: ingest } })).join('\n') + '\n';
+    try { await fs.promises.appendFile(this.localFile, text); this.minute.sent += rows.length; this.minute.bytes += text.length; }
+    catch (e) { this.minute.dropped += rows.length; this.warnOnce(`telemetry local file: ${e.message}`); }
   }
 
   // drop the oldest rows beyond the bound
@@ -252,6 +278,7 @@ export class Telemetry {
     const ctx = ws.ctx || (ws.ctx = {});
     const t = this.now();
     if (msg.optOut === true) { if (!ctx.optOutCounted) { ctx.optOutCounted = true; this.minute.optouts++; } return 0; }
+    if (msg.kind === 'crash') return this.crash(msg, bytes, ctx);
     // token bucket per connection
     const b = ctx.tmBucket ||= { tokens: LIMITS.clientBurst, at: t };
     b.tokens = Math.min(LIMITS.clientBurst, b.tokens + (t - b.at) / LIMITS.clientRefillMs); b.at = t;
@@ -282,6 +309,45 @@ export class Telemetry {
     return n;
   }
 
+  /**
+   * v4: one crash report {t:'telemetry', kind:'crash', install, build, version, platform, crash:{report_id, kind, ...}}, over
+   * the WebSocket (client()) or POST /api/telemetry (server/index.js). Validated, size-capped, deduplicated by report id,
+   * rate-limited per install and per instance; strings are scrubbed again. Returns 1 when accepted, else a refusal reason.
+   */
+  crash(msg, bytes = 0, ctx = {}) {
+    const t = this.now();
+    const refuse = (why) => { this.minute.crashRefused++; return why; };
+    if (!msg || typeof msg !== 'object') return refuse('invalid');
+    if (bytes > LIMITS.crashBytes) return refuse('size');
+    if (!INSTALL.test(String(msg.install || ''))) return refuse('install');
+    const c = msg.crash;
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return refuse('invalid');
+    if (!REPORT_ID.test(String(c.report_id || ''))) return refuse('report_id');
+    if (!CRASH_KINDS.has(c.kind)) return refuse('kind');
+    if (this.crashSeen.has(c.report_id)) return refuse('duplicate');
+    if (this.minute.crashes >= LIMITS.crashesPerMinute) return refuse('busy');
+    if (this.crashBuckets.size > LIMITS.crashInstalls) this.crashBuckets.clear();
+    const b = this.crashBuckets.get(msg.install) || { tokens: LIMITS.crashBurst, at: t };
+    b.tokens = Math.min(LIMITS.crashBurst, b.tokens + (t - b.at) / LIMITS.crashRefillMs); b.at = t;
+    this.crashBuckets.set(msg.install, b);
+    if (b.tokens < 1) return refuse('rate');
+    b.tokens -= 1;
+    if (this.crashSeen.size >= LIMITS.crashSeen) this.crashSeen.clear();
+    this.crashSeen.add(c.report_id);
+    const own = {};
+    for (const [k, v] of Object.entries(c)) if (!COMMON_NAMES.has(k)) own[k] = v;
+    // partitioned on the crash time (the client clock), kept inside the last 30 days; else the server's now
+    const at = Date.parse(typeof c.crash_time === 'string' ? c.crash_time : '');
+    const event = Number.isFinite(at) && at > t - 30 * 86400_000 && at < t + 300_000 ? at : t;
+    const client = { build: clean(msg.build) || ctx.client?.build, version: clean(msg.version) || ctx.client?.version, platform: clean(msg.platform) || ctx.client?.platform };
+    const match = MATCH_ID.test(String(c.match_id || '')) ? c.match_id : undefined;
+    this.record('client_crashes', { ...own, event_time: event, install_id: msg.install, client_build: client.build, client_version: client.version, platform: client.platform,
+      match_id: match }, true, `crash-${c.report_id}`);
+    this.minute.crashes++;
+    if (!this.flushing) this.flush().catch(() => {});   // rare: send it now rather than within the 45 s period
+    return 1;
+  }
+
   // ---------------------------------------------------------------- instance minute
   sampleInstance() {
     const mem = process.memoryUsage();
@@ -304,6 +370,7 @@ export class Telemetry {
       players: st.players, spectators: st.spectators, connections: this.connections(), wire_bytes_out: wire,
       rows_buffered: this.buffer.length, rows_sent: mi.sent, rows_dropped: mi.dropped, rows_rejected: mi.rejected, flush_failures: mi.failures, bytes_sent: mi.bytes,
       client_rows: mi.clientRows, client_rows_refused: mi.clientRefused, client_optouts: mi.optouts,
+      client_crashes: mi.crashes, client_crashes_refused: mi.crashRefused,
     });
     lag?.reset();
   }
@@ -312,9 +379,9 @@ export class Telemetry {
   workerOptions() { return { minuteMs: Math.max(5000, +this.env.TELEMETRY_MINUTE_MS || 60_000) }; }
 }
 
-/** The process telemetry: a Telemetry when TELEMETRY_DATASET is set, otherwise a no-op. */
+/** The process telemetry: a Telemetry when TELEMETRY_DATASET (or, locally, TELEMETRY_LOCAL_FILE) is set, otherwise a no-op. */
 export function createTelemetry(opts = {}) {
   const env = opts.env || process.env;
-  if (!env.TELEMETRY_DATASET || env.TELEMETRY_DISABLED === '1') return new NullTelemetry();
+  if ((!env.TELEMETRY_DATASET && !env.TELEMETRY_LOCAL_FILE) || env.TELEMETRY_DISABLED === '1') return new NullTelemetry();
   return new Telemetry({ ...opts, env });
 }

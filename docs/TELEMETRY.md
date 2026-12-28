@@ -74,6 +74,7 @@ the git sha), `client_build` (build_id.txt `build=`), `client_version` (build_id
 | `client_minute` | client × minute in a match | FPS, frame ms p50/p95/p99/max, frames over 33/50/100 ms, main-thread ms, FrameTimingManager CPU/GPU ms, Present phases (`phases[]`), GC KB per frame and collections, managed heap, process memory and CPU, zoom band and camera distance, drawn units, network bytes, snapshots, RTT, interpolation delay, speed, quality, resolution |
 | `client_session` | client session | OS, CPU model/cores/MHz, RAM, GPU model/vendor/VRAM, graphics API and version, resolution, refresh rate, fullscreen mode, quality preset, VSync, target FPS, Unity version, editor/debug flags |
 | `client_errors` | distinct exception | kind, message (300 chars, user paths scrubbed), stack hash, top frame, folded count |
+| `client_crashes` | crash report (v4) | native crash or unclean exit, sent by the next launch: crash time, session length, match id/mode, exception code and name, faulting module, top native frames and stack hash, memory at the crash, OOM signs, graphics settings, GPU/driver/API, CPU, RAM, the last 10 s memory/FPS samples, the last errors, the last ~300 log lines (scrubbed) |
 
 Saved views: `v_server_perf_by_version`, `v_client_fps_by_gpu` (both `env = 'prod'`).
 
@@ -132,6 +133,40 @@ the tool only ever adds columns).
 * `objects[]`: live counts at the end of the minute (`game_object`, `object`, `mesh`, `material`, `texture`, `asset`
   from the memory profiler counters; `ui_element` every fifth minute), for the long-session creep.
 * `post_match_s`: seconds of the minute spent on a finished match's screen.
+
+## Crash reports (schema v4, 2026-12-28)
+
+Native crashes leave no `client_errors` row (the process dies), so the client reports them on its **next launch**
+(`unity/.../App/CrashReporter.cs`):
+
+* While running it keeps `persistentDataPath/Diagnostics/session-<id>.json` (start, build, system) and a rolling
+  `live-<id>.json` (rewritten every 10 s and within 1 s of an error: match id/mode, settings, the last 12 memory/FPS
+  samples, the last 12 errors, out-of-memory signs such as allocation failures and Unity's low-memory event). A clean
+  exit (`Application.quitting`) deletes both.
+* The next launch, 4 s after start-up and on a worker thread, reports each new Unity crash folder
+  (`%TEMP%\<company>\<product>\Crashes\Crash_*`; Unity 6 writes no `error.log` there: the stack and module list come from its `Player.log`, the exception code from the
+  exception record of `crash.dmp`, read locally) as `native_crash`, paired with the session it ended, and each marker left with no crash
+  folder (killed, hung, power cut) as `unclean_exit`. The last ~300 lines of that session's log (the crash folder's
+  `Player.log`, else `Player-prev.log` when it fits, else the session's own kept tail, `tail-<id>.txt`: Unity keeps no Player-prev.log after an unclean exit) go
+  with it. Reports are capped at 64 KB and POSTed to the game server's `/api/telemetry` (10 s timeout, never on the
+  main thread's critical path); `Diagnostics/crash-sent.json` records what went, `Diagnostics/last-crash-report.json`
+  holds the last report built. At most 3 a launch; a report the server will never take (telemetry off, duplicate) is
+  final; network failures retry on the next launches (3 attempts).
+* **Never sent:** `crash.dmp` (only its 40-byte exception record is read, on the player's machine). User and machine names, the player's name, emails, IPv4/IPv6 addresses and Steam ids are
+  scrubbed on the client; the server scrubs every string again. With *Share diagnostics* off nothing is sent (found
+  reports are recorded as skipped). Not in the editor or automated runs (`-perf`, `-review`, `-fb-shots`, ...);
+  `-no-crash-report` turns it off for a launch.
+* **Server** (`server/telemetry/index.js` `crash()`, `server/telemetry/http.js`): the message is
+  `{t:'telemetry', kind:'crash', install, build, version, platform, crash:{report_id, kind, ...}}`, accepted on the
+  WebSocket and on `POST /api/telemetry`. Validated (install id, 32-hex report id, kind), 96 KB cap, repeats dropped by
+  report id (and BigQuery insertId `crash-<report_id>`), 3 per install with one more every 20 min, 30 a minute per
+  instance; `server_instance_minute.client_crashes` / `client_crashes_refused` count them.
+* **Reading them:** `node tools/crash-report.mjs [--days 7] [--version X] [--install PREFIX]` groups recent crashes by
+  faulting module and stack hash; `--show <report_id>` prints one in full; `--file rows.jsonl` reads a local server's
+  `TELEMETRY_LOCAL_FILE`. Saved view: `v_client_crashes_by_stack`.
+* **Local testing:** run the server with `TELEMETRY_LOCAL_FILE=<path>` (rows are appended as JSON lines, no BigQuery)
+  and the player with `-server ws://127.0.0.1:<port>/ws`. Development builds (or `SE_DEV_TOOLS=1`) take
+  `-dev-force-crash SECONDS [-dev-crash-kind AccessViolation|FatalError|Abort|PureVirtualFunction|MonoAbort]`.
 
 ## Privacy
 

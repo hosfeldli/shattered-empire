@@ -253,7 +253,7 @@ namespace SE.Runtime.App
         [DllImport("kernel32.dll")] static extern bool K32GetProcessMemoryInfo(IntPtr process, out ProcessMemoryCounters counters, uint size);
 #endif
         /// <summary>Process working set in MB, or null when the platform does not say.</summary>
-        static double? WorkingSetMb()
+        internal static double? WorkingSetMb()
         {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             try

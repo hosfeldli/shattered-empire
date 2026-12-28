@@ -15,6 +15,7 @@ import { makeDownloads } from './downloads.js';
 import { makeReleaseNotes } from './releaseNotes.js';
 import { Admin } from './admin.js';
 import { createTelemetry } from './telemetry/index.js';
+import { handleTelemetryPost } from './telemetry/http.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -42,13 +43,14 @@ const releaseNotes = makeReleaseNotes(log, downloads);
 manager.restoreAll();   // rejoins that arrive while this runs wait for it (MatchManager.rejoinFromStore)
 
 // The desktop client runs on its own origin (app://game): the API answers cross-origin reads.
-const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-allow-headers': 'content-type' };
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname.startsWith('/api/')) { for (const [k, v] of Object.entries(CORS)) res.setHeader(k, v); if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); } }
   // Note: Cloud Run reserves paths ending in 'z' (e.g. /healthz), so production checks use /api/health.
   if (url.pathname === '/api/health' || url.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, version: VERSION, ...manager.stats() })); }
+  if (url.pathname === '/api/telemetry') return handleTelemetryPost(req, res, telemetry);   // crash reports (server/telemetry/http.js)
   if (url.pathname === '/api/metrics') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(manager.metrics())); }
   if (url.pathname === '/api/maps') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' }); return res.end(JSON.stringify(mapList())); }
   if (url.pathname === '/api/lobbies') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(manager.lobbies())); }

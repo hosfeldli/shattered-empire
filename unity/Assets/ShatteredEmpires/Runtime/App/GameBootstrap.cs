@@ -271,6 +271,7 @@ namespace SE.Runtime.App
                 ShowMenu("");
             }
             if (opts.Has("audio-probe")) StartCoroutine(AudioProbe());
+            CrashReportStart();   // automatic crash reports (GameBootstrap.CrashReport.cs)
             // a Steam invite accepted, "Join Game" in the friends list, or +connect_lobby: join that match
             SocialPlatform.Current.JoinRequested += code =>
             {
