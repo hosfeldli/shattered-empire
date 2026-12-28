@@ -46,7 +46,7 @@ PAL.update({
     # base-art 2026-12-13: grimy, dark glass (bright sky-blue panes read toy-like from above)
     'window': ((.20, .23, .24), GLASS), 'glassb': ((.26, .30, .31), GLASS),
     'sandbag': ((.64, .58, .45), FABRIC), 'sandbag2': ((.58, .53, .41), FABRIC), 'sandbag3': ((.55, .52, .43), FABRIC), 'sandbag_mud': ((.43, .37, .28), FABRIC), 'gabion': ((.56, .52, .42), FABRIC),
-    'olive2': ((.40, .44, .32), PLAIN), 'olive': ((.47, .51, .38), ARMOR), 'hazard': ((.64, .54, .30), PLAIN),
+    'olive2': ((.40, .44, .32), PLAIN), 'camo_brown': ((.40, .33, .24), PLAIN), 'olive': ((.47, .51, .38), ARMOR), 'hazard': ((.64, .54, .30), PLAIN),
     'rust': ((.55, .37, .26), SHEET), 'crate': ((.50, .38, .24), PLAIN), 'earth': ((.50, .43, .32), SOIL),
     'timber': ((.52, .40, .27), PLAIN), 'gun': ((.30, .31, .30), ARMOR), 'slit': ((.08, .08, .08), PLAIN),
     'white': ((.84, .84, .81), PLAIN), 'stripe': ((.84, .83, .78), PLAIN), 'ore': ((.46, .36, .28), SOIL), 'coal': ((.20, .19, .18), SOIL),

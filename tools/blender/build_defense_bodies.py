@@ -187,6 +187,28 @@ def dk_berm(a, r0, r1, h, key='earth', grass=True, segs=20, a0=-math.pi, a1=math
         a.obox(cx + math.sin(tm) * rm, cy + math.cos(tm) * rm, h * .55, h * .55 + .008, .03 + rnd.random() * .025, .022, tm + rnd.random(), 'sod', bevel=.004, role='detail')   # 0.8.1: sod, lower
 
 
+def dp2_revet(a, r, a0, a1, h, n, t, niches=(), key='conc_hq', z0=-.012, cap='conc_hq2', posts=False):
+    """fb/defpass2: a poured-concrete revetment wall along an arc (radius r, bearings a0..a1, n bays), coped, with the bay
+    joints recessed and, at the bearings in niches, a ready-round niche (a dark recess with a shell rack) in its inner face."""
+    step = (a1 - a0) / n
+    chord = 2 * r * math.sin(step / 2) * 1.03
+    for k in range(n):
+        t0 = a0 + (k + .5) * step
+        x, y = math.sin(t0) * r, math.cos(t0) * r
+        a.obox(x, y, z0, h, chord, t, t0, key, bevel=.003, role='shell')
+        xc, yc = math.sin(t0) * (r + .002), math.cos(t0) * (r + .002)
+        a.obox(xc, yc, h, h + .01, chord * .99, t + .012, t0, cap, bevel=.002, role='detail')   # coping
+        if posts:   # timber revetment: a post at each bay joint, leaning back into the bank
+            tj = a0 + k * step
+            a.beam((math.sin(tj) * (r - t * .6), math.cos(tj) * (r - t * .6), z0), (math.sin(tj) * (r - t * .2), math.cos(tj) * (r - t * .2), h + .014), .006, 'timber', segs=5, role='detail')
+    for nb in niches:
+        x, y = math.sin(nb) * (r - t * .5 - .001), math.cos(nb) * (r - t * .5 - .001)
+        a.obox(x, y, .012, .055, .05, .006, nb, 'slit', bevel=0, role='detail')
+        for j in range(3):
+            u = (j - 1) * .014
+            dk_shells(a, x + u * math.cos(nb) - math.sin(nb) * .01, y - u * math.sin(nb) - math.cos(nb) * .01, 1, .012, .0045, .034)
+
+
 def dk_plate(a, x, y, z, post=True):
     """The front plate the client paints rank bars on: a weathered board on a timber stake (keeps the plate record)."""
     if post: a.box((x, y - .004, (z + .03) / 2 - .01), (.01, .01, z + .03), 'timber', bevel=0, role='detail')
@@ -339,6 +361,29 @@ def d_bunker():
     a.cyl((-.09, -.07, .2), 'z', .011, .011, .035, 'rust', segs=8, bevel=0, role='detail')
     a.cyl((-.09, -.07, .235), 'z', .018, .018, .005, 'rust', segs=8, bevel=0, role='detail')
     dk_bag_run(a, dk_arc(.235, -.9, .9, 5), rows=1, z0=.185, seed=31)
+    # fb/defpass2 (2026-12-28, user: the defences need a clear upgrade that reads from the command camera): a cast observation
+    # cupola on the roof (a domed steel-capped drum with a vision slit and a hood), a thick concrete collar round its foot,
+    # and disruptive camouflage paint over the casemate's faces and the roof slab's edge, so the bunker stands up from the
+    # ground as a pillbox and not a grey disc
+    cx, cy = -.02, .035
+    a.cyl((cx, cy, .2), 'z', .1, .092, .022, 'conc_hq2', segs=14, bevel=.004, role='shell')                     # collar
+    a.cyl((cx, cy, .222), 'z', .074, .07, .05, 'conc_hq', segs=14, bevel=.003, role='shell')                    # drum
+    a.lathe([(.07, 0), (.074, .006), (.062, .024), (.036, .038), (0, .043)], 'z', 'gun', segs=14, center=(cx, cy, .272), role='detail')   # steel cap
+    a.obox(cx, cy + .066, .244, .257, .07, .02, 0, 'slit', bevel=0, role='detail')                              # vision slit
+    a.obox(cx, cy + .074, .257, .265, .09, .03, 0, 'conc_hq2', bevel=.002, role='detail')                       # its hood
+    _cam = _dk_random.Random(77)
+    for k in range(8):
+        if k == 4: continue                                                                     # the rear face (the door)
+        ang = k * math.tau / 8
+        rr = R * math.cos(math.pi / 8) + .003
+        for j in range(2):
+            u = (j - .5) * .09 + (_cam.random() - .5) * .04; w = .09 + .06 * _cam.random(); z0 = .03 + .03 * _cam.random() + j * .03
+            px = math.sin(ang) * rr + math.cos(ang) * u; py = math.cos(ang) * rr - math.sin(ang) * u
+            a.obox(px, py, z0, min(.148, z0 + .05 + .04 * _cam.random()), w, .006, ang, 'olive2' if (k + j) % 2 else 'camo_brown', bevel=0, role='detail')
+        # the slab edge above: a patch on every other face
+        if k % 2 == 0:
+            rs = (R + .018) * math.cos(math.pi / 8) + .003
+            a.obox(math.sin(ang) * rs, math.cos(ang) * rs, .152, .186, .08 + .04 * _cam.random(), .004, ang, 'olive2', bevel=0, role='detail')
     # rear entrance: steps down a sandbagged trench to a steel door
     a.box((0, -.34, -.005), (.08, .18, .012), 'earth', bevel=0, role='ground')
     for s in (-1, 1): dk_bag_run(a, [(s * .055, -.25), (s * .055, -.43)], rows=3, z0=.0, seed=40 + s)
@@ -346,7 +391,7 @@ def d_bunker():
     a.box((0, -R * .925 - .006, .105), (.08, .012, .012), 'conc_hq2', bevel=.001, role='detail')
     dk_plate(a, 0, R * .925 + .03, .158, post=False)
     a.wall(0, 0, .5, .5); a.wall(0, 0, .5, .5, math.pi / 4)
-    a.mark(0, -.06, .204, .05, .004, .05)
+    a.mark(.02, -.15, .204, .05, .004, .05)   # fb/defpass2: behind the cupola
     a.blast_override = {1: [_B((.16, .14, .19), .09)],
                         2: [_B((.16, .14, .19), .13), _B((-.2, .05, .12), .1), _B((.02, .22, .1), .07)]}
 
@@ -365,13 +410,17 @@ def d_bunker():
 def d_at():
     a = Rec('Bld_turret', 'turret')
     a.keep_detail_bevels = True
-    dk_berm(a, .245, .38, .06, segs=18, a0=-2.4, a1=2.4, seed=5)
+    dk_berm(a, .245, .40, .085, segs=18, a0=-2.4, a1=2.4, seed=5)                             # fb/defpass2: a higher bank
     a.cyl((0, 0, -.02), 'z', .25, .25, .028, 'earth', segs=18, bevel=0, role='ground')           # pit floor
-    a.cyl((0, 0, .006), 'z', .115, .115, .004, 'timber', segs=14, bevel=0, role='ground')        # timber platform
+    a.cyl((0, 0, .006), 'z', .165, .165, .003, 'conc_d', segs=18, bevel=0, role='ground')        # fb/defpass2: a pale gun apron
+    a.cyl((0, 0, .007), 'z', .115, .115, .004, 'timber', segs=14, bevel=0, role='ground')        # timber platform
     a.cyl((0, 0, .01), 'z', .1, .1, .014, 'gun', segs=16, bevel=0, role='ground')                 # turntable ring
     front = dk_arc(.235, -2.25, 2.25, 14)
     dk_bag_run(a, front, rows=3, seed=51)
-    dk_stakes(a, [(x * .9, y * .9) for (x, y) in front[2:-2]], step=.1, h=.06)
+    # fb/defpass2: a poured-concrete revetment inside the bags (it stands proud of them, coped), with ready-round niches
+    dp2_revet(a, .198, -2.2, 2.2, .105, 12, .03, niches=(-1.1, 1.1))
+    a.obox(0, -.24, -.01, .05, .085, .045, 0, 'conc_hq2', bevel=.004, role='shell')               # ready-ammunition locker
+    a.obox(0, -.215, .0, .042, .05, .004, 0, 'door', bevel=0, role='detail')
     for k in range(-2, 3):                                                                   # dragon's teeth across the field of fire
         dk_tooth(a, k * .082, .395 - abs(k) * .028, .028 if k % 2 else .032)
     # rear: shell crates in a niche, spent casings, ammo boxes
@@ -397,10 +446,19 @@ def d_aa():
     a.keep_detail_bevels = True
     a.prism(polygon(0, 0, .31, 8, math.pi / 8), 'z', -.03, .04, 'conc_hq', bevel=.006, inset=(.97, .97), role='shell')
     a.prism(polygon(0, 0, .2, 8, math.pi / 8), 'z', .04, .044, 'conc_d', bevel=0, role='detail')           # worn gun floor
-    for k in range(8):                                                                       # parapet: 7 bagged faces, rear open
+    # fb/defpass2: a poured-concrete parapet (coped, a ready-round niche in every other face) in place of the bag ring, so the
+    # battery reads as a hard gun platform; a sandbag course still tops the three faces toward the front
+    for k in range(8):                                                                       # 7 faces, rear open
         if k == 4: continue
-        a0 = k * math.tau / 8 + .1; a1 = (k + 1) * math.tau / 8 - .1
-        dk_bag_run(a, dk_arc(.272, a0, a1, 3), rows=2, z0=.04, seed=60 + k)
+        a0 = k * math.tau / 8 + .06; a1 = (k + 1) * math.tau / 8 - .06
+        dp2_revet(a, .272, a0, a1, .105, 2, .032, niches=((a0 + a1) / 2,) if k % 2 == 0 else (), z0=.035)
+        if k in (0, 7): dk_bag_run(a, dk_arc(.276, a0 + .05, a1 - .05, 3), rows=1, z0=.115, seed=60 + k)
+    for k in range(8):                                                                       # bearing marks painted on the floor
+        ang = k * math.tau / 8 + math.tau / 16
+        a.obox(math.sin(ang) * .165, math.cos(ang) * .165, .044, .0465, .006, .03, ang, 'hazard', bevel=0, role='detail')
+    a.obox(-.15, -.25, .035, .1, .085, .065, -.3, 'conc_hq2', bevel=.004, role='shell')              # fire-control hut
+    a.obox(-.15, -.25, .1, .112, .1, .08, -.3, 'conc_hq', bevel=.003, role='detail')
+    a.obox(-.15 + math.sin(-.3) * .034, -.25 + math.cos(-.3) * .034, .07, .085, .05, .004, -.3, 'slit', bevel=0, role='detail')
     for k in range(3):                                                                       # ready racks of upright shells
         ang = math.pi + (k - 1) * .55
         x, y = math.sin(ang) * .2, math.cos(ang) * .2
@@ -410,8 +468,8 @@ def d_aa():
             dk_shells(a, x + u * math.cos(ang), y - u * math.sin(ang), 1, .07, .005, .036)
     a.cyl((0, 0, .04), 'z', .11, .11, .014, 'gun', segs=16, bevel=0, role='detail')
     # fire-control post at the rear gap: a lattice mast with a small radar dish, a tripod rangefinder
-    for s in (-1, 1): a.beam((s * .02, -.25, .04), (0, -.25, .4), .004, 'gun', segs=4, role='tall')
-    a.beam((0, -.28, .04), (0, -.25, .4), .004, 'gun', segs=4, role='detail')
+    for s in (-1, 1): a.beam((s * .024, -.25, .04), (0, -.25, .4), .006, 'gun', segs=4, role='tall')   # fb/defpass2: heavier legs
+    a.beam((0, -.285, .04), (0, -.25, .4), .005, 'gun', segs=4, role='detail')
     for k in range(4): a.beam((-.018 + .002 * k, -.25, .08 + k * .08), (.016 - .002 * k, -.255, .12 + k * .08), .0015, 'gun', segs=3, role='detail')
     a.lathe([(0, 0), (.06, .012), (.075, .03)], 'z', 'conc_hq2', segs=14, center=(0, -.25, .38), role='detail')
     a.cyl((0, -.25, .4), (0, .5, 1), .004, .004, .05, 'gun', segs=4, bevel=0, role='detail')
@@ -873,13 +931,15 @@ def d_sensor():
 def d_artillery():
     a = Rec('Bld_artillery_post', 'artillery_post')
     a.keep_detail_bevels = True
-    dk_berm(a, .315, .47, .075, segs=22, a0=-2.45, a1=2.45, seed=9)
+    dk_berm(a, .315, .49, .1, segs=22, a0=-2.45, a1=2.45, seed=9)                               # fb/defpass2: a higher bank
     a.cyl((0, 0, -.02), 'z', .31, .31, .026, 'earth', segs=20, bevel=0, role='ground')
+    a.cyl((0, 0, .005), 'z', .205, .205, .003, 'conc_d', segs=20, bevel=0, role='ground')     # fb/defpass2: a pale gun apron
     a.cyl((0, 0, .004), 'z', .15, .15, .005, 'timber', segs=16, bevel=0, role='ground')
     a.cyl((0, 0, .008), 'z', .13, .13, .01, 'gun', segs=16, bevel=0, role='ground')
     front = dk_arc(.31, -2.35, 2.35, 18)
     dk_bag_run(a, front, rows=3, seed=101)
-    dk_stakes(a, [(x * .93, y * .93) for (x, y) in front[3:-3]], step=.11, h=.06)
+    # fb/defpass2: a plank revetment on posts inside the bags (it stands proud of them), shell niches either side of the gun
+    dp2_revet(a, .287, -2.3, 2.3, .078, 16, .016, key='timber', cap='timber', posts=True, niches=(-1.25, 1.25))
     # ammunition bunker at the back under a net on poles
     a.prism([(-.13, -.38), (.13, -.38), (.11, -.25), (-.11, -.25)], 'z', -.02, .07, 'conc_hq', bevel=.006, role='shell')
     a.box((0, -.315, .078), (.24, .14, .016), 'earth', bevel=.004, role='detail')
