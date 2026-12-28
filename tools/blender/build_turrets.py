@@ -203,6 +203,30 @@ def pt_flame(level):
 
 
 # ------------------------------------------------------------------ anti-air
+def aa_pack(a, x, d, rows, cols, base_y, base_z, length, key='tsteel'):
+    """aircombat 2026-12-28 (user: "All AA should launch small missiles"): a pack of rows x cols missile tubes along d
+    (raised at the mount's elevation), centred across at x, from (base_y, base_z) on the trunnion axis: tubes, a frame
+    band near each end and a dark mouth with a frangible cover on every tube (the missiles leave the front face)."""
+    r, gap = .0135, .029
+    n = (0, -d[2], d[1])                       # across the pack, perpendicular to d in the y-z plane
+    for i in range(cols):
+        for j in range(rows):
+            cx = x + (i - (cols - 1) / 2) * gap
+            o = (j - (rows - 1) / 2) * gap
+            b = (cx, base_y + n[1] * o, base_z + n[2] * o)
+            a.cyl(b, d, r, r, length, key, segs=10, bevel=0)
+            tip = tuple(b[k] + d[k] * length for k in range(3))
+            a.cyl(tip, d, r * .82, r * .82, .004, 'gun', segs=10, bevel=0)
+    for t in (.05, length - .04):              # the frame bands round the pack
+        c = (x, base_y + d[1] * t, base_z + d[2] * t)
+        w = cols * gap + .006
+        h = rows * gap + .006
+        for j in (-1, 1):
+            e = (c[0], c[1] + n[1] * j * h / 2, c[2] + n[2] * j * h / 2)
+            a.cyl((e[0] - w / 2, e[1], e[2]), 'x', .0035, .0035, w, 'gun', segs=4, bevel=0)
+        for i in (-1, 1):
+            a.cyl((c[0] + i * w / 2, c[1] - n[1] * h / 2, c[2] - n[2] * h / 2), n, .0035, .0035, h, 'gun', segs=4, bevel=0)
+
 def pt_aa(level):
     a = Asset('Def_pt_aa%d' % level)
     race(a, .092)
@@ -213,14 +237,12 @@ def pt_aa(level):
     for s in (-1, 1):                                                                    # trunnion cheeks (z .075)
         a.prism([(-.05, .02), (.04, .02), (.05, .1), (-.02, .1)], 'x', s * .07 - .009, s * .07 + .009, 'tsteel2', bevel=.003)
         a.cyl((s * .081, .0, .075), 'x', .015, .015, .018, 'gun', segs=10, bevel=0)
+    # aircombat 2026-12-28: missile tube packs at the old guns' elevation (one 2x2 pack, then two, then two of 3x2)
     elev = math.radians(52); d = (0, math.cos(elev), math.sin(elev))
-    pairs = [(-.024, .024)] if level == 1 else [(-.046, -.018), (.018, .046)]
-    for xs in pairs:
-        for x in xs:
-            a.cyl((x, -.03 * d[1], .075 - .03 * d[2]), d, .013, .013, .08, 'gun', segs=6, bevel=0)
-            mz = (x, .01 + d[1] * .02, .075 + d[2] * .02)
-            a.box((x, mz[1] - .012, mz[2] + .028), (.012, .022, .034), 'tsteel2', bevel=.002)   # clip magazine
-            gun_tube(a, (x, d[1] * .045, .075 + d[2] * .045), d, .235, .0072, .006, 'slot', segs=8)   # on the stub axis, seated in it (fixall)
+    a.cyl((-.062, 0, .075), 'x', .009, .009, .124, 'gun', segs=8, bevel=0)                        # the trunnion shaft
+    packs = [0.] if level == 1 else [-.038, .038]
+    for x in packs:
+        aa_pack(a, x, d, 3 if level >= 3 else 2, 2, d[1] * .045, .075 + d[2] * .045, .235)
     # the gunners' sight post and seat on the left, ready ammunition on the right
     a.cyl((-.06, -.04, .05), 'z', .004, .004, .05, 'gun', segs=4, bevel=0)
     a.box((-.06, -.035, .104), (.016, .024, .016), 'gun', bevel=.002)

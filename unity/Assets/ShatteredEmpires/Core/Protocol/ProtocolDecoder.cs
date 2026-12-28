@@ -381,6 +381,7 @@ namespace SE.Core.Protocol
                         BurstRound = Int(e["bu"]), Tow = Int(e["tw"]) == 1, Decoy = Int(e["dc"]) == 1, Heading = Float(e["h"]),
                         ArmourResult = Int(e["ar"]), DeathVariant = Int(e["dv"]),
                         Reactive = Int(e["ra"]),   // fb/upgrade1
+                        Chaff = Int(e["ch"]) == 1, Fooled = Int(e["sp"]) == 1, Sam = Int(e["sm"]) == 1,   // aircombat
                     };
                 }
             }

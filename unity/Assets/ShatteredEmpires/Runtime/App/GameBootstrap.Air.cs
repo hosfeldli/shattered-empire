@@ -1,6 +1,7 @@
 using SE.Core.Protocol;
 using Unity.Mathematics;
 using UnityEngine;
+using SE.Runtime.Effects;
 
 namespace SE.Runtime.App
 {
@@ -40,6 +41,45 @@ namespace SE.Runtime.App
                 return new float3(pose.x, session.World.GroundHeight(pose.x, pose.z) + pose.y, pose.z);
             return fallback;
         }
+
+        /// <summary>aircombat: the drawn pose of an aircraft for the AA missiles' pursuit (EffectsRenderer.AirTrack).</summary>
+        bool TrackAirPose(int id, out float3 position)
+        {
+            position = default;
+            if (units == null || id <= 0 || !units.TryGetAirPose(session.Units, id, out var pose, out _)) return false;
+            position = new float3(pose.x, session.World.GroundHeight(pose.x, pose.z) + pose.y, pose.z);
+            return true;
+        }
+        EffectsRenderer.AirPoseFn trackAirPose;
+
+        /// <summary>
+        /// aircombat (2026-12-28, user: "All AA should launch small missiles that are fast, but easily avoided with flares or
+        /// chaff"): an AA weapon's launch at an aircraft (the mobile air defense, an AA battery, perimeter and city AA, the SAM
+        /// kit, MANPADS, a jet's missiles) is a small guided missile from the tube, pursuing the aircraft as it is drawn; one
+        /// the aircraft's decoys fooled (server dc) veers off onto them, just behind and below where the aircraft was at the
+        /// launch (the server's aim point), and bursts there. The mobile air defense fires from its left and right boxes in turn.
+        /// </summary>
+        void PresentAAMissile(CombatEvent e, float3 muzzle, float3 target, float3 axis)
+        {
+            if (fx == null) return;
+            if (trackAirPose == null) { trackAirPose = TrackAirPose; fx.AirTrack = trackAirPose; }
+            var aim = AirAim(e.Target, target);
+            if (units != null && e.Shooter > 0 && units.TryAirDefenseMuzzle(session.Units, e.Shooter, out _, out var right))
+                muzzle += right * ((e.Seq & 1) == 0 ? 1f : -1f);
+            float scale = Mathf.Clamp(rts.Distance / 11f, 1f, 2.8f);
+            var decoy = new float3(target.x, aim.y - .28f * scale, target.z);
+            if (math.lengthsq(axis) < 1e-6f)
+            {
+                // up out of the tube, leaning toward the aircraft (the launchers are raised ~50 degrees)
+                var flat = math.normalizesafe(new float3(aim.x - muzzle.x, 0, aim.z - muzzle.z), new float3(0, 0, 1));
+                axis = math.normalizesafe(flat + new float3(0, 1.2f, 0));
+            }
+            fx.AAMissileLaunch(muzzle, e.Target, aim, axis, e.Flight > 0 ? e.Flight : .45f, e.Decoy, decoy, false,
+                e.Sam || ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "airburst", scale, e.Delay);
+            fbAAMissileAt = Time.realtimeSinceStartup; fbAAMissileShooter = e.Shooter; fbAAMissileTarget = e.Target;   // the -fb-shots 'aamissile' group frames it
+        }
+        float fbAAMissileAt = -1f; int fbAAMissileShooter, fbAAMissileTarget;
+        float fbBombAt = -1f; int fbBombShooter;   // the -fb-shots 'bombrun' group frames the first bomb of a stick
 
         /// <summary>
         /// R32: an anti-aircraft volley at an aircraft (the mobile air defense's flak guns, an AA battery, a base's AA turret):
@@ -84,7 +124,9 @@ namespace SE.Runtime.App
             }
             else return;
             if (!Near(at, Mathf.Max(60f, rts.Distance * 3f))) return;
-            fx.Flares(at, heading, FlareScale(), session.World.GroundHeight(at.x, at.z));
+            // aircombat: chaff against a radar seeker (server ch), a glittering foil cloud; flares otherwise
+            if (e.Chaff) fx.Chaff(at, heading, FlareScale(), session.World.GroundHeight(at.x, at.z));
+            else fx.Flares(at, heading, FlareScale(), session.World.GroundHeight(at.x, at.z));
             fbFlareAt = Time.realtimeSinceStartup; fbFlareP = at; fbFlareHeading = heading;   // the -fb-shots 'flares' group frames it
             audioDirector?.Play("launch", at, 0.5f, 5f, 1, rts.Distance);
         }

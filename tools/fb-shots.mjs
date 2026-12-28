@@ -108,6 +108,8 @@ for (const biome of biomes) {
   // Before frames: --perf-off=arty (the old fixed barrel lay, muzzle offsets, arcs, launch and no trail)
   // --scenario=air (airctl, 2026-12-28): an air wing over a ground column ('fbair'): the air wing chip, the split, the order lines
   if (arg('scenario', '') === 'air') args.push('-battle', 'fbair', '-fb-only', 'airctl');
+  // --scenario=aircombat (aircombat, 2026-12-28): a bomber's run on a column, AA missiles against flares and chaff, the rebuilt helicopter ('fbaircombat')
+  if (arg('scenario', '') === 'aircombat') args.push('-battle', 'fbaircombat', '-fb-only', 'aircombat');
   if (arg('scenario', '') === 'arty') args.push('-battle', 'fbarty', '-fb-only', 'arty');
   // --scenario=upgrades (fb/upgrade1, 2026-12-28): upgraded units under fire ('fbupgrades'): the line's kit, reactive tiles and
   // active protection, smoke screens, a star shell, the headquarters' and the barracks' wheels (group 'upgrades', about 1.5 minutes)

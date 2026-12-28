@@ -237,6 +237,46 @@ namespace SE.Runtime.Session
             return u.AirMission >= 0 && u.AirMission != MissionOrbit;
         }
 
+        // aircombat (2026-12-28): a bomber's run, as the server plans it (actionFlight bomberRuns, the air array's slots 2 and 5:
+        // heading code -(1 + mrad + 10000 bay open), aim code -(2 + x10 * 8192 + z10)). The stick's marks (BOMB_MARKS: 10
+        // bombs .36 apart, each of radius .78) and the bomb's forward throw (releaseLead, about one map unit at the run's speed).
+        const int StickBombs = 10; const float StickSpacing = .36f, StickRadius = .78f, StickLineUp = 7f, StickLead = 1f;
+
+        /// <summary>
+        /// The run line on the ground for an own bomber: a dashed approach from where it lines up, a release bar where the
+        /// first bomb leaves the bay, the stick's footprint (a band as wide as a bomb's blast, a dot at each bomb) along the
+        /// line over the target, and a short egress past it.
+        /// </summary>
+        void BombRunMark(int headingCode, int aimCode, float nearX, float4 color, float lineW)
+        {
+            var w = session.World; var g = w.Grid;
+            int hv = -headingCode - 1, av = -aimCode - 2;
+            if (hv < 0 || av < 0) return;
+            float h = (hv % 10000) / 1000f;
+            float ax = g.NearX(av / 8192 / 10f, nearX), az = (av % 8192) / 10f;
+            float fx = Mathf.Sin(h), fz = Mathf.Cos(h);   // forward along the run (map x, z)
+            float3 At(float s, float c) { float px = ax + fx * s + fz * c, pz = az + fz * s - fx * c; return new float3(px, w.GroundHeight(px, pz) + .05f, pz); }
+            float first = -(StickBombs - 1) * .5f * StickSpacing, last = -first, release = first - StickLead;
+            var dim = new float4(color.xyz, color.w * .55f);
+            // the approach: dashes from the line-up point to the release bar
+            for (float s = -StickLineUp; s < release - .05f; s += .5f)
+                AirLine(At(s, 0), At(Mathf.Min(s + .3f, release), 0), dim, lineW);
+            // the release bar across the line, and its arrowhead pointing down the run
+            AirLine(At(release, -.42f), At(release, .42f), color, lineW * 1.6f);
+            AirLine(At(release + .3f, 0), At(release + .05f, -.18f), color, lineW);
+            AirLine(At(release + .3f, 0), At(release + .05f, .18f), color, lineW);
+            AirLine(At(release, 0), At(first, 0), color, lineW);
+            // the footprint: the band each side, its ends, a dot at every bomb
+            for (int side = -1; side <= 1; side += 2)
+                for (float s = first - StickRadius; s < last + StickRadius - .01f; s += .45f)
+                    AirLine(At(s, side * StickRadius), At(Mathf.Min(s + .45f, last + StickRadius), side * StickRadius), dim, lineW * .8f);
+            AirLine(At(first - StickRadius, -StickRadius), At(first - StickRadius, StickRadius), dim, lineW * .8f);
+            AirLine(At(last + StickRadius, -StickRadius), At(last + StickRadius, StickRadius), dim, lineW * .8f);
+            for (int k = 0; k < StickBombs; k++) rings.Add(InstanceData.TRS(MapSpace.W(At(first + k * StickSpacing, 0)), 0, new float3(.16f), color));
+            // the egress past the target
+            for (float s = last + .3f; s < last + 2.4f; s += .5f) AirLine(At(s, 0), At(s + .25f, 0), dim, lineW * .8f);
+        }
+
         /// <summary>A dotted ring on the ground (an order's area).</summary>
         void AirAreaRing(float x, float z, float radius, float4 color, float time)
         {
@@ -289,6 +329,7 @@ namespace SE.Runtime.Session
                 AirLine(plane, new float3(tx, ty + .05f, tz), color, lineW);
                 long key = (long)m << 40 | (uint)(unitMark ? u.AirUnit : u.AirMissionTile + (1 << 30));
                 if (!airMarkDrawn.Add(key)) continue;
+                if (u.AirArea < 0 && u.AirUnit < -1) BombRunMark(u.AirArea, u.AirUnit, x, color, lineW);   // aircombat: a bomber's run
                 float area = u.AirArea / 10f;
                 if (area > 0f) AirAreaRing(tx, tz, area, new float4(color.xyz, color.w * .8f), time);
                 float pulse = .5f + .05f * Mathf.Sin(time * 5f);

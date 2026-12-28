@@ -139,8 +139,8 @@ test('an AA battery fires airbursts at a detected aircraft, never at ground unit
   const evs0 = g.eventSeq, tankHp = tank.hp, mun0 = civ.res.munitions;
   run(g, 60, () => { tank.supply = 100; });
   const shots = g.events.filter((e) => e.i > evs0 && e.k === 'launch' && e.sb === 1 && e.s === aa.id);
-  assert.ok(shots.length >= 3, `the battery engaged the helicopter (${shots.length} volleys)`);
-  assert.ok(g.events.some((e) => e.i > evs0 && e.k === 'impact' && e.ab), 'airburst impacts');
+  assert.ok(shots.length >= 2, `(aircombat: missiles fire slower) the battery engaged the helicopter (${shots.length} volleys)`);
+  assert.ok(g.events.some((e) => e.i > evs0 && e.k === 'impact' && shots.some((l) => l.p === e.p)), 'its missiles arrive (aircombat: guided missiles, no longer airbursts)');
   void tankHp; // the capital's own garrison may shoot the tank; the battery must not
   assert.equal(g.events.filter((e) => e.i > evs0 && e.s === aa.id && e.sb === 1 && (e.k === 'launch' || e.k === 'fire') && e.t === tank.id).length, 0, 'the tank beside it was never targeted by the battery');
   assert.ok(civ.res.munitions < mun0, 'each volley spends munitions');

@@ -927,6 +927,7 @@ namespace SE.Runtime.Military
                         Put(Model.Turret, p + new float3(0, sc * 0.05f, 0), turret[s], new float3(sc * 0.6f, sc * 0.6f, sc * 0.4f), body);
                         break;
                     default:
+                        kitBay = kind == Kind.Bomber && u.AirArea < 0 && -u.AirArea - 1 >= 10000;   // aircombat: the bay open on its run (UpgradeKit.cs)
                         AddAircraft(kind, s, u.Id, p, level, closeVehicle, time, AtlasAir(kind) ? TeamMarking(team) : body, u.Motion.Present ? Mathf.Max(0f, DrawnAlt(s, airAlt[s])) : -1f);   // airhimars: drawn height compressed with zoom; fb/cleanup: plus the slow terrain lift (Flight.cs)
                         break;
                 }
@@ -2008,7 +2009,7 @@ namespace SE.Runtime.Military
             var rot = quaternion.EulerZXY(pitch, MapSpace.Yaw(heading), -bank);   // map heading into Unity space; mirroring flips the roll
             // motion pass (docs/art/MOTION.md): aircraft were drawn ~1.3-1.4x true size beside the ground units (a fighter
             // spanned two tank lengths); trimmed toward true scale, the helicopter least (its rotor disc carries it)
-            float s = (altitude >= 0 ? 1f : level == 2 ? 1f : 1.5f) * (kind == Kind.Fighter || kind == Kind.Jet ? .74f : kind == Kind.Bomber ? .8f : kind == Kind.Heli ? .88f : 1f);
+            float s = (altitude >= 0 ? 1f : level == 2 ? 1f : 1.5f) * (kind == Kind.Fighter || kind == Kind.Jet ? .74f : kind == Kind.Bomber ? .8f : kind == Kind.Heli ? 1.55f : 1f);   // aircombat 2026-12-28 (user: "the helicopter model is way too skinny and small"): the rebuilt gunship ~13 m long beside a tank (was .88: shorter than a tank)
             // perspective compensation (art 2026-12-12): at the close zooms an aircraft at altitude is much nearer the eye
             // than the ground it flies over, so it looked several times its true size beside the tanks (a Warthog as long
             // as a four-storey building). Scale it by its eye distance over the ground point's, mostly, so it reads at its
@@ -2030,7 +2031,7 @@ namespace SE.Runtime.Military
                 var mat = MapSpace.W(pos);
                 lodAir.Add(InstanceData.TRS(mat, rot, new float3(ms), kind == Kind.Heli ? heliColor : body));
                 if (kind == Kind.Heli)
-                    DetailPart(Detail.Rotor, mat + math.rotate(rot, new float3(0, .316f, .08f) * ms),
+                    DetailPart(Detail.Rotor, mat + math.rotate(rot, new float3(0, .346f, .08f) * ms),
                         math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), ms * 1.05f, new float4(.75f, .77f, .72f, 0));
                 AirKit(kind, slot, pos, rot, s, close, a);
                 return;
@@ -2045,9 +2046,9 @@ namespace SE.Runtime.Military
                         DetailPart(Detail.Helicopter, center, rot, scale, heliColor);
                         // air lane 2026-12-23: the main rotor at a real attack helicopter's proportion (disc about .48 of the
                         // fuselage length; it was 1.55, a disc wider than the whole aircraft), the tail rotor to match
-                        DetailPart(Detail.Rotor, center + math.rotate(rot, new float3(0, .316f, .08f) * scale),
+                        DetailPart(Detail.Rotor, center + math.rotate(rot, new float3(0, .346f, .08f) * scale),
                             math.mul(rot, quaternion.RotateY(time * (19f + flightBlend * 32f) + phase)), scale * 1.05f, new float4(.75f, .77f, .72f, 0));
-                        var tail = center + math.rotate(rot, new float3(.052f, .28f, -.65f) * scale);
+                        var tail = center + math.rotate(rot, new float3(.06f, .295f, -.665f) * scale);
                         var tailSpin = math.mul(rot, math.mul(quaternion.RotateZ(math.PI * .5f), quaternion.RotateY(time * 74f + phase)));
                         DetailPart(Detail.Rotor, tail, tailSpin, scale * .20f, new float4(.51f, .54f, .50f, 0));
                     }

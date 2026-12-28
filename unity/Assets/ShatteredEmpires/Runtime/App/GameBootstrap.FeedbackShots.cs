@@ -74,7 +74,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair" && battleKey != "fbaircombat") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -118,7 +118,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "airctl" ? "fbair" : group == "upgrades" ? "fbupgrades" : group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "aircombat" ? "fbaircombat" : group == "airctl" ? "fbair" : group == "upgrades" ? "fbupgrades" : group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1238,6 +1238,113 @@ namespace SE.Runtime.App
                     commander.SelectAirWing(false); yield return Wait(.8f); yield return WindowShot("airctl_wing");
                     Cam(acCol, 3.4f, 40f, 38f); yield return Settle(1.5f); Cam(acCol, 3.4f, 40f, 38f); yield return WindowShot("airctl_wing_close");
                     commander.ClearSelection();
+                }
+                rts.PitchOverride = -1f;
+            }
+
+            // aircombat (2026-12-28): the 'fbaircombat' staging (server devAirCombatScenario.js; tools/fb-shots.mjs --scenario=aircombat).
+            // The bomber selected (its run line, release bar and stick footprint) as it lines up on the column, then followed through
+            // the release (bay open, bombs falling) and the stick walking across the column; a mobile air defense's missiles at a
+            // fighter jet that flares (the missile veering off onto the flares); an AA Battery's radar SAMs at a helicopter that
+            // answers with chaff; and the rebuilt helicopter close up and from the command view.
+            if (Want("aircombat"))
+            {
+                var acCol = P(fbStage?["column"]); var acFl = P(fbStage?["flares"]);
+                int AcId(string acKey) => fbStage?[acKey]?["id"] != null ? (int)fbStage[acKey]["id"] : 0;
+                int acBomber = AcId("bomber"), acJet = AcId("jet"), acHeli = AcId("heli"), acAa = AcId("aa"), acBat = AcId("battery");
+                var acBatP = fbStage?["battery"] is JObject ? P(fbStage["battery"]) : P(fbStage?["base"]);
+                Debug.Log("FB-SHOTS aircombat staged " + fbStage);
+                // an aircraft followed for secs (the view settles on it), then aimed and rendered in the same frame
+                IEnumerator AcTrack(int acId, float acD, float acYaw, float acPitch, float acSecs, string acName)
+                {
+                    float acEnd = Time.realtimeSinceStartup + acSecs;
+                    while (Time.realtimeSinceStartup < acEnd && AimAir(acId, acD, acYaw, acPitch)) yield return null;
+                    if (!AimAir(acId, acD, acYaw, acPitch)) { Debug.Log("FB-SHOTS aircombat: lost " + acId + " for " + acName); yield break; }
+                    Clean(acName); yield return null;
+                }
+                // 1. the bombing run
+                Cam(acCol, 9f, 30f, 52f); yield return Settle(3f);
+                if (commander != null && acBomber > 0) commander.SelectUnits(new[] { acBomber });
+                float acStart = Time.realtimeSinceStartup, acUntil = acStart + 120f;
+                bool acPlan = false;
+                while (Time.realtimeSinceStartup < acUntil && fbBombAt < acStart)
+                {
+                    // the run planned (the bomber on its circuit, the line on the ground): one frame from high over the column
+                    if (!acPlan && Time.realtimeSinceStartup > acStart + 12f) { Cam(acCol, 11f, 30f, 58f); yield return Settle(.4f); Cam(acCol, 11f, 30f, 58f); yield return Shot("aircombat_bomb_plan"); acPlan = true; }
+                    if (acPlan && units.TryGetDrawnPoint(session.Units, acBomber, out var acBxz, out _))
+                    {
+                        var acB = new Vector3(acBxz.x, 0, acBxz.y);
+                        if ((acB - acCol).sqrMagnitude < 64f) { AimAir(acBomber, 7f, 30f, 58f); }
+                    }
+                    yield return null;
+                }
+                if (fbBombAt >= acStart)
+                {
+                    // (the bomber flies high: the camera stays steep and back so it is above the drawn aircraft)
+                    yield return AcTrack(acBomber, 7f, 30f, 58f, 0f, "aircombat_bomb_release");
+                    yield return AcTrack(acBomber, 4.2f, 110f, 62f, .5f, "aircombat_bomb_bay");
+                    yield return AcTrack(acBomber, 8f, 200f, 50f, .4f, "aircombat_bomb_fall");
+                    Cam(acCol, 6.5f, 30f, 42f);
+                    yield return Wait(.8f); yield return Shot("aircombat_bomb_stick");
+                    yield return Wait(1.2f); yield return Shot("aircombat_bomb_after");
+                    Cam(acCol, 3.2f, 60f, 38f); yield return Wait(.4f); yield return Shot("aircombat_bomb_close");
+                }
+                else Debug.Log("FB-SHOTS aircombat: no bomb released");
+                if (commander != null) commander.ClearSelection();
+                // 2. and 3. AA missiles against flares (the jet over the mobile air defense) and chaff (the helicopter over the battery)
+                foreach (var (acTag, acShooter, acFocus, acTarget) in new[] { ("flares", acAa, acFl, acJet), ("chaff", acBat, acBatP, acHeli) })
+                {
+                    if (acShooter == 0) { Debug.Log("FB-SHOTS aircombat: no " + acTag + " launcher"); continue; }
+                    Cam(acFocus, 5.5f, 35f, 30f); yield return Settle(2f);
+                    for (int acK = 0; acK < 3; acK++)
+                    {
+                        float acSince = Time.realtimeSinceStartup, acWait = acSince + 25f;
+                        // follow the aircraft at about the shot's zoom meanwhile, so the decoys are presented at that zoom's scale
+                        while (Time.realtimeSinceStartup < acWait && !(fbAAMissileAt >= acSince && fbAAMissileShooter == acShooter && fbAAMissileTarget == acTarget))
+                        { AimAir(acTarget, 4.5f, 35f + acK * 25f, 42f); yield return null; }
+                        if (fbAAMissileAt < acSince) { Debug.Log("FB-SHOTS aircombat: no " + acTag + " launch"); break; }
+                        // frame the launcher and the aircraft together, then the missile's flight, the veer and the burst
+                        Vector3 acAir = acFocus;
+                        if (units.TryGetDrawnPoint(session.Units, acTarget, out var acAxz, out _)) acAir = new Vector3(acAxz.x, 0, acAxz.y);
+                        var acMid = (acFocus + acAir) * .5f;
+                        float acSpan = Mathf.Clamp((acAir - acFocus).magnitude * 1.4f, 4f, 9f);
+                        Cam(acMid, Mathf.Min(acSpan, 6f), 35f + acK * 25f, 40f);
+                        yield return Wait(.1f); yield return Shot("aircombat_" + acTag + "_" + acK + "_launch");
+                        // then on the decoys the aircraft left behind it (they hang where it was): the missile closing and, fooled,
+                        // veering onto them and bursting there; else on the aircraft
+                        if (fbFlareAt >= acSince)
+                        {
+                            var acD = new Vector3(fbFlareP.x, 0, fbFlareP.z); float acH = fbFlareP.y - session.World.GroundHeight(acD.x, acD.z);
+                            AimAt(acD, acH, 3.6f, 35f + acK * 25f, 40f); yield return null; AimAt(acD, acH, 3.6f, 35f + acK * 25f, 40f); Clean("aircombat_" + acTag + "_" + acK + "_veer"); yield return null;
+                            yield return Wait(.1f); AimAt(acD, acH, 3.6f, 35f + acK * 25f, 40f); yield return null; Clean("aircombat_" + acTag + "_" + acK + "_burst"); yield return null;
+                            if (acK == 0) { yield return Wait(.35f); AimAt(acD, acH, 2.4f, 200f, 36f); yield return null; AimAt(acD, acH, 2.4f, 200f, 36f); Clean("aircombat_" + acTag + "_cloud"); yield return null; }
+                        }
+                        else
+                        {
+                            yield return AcTrack(acTarget, 3.2f, 35f + acK * 25f, 48f, .05f, "aircombat_" + acTag + "_" + acK + "_veer");
+                            yield return AcTrack(acTarget, 3.2f, 35f + acK * 25f, 48f, .12f, "aircombat_" + acTag + "_" + acK + "_burst");
+                        }
+                    }
+                }
+                // 3b. rockets easy to track: the striker helicopter's rockets at the column, close behind it, then from the command view
+                int acStriker = AcId("striker");
+                for (int acR = 0; acR < 4 && acStriker > 0; acR++)
+                {
+                    bool acFar = acR >= 2;
+                    float acRs = Time.realtimeSinceStartup, acRw = acRs + 20f;
+                    while (Time.realtimeSinceStartup < acRw && !(fbRailLaunch >= acRs && fbRailShooter == acStriker))
+                    { if (acFar) Cam(acCol, 34f, 30f, 56f); else AimAir(acStriker, 3.6f, 200f + acR * 40f, 30f); yield return null; }
+                    if (fbRailLaunch < acRs) { Debug.Log("FB-SHOTS aircombat: no striker launch"); break; }
+                    yield return Wait(acR % 2 == 0 ? .12f : .35f);
+                    if (acFar) { Cam(acCol, 34f, 30f, 56f); yield return null; Clean("aircombat_rockets_command_" + acR); yield return null; }
+                    else yield return AcTrack(acStriker, 3.6f, 200f + acR * 40f, 30f, 0f, "aircombat_rockets_close_" + acR);
+                }
+                // 4. the rebuilt helicopter: close from three sides, beside the column for scale, and from the command view
+                if (acHeli > 0)
+                {
+                    float[] acHy = { 20f, 100f, 200f }, acHp = { 16f, 8f, 30f };
+                    for (int acV = 0; acV < acHy.Length; acV++) yield return AcTrack(acHeli, 1.8f, acHy[acV], acHp[acV] + 14f, 1f, "aircombat_heli_close_" + acV);
+                    yield return AcTrack(acHeli, 14f, 30f, 55f, 1.2f, "aircombat_heli_command");
                 }
                 rts.PitchOverride = -1f;
             }

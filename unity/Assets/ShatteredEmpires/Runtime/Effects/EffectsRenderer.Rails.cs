@@ -39,7 +39,8 @@ namespace SE.Runtime.Effects
             float k = missile ? 1.25f : 1f;
             FlashLight(from + axis * .02f, 1.2f * k, .35f, 0f, .09f);
             Blast?.Invoke(from, .1f * k);
-            Emit(from + axis * .01f, axis * .25f, .022f * k, .04f, .07f, new float3(1f, .95f, .8f), new float3(1f, .6f, .24f), .9f, true, 3f);
+            // (aircombat: the flash held to ~10 px on screen, so a launch reads from the command view)
+            Emit(from + axis * .01f, axis * .25f, math.max(.022f * k, PixelWorld(10f)), .04f, .07f, new float3(1f, .95f, .8f), new float3(1f, .6f, .24f), .9f, true, 3f);
             Emit(from - axis * .03f, -axis * .3f, .02f * k, .06f, .1f, new float3(1f, .84f, .5f), new float3(1f, .42f, .14f), .75f, true, 2.2f);
             int n = (int)(4 * math.max(.5f, Intensity));
             for (int i = 0; i < n; i++)

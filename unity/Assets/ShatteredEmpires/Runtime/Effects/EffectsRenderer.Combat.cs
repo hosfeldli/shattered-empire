@@ -33,6 +33,9 @@ namespace SE.Runtime.Effects
             // fb/jank (2026-12-27): a howitzer shell laid along its gun's bore: Bend is the correction that bends the parabola's
             // start onto the bore (FlightPosition: + Bend t(1-t)^2, nothing at the target)
             public bool Laid;
+            // aircombat (2026-12-28): a bomb from a bomber's stick: a dark finned body that leaves the bay level and falls
+            // nose-down onto its mark (FlightPosition: the height falls as t squared), no tracer glow
+            public bool Bomb;
         }
         readonly Flight[] flights = new Flight[512];
         int flightCount;
@@ -77,6 +80,7 @@ namespace SE.Runtime.Effects
                 Shell = (byte)(weapon == "mortar" ? 1 : weapon == "howitzer" ? (emplacement ? 3 : 2) : 0),
                 Himars = himars, Dir = himars ? (math.lengthsq(launchAxis) > 1e-6f ? math.normalize(launchAxis) : DefaultLaunchAxis(from, to)) : default,
                 Age = himars ? -math.max(0f, delay) : 0f,
+                Bomb = weapon == "bombs" && from.y - to.y > .25f,
             };
             if ((weapon == "howitzer" || weapon == "mortar") && !PerfFlags.OffGunLay) LayAlongBore(ref flights[flightCount - 1], launchAxis);
             else if (weapon == "atgun" && !PerfFlags.OffGunLay) LayAlongBore(ref flights[flightCount - 1], launchAxis, true);   // fb/polishmove: the towed gun's flat round
@@ -156,6 +160,16 @@ namespace SE.Runtime.Effects
                     f.Last = p;
                     continue;
                 }
+                if (f.Bomb)
+                {
+                    // aircombat: the bomb itself, nose turning down as it falls, and a faint streak of air behind it
+                    missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), new float3(0, 1, 0)),
+                        new float3(.055f), new float4(.24f, .26f, .2f, 0)));
+                    // (a faint grey streak of displaced air so the falling stick reads against the ground)
+                    Emit(p, float3.zero, .006f, 0, .05f, new float3(.5f, .5f, .5f), new float3(.6f, .6f, .6f), .35f, false, 0, 0, 0, Streak, -heading * .09f);
+                    f.Last = p;
+                    continue;
+                }
                 if (f.Grenade)
                 {
                     // R48: a hand grenade is a small dark object in a lob, not a glowing tracer
@@ -163,9 +177,20 @@ namespace SE.Runtime.Effects
                     f.Last = p;
                     continue;
                 }
+                if (f.Rocket && !f.Warhead)
+                {
+                    // aircombat ("easier to track"): rockets and air-launched missiles draw a held-size body, a white-hot core with
+                    // bloom and a warm white trail that hangs ~1 s (EffectsRenderer.AAMissiles.TrackedExhaust); shells keep their grey thread
+                    float rb = f.Small ? .026f : .04f;
+                    missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), new float3(0, 1, 0)),
+                        new float3(math.max(rb, PixelWorld(f.Small ? 3f : 4f))), new float4(.93f, .92f, .86f, 0)));   // R48: a shoulder rocket ~0.75 m
+                    TrackedExhaust(p - heading * rb * .5f, heading, math.length(step), ref f.TrailDistance, f.Small ? .7f : 1f, false, f.Small ? 5f : 7f);
+                    f.Last = p;
+                    continue;
+                }
                 if (f.Rocket)
                     missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), new float3(0, 1, 0)),
-                        new float3(f.Warhead ? .44f : f.Small ? .026f : .04f), new float4(.93f, .92f, .86f, 0)));   // R48: a shoulder rocket ~0.75 m
+                        new float3(.44f), new float4(.93f, .92f, .86f, 0)));
                 float size = f.Warhead ? .055f : f.Strategic ? .035f : f.Small ? .007f : f.Rocket ? .016f : .007f;
                 Emit(p, float3.zero, size, 0, .04f, new float3(1, .84f, .5f), new float3(1, .50f, .18f), 1, true,
                     f.Rocket ? 2f : 1f, 0, 0, Streak, -heading * (f.Warhead ? .65f : f.Small ? .045f : f.Rocket ? .12f : .07f));
@@ -187,6 +212,7 @@ namespace SE.Runtime.Effects
                 }
                 f.Last = p;
             }
+            UpdateAAMissiles(dt);   // aircombat: the small AA missiles (EffectsRenderer.AAMissiles.cs)
             missileBodies.MarkDirty();
             EndShells();
         }

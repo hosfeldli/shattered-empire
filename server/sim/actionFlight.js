@@ -28,7 +28,7 @@
 // wide curve and the craft slows down for it. They lift off vertically before nosing over, and on landing
 // they come to a hover over the pad, then let down gently.
 import { DT, H } from './constants.js';
-import { WEAPON_KEYS } from './weapons.js';
+import { WEAPON_KEYS, WEAPONS } from './weapons.js';
 import { ACTION_UNITS } from './actionDefinitions.js';
 import { distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { emit } from './combat.js';
@@ -69,8 +69,10 @@ export const ROTARY_ALT = { helicopter: { cruise: 1.65, engaged: .95 }, drone: {
 const FLIGHT = {
   fighter: { bank: .96, roll: 1.5, pitch: 1.1, climb: .3, dive: .5, cruise: 2.8, runAlt: .52, runSpeed: .9, loiter: 3.0,
     loiterSpeed: .85, rotate: .5, approach: .6, thrust: .45, drag: .3, glide: .17, diveSlope: .6, runIn: 4.2 },
+  // aircombat (2026-12-28): runIn 3.2 -> 5.6, so the bomber is lined up and level before its stick starts to fall (it
+  // releases each bomb ahead of its mark: STICK.lead)
   bomber: { bank: .8, roll: .9, pitch: .7, climb: .2, dive: .52, cruise: 8.8, runAlt: 6.6, runSpeed: 1, loiter: 3.8,
-    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .35, drag: .25, glide: .2, diveSlope: .5, runIn: 3.2, homeAlt: 4.4 },
+    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .35, drag: .25, glide: .2, diveSlope: .5, runIn: 5.6, homeAlt: 4.4 },
   // 2026-12-19 the fighter jet (airSuperiority.js): the most agile and the fastest; in a chase it slows to about its
   // corner speed (chaseSpeed) so it can turn inside a helicopter's circle; it holds near its quarry's height
   jet_fighter: { bank: 1.2, roll: 2.2, pitch: 1.5, climb: .4, dive: .5, cruise: 3.4, runAlt: .8, runSpeed: 1, loiter: 2.6,
@@ -104,11 +106,23 @@ const angleDelta = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const norm = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const turn = (from, to, max) => norm(from + clamp(angleDelta(from, to), -max, max));
 
-// R34 bomber runs: the stick of bombs is released at these distances along the line (either side of the aim point),
-// each bomb BOMB_SHARE of a full bombing blast; the run racetrack's straight is LINEUP either side of the aim point.
-const BOMB_MARKS = [-.8, -.4, 0, .4, .8];
-const BOMB_SHARE = .42;
-const LINEUP = 4.6;
+// R34 bomber runs: the stick of bombs lands at these distances along the line (either side of the aim point), each bomb
+// STICK.share of a full bombing blast; the run racetrack's straight is LINEUP either side of the aim point.
+// aircombat (2026-12-28, user: "Improve the flight patterns and effectiveness of bombers to line up a bombing run"): a
+// longer stick of smaller bombs: 10 bombs .36 apart over 3.24, radius .78, each .95 of a blast (was 5 over 1.6 at radius
+// 1.28; BOMB_SHARE .42 never reached the blast: actionGame.bombard dropped it). By the blast sums of a column of seven
+// vehicles .5 apart: a run ALONG it deals about 1.19x the old stick (25 blasts, was 21), a run across it about .6x (10.5,
+// was 17.8) and a run 1 off the line about .23x (2.7, was 11.7): the line-up is what makes a bomber deadly, and a column
+// that turns or spreads out is the counter. Each bomb is released ahead of its mark by STICK.lead of its forward throw
+// (airspeed x fall time) and lands on the bomber's own track. The heading follows the target's long axis (runHeading).
+export const STICK = { n: 10, spacing: .36, share: .95, radius: .78, lead: .5, axisReach: 1.9 };
+export const BOMB_MARKS = Array.from({ length: STICK.n }, (_, k) => Math.round((k - (STICK.n - 1) / 2) * STICK.spacing * 1000) / 1000);
+export const LINEUP = 7;
+/** How far ahead of its mark (map units along the run) a bomb leaves the bay: the bomb's forward throw over its fall. */
+export function releaseLead(u) {
+  const fall = (WEAPONS.bombs.flight || .9) * Math.sqrt(Math.max(3.3, u.altitude || 0) / 3.3);
+  return (u.airspeed || 0) * fall * STICK.lead;
+}
 const bombTurn = (spec, pace) => Math.max(spec.loiter * 1.6, pace / turnLimit(spec, pace, pace) * 1.5);
 // The racetrack of a bomber's runs: its +axis leg (on the +perp side, see ovalHeading) runs through (tx, tz) along h.
 function bombOval(run, R) {
@@ -272,16 +286,23 @@ function fixedWing(game, u, pace, spec, stopUnit) {
       want = pace * spec.runSpeed;
       // the dive: a line down onto the run altitude where the gun window opens; pull out once the pass is fired
       // (the bomber holds its run height to the end of its stick of bombs, R34)
-      const pulled = run.drop !== undefined ? s > BOMB_MARKS[BOMB_MARKS.length - 1] + .4 : s > -GUN_CLOSE && !run.burst || s > .2;
+      const pulled = run.drop !== undefined ? run.drop >= BOMB_MARKS.length : s > -GUN_CLOSE && !run.burst || s > .2;
       const line = Math.min(spec.cruise, spec.runAlt + Math.max(0, -s - GUN_OPEN) * spec.diveSlope);
       // (the dive waits until the aircraft is lined up: it holds its height while still turning onto the line)
-      alt = pulled ? spec.cruise : Math.abs(angleDelta(u.yaw, run.h)) < .6 ? line : Math.max(line, Math.min(alt0, spec.cruise));
+      // aircombat: the bomber flies its run straight and level at its run height (it let down on the approach leg) and
+      // climbs out once the last bomb has left the bay
+      alt = pulled ? spec.cruise : run.drop !== undefined ? spec.runAlt : Math.abs(angleDelta(u.yaw, run.h)) < .6 ? line : Math.max(line, Math.min(alt0, spec.cruise));
     } else if (run.drop !== undefined) {
       // R34: the bomber comes round for its next run along the SAME line, on a wide racetrack whose run leg passes
       // through the aim point heading run.h: it extends past the target, makes a long arc, flies back offset, and a
       // second long arc lines it up again (the turns are bombTurn wide, far wider than its tightest turn)
       const R = bombTurn(spec, pace), ov = bombOval(run, R);
       err = angleDelta(u.yaw, ovalHeading(u, ov, v * v / (R * 2 * spec.roll)));
+      // aircombat: closing on the target it lets down toward its run height (fully on the lined-up approach leg), so
+      // the run itself is flown level
+      const ct = px * ch - pz * sh, near = Math.hypot(px, pz);
+      alt = Math.min(alt, clamp(spec.runAlt + Math.max(0, near - (LINEUP + 5)) * .3, spec.runAlt, spec.cruise));
+      if (s < 0 && s > -(LINEUP + 3) && Math.abs(ct) < 1.2 && Math.abs(angleDelta(u.yaw, run.h)) < .5) alt = spec.runAlt;
     } else if (run.phase === 'extend') err = angleDelta(u.yaw, run.h);
     else {
       // reposition: turn round toward the target, committed to one side while it is behind
@@ -541,10 +562,50 @@ function burstStep(game, u, def, run, damage) {
 // every 3 bombing runs and has a long arc to re-line up"). The bomber's runs, on its explicit target (Attack, an area
 // Patrol's pick, a right-click attack) or on a Strike point:
 //   commit -> the run heading h is fixed (kept on the order, so it survives rearming) and every pass flies it
-//   run    -> straight and level-ish down the line; a stick of bombs walks along it, BOMB_MARKS apart, through the aim
+//   run    -> straight and level down the line; a stick of bombs walks along it, BOMB_MARKS apart, through the aim
 //   circuit-> the wide racetrack (fixedWing: bombOval, turns bombTurn wide) back round onto the same line
 // After AIR_RUNS.bomber passes it lands to rearm (and comes back to the order); a Strike is one pass, then home.
+// aircombat (2026-12-28, user: "Improve the flight patterns and effectiveness of bombers to line up a bombing run"):
+//   - the heading follows the target's long axis (runHeading: a column of vehicles, a row of buildings, a unit's road),
+//     taking the end nearer the bomber's approach; the stick is centred on the cluster along that axis
+//   - approach: the racetrack's run leg is LINEUP (7) long either side of the aim point, flown at run height once lined up
+//   - run: straight and level; each bomb leaves the bay STICK.lead of its forward throw ahead of its mark (releaseLead) and
+//     lands on the bomber's own track, so a run that is off the line misses by as much
+//   - egress: it climbs out straight ahead to the end of the leg, then circles back for the next pass; an Attack order
+//     re-reads the target's axis before each pass
 // Returns true while it is flying runs, false to leave the bomber to ordinary fire.
+const AXIS_NEAR = [];
+/**
+ * The run heading over aim (and the stick's shift along it): along the long axis of the hostile ground forces and
+ * structures within STICK.axisReach (when they lie in a line: the axis's variance over 2.2x the cross one), else a lone
+ * moving unit's track, else the bomber's bearing to it. Of the two ends of an axis, the one nearer the bomber's bearing.
+ * {h, shift}: shift moves the stick's centre along h onto the cluster's middle (at most 1). Deterministic, one query.
+ */
+export function runHeading(game, u, aim) {
+  const bearing = Math.atan2(dxBetween(u.x, aim.x), aim.z - u.z);
+  let n = 0, sx = 0, sz = 0, sxx = 0, szz = 0, sxz = 0;
+  for (const v of game.targets.query(aim.x, aim.z, STICK.axisReach, AXIS_NEAR)) {
+    if (!(v.hp > 0) || !game.hostile(u.owner, v.owner) || v.isUnit && ACTION_UNITS[v.type]?.air) continue;
+    const dx = dxBetween(aim.x, v.x), dz = v.z - aim.z;
+    n++; sx += dx; sz += dz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz;
+  }
+  let h = null, mx = 0, mz = 0;
+  if (n >= 2) {
+    mx = sx / n; mz = sz / n;
+    const cxx = sxx / n - mx * mx, czz = szz / n - mz * mz, cxz = sxz / n - mx * mz;
+    const half = (cxx + czz) / 2, disc = Math.sqrt(Math.max(0, half * half - (cxx * czz - cxz * cxz)));
+    const major = half + disc, minor = half - disc;
+    if (major > .03 && major > 2.2 * Math.max(minor, .004)) {
+      const phi = .5 * Math.atan2(2 * cxz, cxx - czz);   // the axis direction (cos phi, sin phi) in (x, z)
+      h = Math.atan2(Math.cos(phi), Math.sin(phi));
+    }
+  }
+  if (h == null && aim.isUnit && Math.hypot(aim.vx || 0, aim.vz || 0) > .15) h = Math.atan2(aim.vx, aim.vz);   // along its road
+  if (h == null) return { h: bearing, shift: 0 };
+  if (Math.abs(angleDelta(bearing, h)) > Math.PI / 2) h = norm(h + Math.PI);
+  return { h, shift: n >= 2 ? clamp(mx * Math.sin(h) + mz * Math.cos(h), -1, 1) : 0 };
+}
+
 function bomberRuns(game, u) {
   const o = u.airOrder, civ = game.civs[u.owner];
   let explicit = u.attack ? game.units.get(u.attack) || game.buildings.get(u.attack) : null;
@@ -566,19 +627,22 @@ function bomberRuns(game, u) {
   if (aim && (!run || run.t !== id && run.phase !== 'run')) {
     const dx = dxBetween(u.x, aim.x), dz = aim.z - u.z, d = Math.hypot(dx, dz);
     const keep = o && o.h != null && (o.kind === 'strike' || o.target === id);
-    const h = keep ? o.h : d > .5 ? Math.atan2(dx, dz) : u.yaw;
-    if (o && (o.kind === 'strike' || o.kind === 'attack')) o.h = h;
-    run = u.run = { t: id, tx: aim.x, tz: aim.z, h, phase: 'circuit', fired: 0, since: game.time, burst: null, passes: 0, drop: 0 };
-    // coming in from afar already pointing at it: the first run is the approach itself
-    if (d > FLIGHT.bomber.runIn + .6 && Math.abs(angleDelta(u.yaw, h)) < .6) run.phase = 'run';
+    const line = keep ? { h: o.h, shift: o.shift || 0 } : d > .5 ? runHeading(game, u, aim) : { h: u.yaw, shift: 0 };
+    if (o && (o.kind === 'strike' || o.kind === 'attack')) { o.h = line.h; o.shift = line.shift; }
+    run = u.run = { t: id, tx: aim.x, tz: aim.z, h: line.h, phase: 'circuit', fired: 0, since: game.time, burst: null, passes: 0, drop: 0, shift: line.shift };
+    // coming in from afar already pointing along the line: the first run is the approach itself
+    if (d > FLIGHT.bomber.runIn + 1.5 && Math.abs(angleDelta(u.yaw, line.h)) < .35 && Math.abs(runFrame(u, run).ct) < .6) run.phase = 'run';
   }
-  if (run.phase !== 'run' && aim) { run.tx = aim.x; run.tz = aim.z; }   // between passes the aim follows; the heading never does
+  // between passes the aim follows the target (shifted along the line onto the cluster's middle); the heading does not
+  if (run.phase !== 'run' && aim) { run.tx = wrapX(aim.x + Math.sin(run.h) * (run.shift || 0)); run.tz = aim.z + Math.cos(run.h) * (run.shift || 0); }
   const { s, ct } = runFrame(u, run);
   if (run.phase === 'run') {
     if (id) u.target = id;
-    while (run.drop < BOMB_MARKS.length && s >= BOMB_MARKS[run.drop]) {
+    const lead = releaseLead(u), sh = Math.sin(run.h), ch = Math.cos(run.h);
+    while (run.drop < BOMB_MARKS.length && s >= BOMB_MARKS[run.drop] - lead) {
       const m = BOMB_MARKS[run.drop++];
-      if (Math.abs(ct) < 1.1) { game.bombard(u, { x: wrapX(run.tx + Math.sin(run.h) * m), z: run.tz + Math.cos(run.h) * m }, BOMB_SHARE); run.fired = 1; }
+      // on the bomber's own track (ct across the line), at the mark
+      if (Math.abs(ct) < 1.1) { game.bombard(u, { x: wrapX(run.tx + sh * m + ch * ct), z: run.tz + ch * m - sh * ct }, STICK.share, STICK.radius); run.fired = 1; }
     }
     if (s > BOMB_MARKS[BOMB_MARKS.length - 1] + .35 || Math.abs(ct) > 2.2 || game.time - run.since > 20) {
       // the pass is over: count it, then rearm, finish a Strike, or come round on the racetrack
@@ -590,12 +654,17 @@ function bomberRuns(game, u) {
         u.run = null; u.attack = null; u.target = 0;
         if (once) u.airOrder = null;
         returnToBase(game, u, resume);
+      } else if (aim?.isUnit || explicit) {
+        // the next pass: re-read the target's long axis (a column turns); the circuit comes round onto the new line
+        const line = runHeading(game, u, aim);
+        if (Math.abs(angleDelta(line.h, run.h)) > .35) { run.h = line.h; run.shift = line.shift; if (o?.kind === 'attack') { o.h = line.h; o.shift = line.shift; } }
       }
     }
     return true;
   }
-  // on the racetrack: start the run once lined up on the line short of the aim point
-  if (s < -FLIGHT.bomber.runIn && s > -(LINEUP + 1.5) && Math.abs(ct) < .5 && Math.abs(angleDelta(u.yaw, run.h)) < .3)
+  // on the racetrack: start the run once lined up on the line short of the aim point (before the first bomb's release)
+  const first = BOMB_MARKS[0] - releaseLead(u);
+  if (s < Math.min(-FLIGHT.bomber.runIn, first - .8) && s > -(LINEUP + 1.5) && Math.abs(ct) < .5 && Math.abs(angleDelta(u.yaw, run.h)) < .3)
     Object.assign(run, { phase: 'run', since: game.time, drop: 0, fired: 0 });
   return true;
 }
