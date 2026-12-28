@@ -196,6 +196,10 @@ namespace SE.Runtime
         /// -perf-off turret2: the old turret models (sandbag-collared bodies, the 0.15.0 heads). -perf-off turretflame: no flame jets or
         /// burning ground from flamethrower turrets (the server still deals the damage).</summary>
         public static bool OffDefenceSlots, OffTurret2, OffTurretFlame;
+        /// <summary>fb/buildfeel (2026-12-28): -perf-off defdress: no defence dressing (crates, camo nets, crew, damage debris;
+        /// CityRenderer.DefenceDress.cs). -perf-off buildfeel: that and the placement feel too (drag lines, line snap, auto-facing,
+        /// the settle stamp, the turret waking on completion).</summary>
+        public static bool OffDefenceDress, OffBuildFeel;
         /// <summary>fb/flames (2026-12-26): -perf-off flames: every fire drawn as it was at 2b8794e8 (flamethrower jets, burning
         /// buildings and wrecks, burning ground, wildfire and Mire fire tongues): no layered flame volumes, rolling fireballs,
         /// fire-lit smoke, ground heat glow or heat lights under building and wreck fires, and the old flipbook and ribbon shading.</summary>
@@ -284,6 +288,8 @@ namespace SE.Runtime
                 if (k == "craters" || k == "fxweak") OffCraters = true;
                 if (k == "baseground") OffBaseGround = true;
                 if (k == "defslots" || k == "turrets") OffDefenceSlots = true;
+                if (k == "defdress" || k == "buildfeel") OffDefenceDress = true;
+                if (k == "buildfeel") OffBuildFeel = true;
                 if (k == "turret2" || k == "turrets") OffTurret2 = true;
                 if (k == "turretflame" || k == "turrets") OffTurretFlame = true;
                 if (k == "flames") OffFlames = true;

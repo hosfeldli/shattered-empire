@@ -61,6 +61,8 @@ namespace SE.Runtime.Cities
             /// <summary>Head scale and the upgrade props drawn with it (CityRenderer.UpgradeKit.cs).</summary>
             public float Scale = 1f;
             public int Kit;
+            /// <summary>fb/buildfeel: when the turret came alive (its construction finished; the head sweeps its arc once), -1 never.</summary>
+            public float Wake = -1f;
         }
 
         readonly Dictionary<int, TurretMount> mounts = new Dictionary<int, TurretMount>();
@@ -217,6 +219,7 @@ namespace SE.Runtime.Cities
             if (b.Type == "bunker" && b.Id >= 0) embrasures[b.Id] = new float3(c.X, c.GroundY + EmbrasureHeight, c.Z);
             // per-type silhouette features and team rim (CityRenderer.Facilities.cs, workstream B); a wrecked emplacement keeps only its rim
             if (staged != null && c.Stage >= 2) DefenseRim(c, b, level); else DefenseSignature(c, b, level);
+            DefenceDress(c, b, level);   // fb/buildfeel: crates, nets, crew and the damage debris (CityRenderer.DefenceDress.cs)
             // the tracking head (drawn per frame by AnimateTurrets)
             if (kind.Head != null && b.Id >= 0)
             {
@@ -344,7 +347,15 @@ namespace SE.Runtime.Cities
                     case TurretKind.Artillery: slew = .7f; break;
                     default: slew = 1.3f; break;
                 }
-                if (m.Memory) want = m.Rest;
+                // fb/buildfeel: a turret just finished comes alive: a beat, then a fast sweep out to each side and back to its rest
+                if (m.Wake < 0f && !PerfFlags.OffBuildFeel && JustBuilt.TryGetValue(pair.Key, out float built)) { JustBuilt.Remove(pair.Key); m.Wake = built + .45f; if (!m.Memory && b.Owner >= 0) ConstructionFx.Add(new BuildFx { At = m.Pivot, Kind = 6, Owner = b.Owner, Radius = .2f }); }
+                float woke = m.Wake >= 0f ? time - m.Wake : -1f;
+                if (woke >= 0f && woke < 2.4f && !m.Memory)
+                {
+                    want = m.Rest + (woke < .75f ? 1.05f : woke < 1.6f ? -1.05f : 0f);
+                    slew = math.max(slew, 4.2f);
+                }
+                else if (m.Memory) want = m.Rest;
                 else if (time - m.ShotAt < 5f)
                     want = math.atan2(world.Grid.DxWrap(m.Pivot.x, m.Target.x), m.Target.y - m.Pivot.z);
                 else if (m.Kind == TurretKind.AntiAir) want = m.Rest + math.sin(time * .23f + pair.Key * .71f) * 1.6f;
@@ -376,6 +387,10 @@ namespace SE.Runtime.Cities
                 staleMounts.Clear();
                 foreach (int id in embrasures.Keys) if (!structures.Buildings.ContainsKey(id)) staleMounts.Add(id);
                 foreach (int id in staleMounts) embrasures.Remove(id);
+                // fb/buildfeel: completions no turret head took up (every other structure) after ten seconds
+                staleMounts.Clear();
+                foreach (var kv in JustBuilt) if (time - kv.Value > 10f || kv.Value > time + 1f) staleMounts.Add(kv.Key);
+                foreach (int id in staleMounts) JustBuilt.Remove(id);
             }
         }
         float gonePruneAt;

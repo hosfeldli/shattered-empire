@@ -662,6 +662,7 @@ namespace SE.Runtime.Session
             }
             else if (Current == Mode.Target && TargetCommand != null && ProtocolDecoder.Str(TargetCommand["c"]) == "fieldBuild")
             {
+                if (BuildFeelOn) { FieldPressBegin(); return; }   // fb/buildfeel: placed on release, or a dragged line (Commander.BuildFeel.cs)
                 FieldBuildClick(time);   // Commander.Rings.cs: snapped like the ghost; Shift keeps the tool; ends on the server's yes
                 return;
             }

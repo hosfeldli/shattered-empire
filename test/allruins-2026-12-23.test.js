@@ -62,7 +62,8 @@ test('the instanced part table still lines up with its meshes', () => {
   }
   assert.equal(count, parts.indexOf('BrStoneBay'), 'one mesh per part before the bridge kit');
   assert.equal(parts[parts.length - 1], 'Count');
-  assert.equal(parts[parts.length - 2], 'Shrub');
+  // after the bridge kit: the shrub, then the defence dressing's crewman and camo net (buildfeel 2026-12-28)
+  assert.deepEqual(parts.slice(parts.indexOf('Shrub')), ['Shrub', 'Crew', 'Net', 'Count']);
 });
 
 test('every wreck the destroyed-base look picks has a destroyed stage', () => {

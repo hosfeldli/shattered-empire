@@ -33,7 +33,11 @@ namespace SE.Runtime.Cities
             BrTimberBay, BrTimberBayD, BrTimberRail, BrTimberRailD, BrTimberPier, BrTimberAbut, BrTimberFallen,
             BrTrussBay, BrTrussBayD, BrSteelCap,
             // 2026-12-19: the leaf-card shrub (MeshKit.Shrub, tools/blender/build_shrubs.py), its mesh appended after the bridge kit
-            Shrub, Count }
+            Shrub,
+            // fb/buildfeel 2026-12-28: a standing figure (the construction kit's posed worker, Cn_worker_b), drawn olive as a gun crew
+            Crew,
+            // fb/buildfeel: a camo net draped over four poles (CityRenderer.DefenceDress.cs CamoNetMesh, unit box, mottled vertex colours)
+            Net, Count }
 
         sealed class Cell
         {
@@ -307,6 +311,8 @@ namespace SE.Runtime.Cities
             // roads art 2026-12-13: the bridge kit after the town kit (Part.BrStoneBay onward)
             { var kit = BridgeMeshes(); int at = meshes.Length; System.Array.Resize(ref meshes, at + kit.Length); kit.CopyTo(meshes, at); }
             { int at = meshes.Length; System.Array.Resize(ref meshes, at + 1); meshes[at] = MeshKit.Shrub; }   // Part.Shrub (2026-12-19)
+            { int at = meshes.Length; System.Array.Resize(ref meshes, at + 1); meshes[at] = ModelLibrary.Or("Cn_worker_b", MeshKit.Box); RegisterCrewLods(meshes[at]); }   // Part.Crew (fb/buildfeel)
+            { int at = meshes.Length; System.Array.Resize(ref meshes, at + 1); meshes[at] = CamoNetMesh(); }   // Part.Net (fb/buildfeel)
             for (int i = 0; i < cell.Batches.Length; i++)
             {
                 SurfaceKind material = (Part)i switch
@@ -315,7 +321,7 @@ namespace SE.Runtime.Cities
                     Part.Brick => SurfaceKind.Brick,
                     Part.Siding or Part.MetalRoof or Part.Silo => SurfaceKind.SheetMetal,
                     Part.Glass => SurfaceKind.Glass,
-                    Part.Sandbag => SurfaceKind.Fabric,
+                    Part.Sandbag or Part.Net => SurfaceKind.Fabric,
                     Part.Asphalt => SurfaceKind.Asphalt,
                     Part.Roof => SurfaceKind.RoofTile,
                     _ => SurfaceKind.Plain

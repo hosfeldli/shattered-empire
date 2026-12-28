@@ -102,6 +102,8 @@ namespace SE.Runtime.Cities
         }
 
         readonly Dictionary<int, BuildSite> buildSites = new Dictionary<int, BuildSite>();
+        /// <summary>fb/buildfeel: structures whose construction just finished (id, time), for the turret head waking; at most 64, pruned by AnimateTurrets.</summary>
+        readonly Dictionary<int, float> JustBuilt = new Dictionary<int, float>();
         readonly List<int> buildGone = new List<int>();
         readonly List<BuildSite> buildQueue = new List<BuildSite>();
         readonly Dictionary<int, InstanceBatch> buildStatic = new Dictionary<int, InstanceBatch>();
@@ -211,6 +213,7 @@ namespace SE.Runtime.Cities
                             float r = math.clamp(math.max(s.HalfW, s.HalfD) * 1.1f, .15f, .8f);
                             var c = s.Local(0, 0, s.Base);
                             if (!b.Memory) ConstructionFx.Add(new BuildFx { At = c, Kind = 2, Radius = r, Owner = b.Owner });
+                            if (JustBuilt.Count < 64) JustBuilt[b.Id] = time;   // fb/buildfeel: its turret head wakes (AnimateTurrets)
                         }
                         else if (s.Upgrade || s.DoneAt < 0) s.Stamp = -1;   // an upgrade landed (its flash is StructureStore.Upgraded), or the site was razed
                     }
