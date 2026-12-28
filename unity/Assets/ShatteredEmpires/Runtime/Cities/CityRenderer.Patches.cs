@@ -77,9 +77,19 @@ namespace SE.Runtime.Cities
         public void Update(Vector3 cameraPos, Landscape.TerrainRenderer terrain)
         {
             if (terrain != null) terrain.RockBlockedAt ??= IsRockBlocked;   // artaudit 2026-12-23: no boulders in plazas and sites
+            FrameParts[1] = 0; FrameParts[4] = 0;
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             UpdateCells(cameraPos, terrain);
+            long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
             UpdatePatches();
+            long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
+            double k = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            FrameParts[2] = (t1 - t0) * k; FrameParts[3] = (t2 - t1) * k;
         }
+
+        /// <summary>fb/lateperf2 (diagnostics): this frame's city work by part, for the soak's hitch lines: objectives and
+        /// pickups, territory, cells (territory, districts and compose included), patches, districts.</summary>
+        public readonly double[] FrameParts = new double[5];
 
         // ------------------------------------------------------------------ cell order and urgency
         void CellCentre(int c, out float x, out float z)

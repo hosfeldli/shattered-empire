@@ -371,6 +371,7 @@ namespace SE.Runtime.App
                 ["netMs"] = R(stallNet), ["msgs"] = stallMsgs, ["hudMs"] = R(stallHud), ["gc"] = gcs, ["phases"] = ph, ["apply"] = parts,
                 ["allocKb"] = R(lastFrameAlloc / 1024.0), ["monoKb"] = R(lastFrameMono / 1024.0), ["heapMb"] = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() >> 20,
                 ["slice"] = city.LastSliceFrame == Time.frameCount - 1 ? new JArray(R(city.LastSliceMs), R(city.LastStepMs), city.LastStepGc) : null, ["units"] = new JArray(R(units.PositionsMs), R(units.BuildMs), R(units.UploadMs)),
+                ["cityParts"] = new JArray(R(city.FrameParts[0]), R(city.FrameParts[1]), R(city.FrameParts[2]), R(city.FrameParts[3]), R(city.FrameParts[4])),
             };
             FrameTimingManager.CaptureFrameTimings();
             if (FrameTimingManager.GetLatestTimings(1, soakTimings) > 0)
