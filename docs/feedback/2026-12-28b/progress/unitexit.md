@@ -70,7 +70,7 @@ them: `blender -b --factory-startup --python tools/blender/build_buildings.py --
 arc behind the piers when a unit of yours or an ally comes within reach of the gate mouth (ground units only), stay
 open 1.1 s after the last one and close over 1.2 s. Hostile units never open it (the server turns them back). Fogged
 (remembered) gates stay closed. One instanced batch; a per-hex lookup of the gate mouths (the mouth and two rings),
-one pass over the unit records per frame, no allocations. The static open leaves composed into the wall cells are
+one pass over the unit records every third frame, no allocations. The static open leaves composed into the wall cells are
 gone (they come back with `-perf-off gates`).
 
 **Merge notes:** `CityRenderer.Walls.cs` (WallGate), `CityRenderer.cs` / `CityRenderer.Activity.cs` (one call each),
