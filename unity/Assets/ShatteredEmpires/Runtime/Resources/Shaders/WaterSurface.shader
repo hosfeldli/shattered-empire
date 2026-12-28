@@ -231,6 +231,18 @@ Shader "SE/WaterSurface"
                 half wavelets = smoothstep(.55h, .95h, lap) * (1.0h - smoothstep(.015h, .07h, (half)physicalDepth))
                     * (1.0h - smoothstep(foamWidth * 3.0h, foamWidth * 7.0h, shoreDist));
                 half shoreFoam = saturate((band * 1.2h + wavelets * .55h) * smoothstep(.30h, .62h, foamField + band * .25h));
+                // fb/polishfx (item 30): the band was all but invisible, its alpha multiplied by the body's coverage, which is
+                // near zero exactly where the band is strongest. A subtle broken line of foam now shows along every coast:
+                // a wider band and lapping lines, a gentler threshold on the foam field, and its own quick coverage
+                bool foamFix = _SE_PolishOff.y < .5;
+                half foamCover = coverage;
+                if (foamFix)
+                {
+                    half band2 = (1.0h - smoothstep(0.0h, .016h + edgeNoise * .014h + (half)smoothstep(30.0, 140.0, viewDistance) * .03h, (half)physicalDepth))
+                        * (1.0h - smoothstep(foamWidth * 3.0h, foamWidth * 6.0h, shoreDist));
+                    shoreFoam = saturate((band2 * .95h + wavelets * .5h) * smoothstep(.22h, .55h, foamField + band2 * .3h));
+                    foamCover = river > .5h ? coverage : smoothstep(0.0h, .0025h, (half)physicalDepth);
+                }
                 shoreFoam *= lerp(1.0h, .35h, river);
                 // whitecaps: broken foam on the crests in strong wind and storms (open water, not rivers)
                 // (sparse: broken streaks on the crests, never a white sheet, even in a gale)
@@ -244,7 +256,7 @@ Shader "SE/WaterSurface"
                 // compose: the body at its opacity, the sky reflection and glitter over it (also on the clear shallows)
                 half reflectK = fresnel * (1.0h - foam);
                 half alphaBody = opacity * coverage;
-                half alpha = saturate(alphaBody + reflectK + spec * .5h + foam * .9h * coverage);
+                half alpha = saturate(alphaBody + reflectK + spec * .5h + foam * (foamFix ? .7h : .9h) * foamCover);
                 half3 rgb = color * alphaBody + sky * reflectK + sun.color * (spec + sparkle) * _SE_Glare;
                 rgb = lerp(rgb / max(alpha, 1e-3h), foamColor, foam * .85h);
                 rgb *= 1.0h - paw * rough * .12h;   // cat's-paws darken the surface where the gust hits
