@@ -54,10 +54,22 @@ ring closing onto the pad and a lit symbol) until the turret's own record arrive
 **Verify**: click an empty defence slot's turret item: the warm ring stamps down at once and hands over to the
 construction site; a refused order (hostile troops near) drops the ghost with the toast.
 
+## 4. Aircraft and helicopter follow camera (jank 15): done
+**Cause**: the follow eased the focus toward the followed point with a first-order lag (k = 1 - e^(-4 dt)): at steady
+speed the view sat speed/4 behind (a jet well off centre), every uneven frame showed as a lurch, and the followed point
+was the ground under the aircraft (y = 0), so a helicopter at altitude sat high in the frame.
+**Changed**: `RtsCamera.cs` (`FollowStep`: the target's velocity, estimated from the followed point and smoothed, is fed
+forward and only the remaining error is eased out; `followLift` raises the focus to the followed height) and
+`Commander.cs` (`FollowPoint`: the drawn point of each selected unit, `UnitRenderer.TryGetDrawnPoint`, with y the mean
+drawn height when the whole selection is airborne). Jumps and manual panning unchanged.
+**Verify**: select a gunship or a fighter, press the follow key: it stays centred while it flies and circles, the view
+orbits the aircraft itself, and panning still breaks the follow.
+
 ## Release notes
 ### Interface
 - Group order lines no longer cross in a tangle: units take the slots that keep their paths apart, march in lanes side by side instead of all funnelling onto one leader's line, and big selections draw thinner, cleaner route lines.
 - Ordering a turret on a defence slot now marks the site the instant you click, instead of a moment later when the server's reply arrives.
+- Following an aircraft or helicopter is now smooth: the camera keeps it centred without lagging behind or juddering, and frames the aircraft itself rather than the ground beneath it.
 
 ### Fixes
 - Units ordered through a city gate as it falls now drive on into the city instead of stopping short at the wall, and orders re-plan through any wall or gate that opens on their way.
