@@ -15,6 +15,7 @@
 // production share the AI's code (a stronger AI makes a stronger proxy there, which only makes the after-numbers
 // conservative).
 import { ACTION_BUILDINGS } from './actionDefinitions.js';
+import { worthBuilding } from './actionAIEconomy.js';   // baseui 2026-12-28b: the resource-building taper
 import { advanceBase, construct, facilitiesAt, headquarters, openSlots, upgradeBuilding, settlementCost } from './actionBases.js';
 import { TIERS } from './actionDefinitions.js';
 
@@ -55,7 +56,7 @@ export function proxyEconomy(game, civ, bases, own) {
     if (openSlots(game, s).length && !facilities.some((b) => !b.done)) {
       const list = s === bases[0] ? MAIN : OUTER, have = {}, wanted = {};
       for (const b of facilities) have[b.type] = (have[b.type] || 0) + 1;
-      const type = list.find((t) => (wanted[t] = (wanted[t] || 0) + 1) > (have[t] || 0) && ACTION_BUILDINGS[t].tier <= highest);
+      const type = list.find((t) => (wanted[t] = (wanted[t] || 0) + 1) > (have[t] || 0) && ACTION_BUILDINGS[t].tier <= highest && worthBuilding(game, civ, t));
       if (type) construct(game, civ, s, type);
     }
     if (s.tier < 3 && !hq.project && (s === bases[0] || civ.res.materials > 900)) advanceBase(game, civ, s);

@@ -426,8 +426,10 @@ namespace SE.Runtime.UI
             {
                 if (b.City != siteId || b.Owner != session.CivId || !b.Done) continue;
                 var d = Defs?["BUILDINGS"]?[b.Type];
-                m += ProtocolDecoder.Float(d?["materials"]);
-                e += ProtocolDecoder.Float(d?["energy"]);
+                // baseui: processors and generators with their level output and the player's taper share (Hud.Taper.cs)
+                float f = d?["taper"] != null ? LevelOutput(d, b.Level) * TaperShare(b.Type) : 1f;
+                m += ProtocolDecoder.Float(d?["materials"]) * f;
+                e += ProtocolDecoder.Float(d?["energy"]) * f;
             }
             return (m, e);
         }

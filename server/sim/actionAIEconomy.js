@@ -19,6 +19,7 @@ import { ACTION_BUILDINGS } from './actionDefinitions.js';
 import { upgradeBuilding } from './actionBases.js';
 import { distance } from './actionNavigation.js';
 import { SETTLE_FIRST, settleFirst } from './pacing.js';
+import { taperAt } from './economyTaper.js';   // baseui 2026-12-28b
 
 // from: s; wait: s a city is held first; floor: share of the army floor below which troops come first; opening: the same
 // in the first five minutes without a city to settle
@@ -114,3 +115,15 @@ export const energyFlush = (game, civ) => !game.horde && game.time > FLUSH.from 
 
 /** The city an AI is saving for (pacing.settleFirst from minute 10, settleEarly before), or null. */
 export const waitingCity = (game, civ, bases, p) => settleFirst(game, civ, bases) || (p?.script ? null : settleEarly(game, civ, bases, SETTLE_FIRST.from));
+
+// baseui (2026-12-28b, economyTaper.js): each further processor or generator a player owns yields less. An AI builds
+// another only while it would still yield at least TAPER_FLOOR of a full one (the 5th of a kind at the 0.85 decay); the
+// ring site goes to the next building on the list instead.
+export const TAPER_FLOOR = .5;
+/** Whether another building of this kind is still worth a ring site to an AI (always for untapered kinds). */
+export function worthBuilding(game, civ, type) {
+  if (!ACTION_BUILDINGS[type]?.taper) return true;
+  let n = 0;
+  for (const b of game.buildings.values()) if (b.owner === civ.id && b.type === type) n++;
+  return taperAt(type, n) >= TAPER_FLOOR;
+}

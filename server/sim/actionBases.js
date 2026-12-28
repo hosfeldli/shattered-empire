@@ -16,6 +16,7 @@ import { raiseWalls, wallBreaches, wallBuilt, wallRadius, wallsRaised, wallWork 
 import { WALLS } from './actionDefinitions.js';   // fb/citywalls
 import { GATE_SLOTS, defenceSlots, slotBlock, slotPiece } from './defenceSlots.js';   // fb/turrets
 import { allyBuilder } from './allyBuild.js';   // fb/allybuild: allies build defences in each other's territory
+import { taperAverage } from './economyTaper.js';   // baseui 2026-12-28b: diminishing returns on resource buildings
 
 const ERA = [0, 1, 2, 4];
 export const canPay = (civ, cost) => ACTION_RESOURCES.every((key) => civ.res[key] >= (cost[key] || 0));
@@ -747,8 +748,15 @@ function helperRate(game, b) {
   return 1 + Math.min(2, helpers) * .20;
 }
 
+// baseui (2026-12-28b, economyTaper.js): the tapered kinds (processors, generators) and, per player and kind, the summed
+// level output and the count of operational buildings this step (reused: no allocation per step)
+let TAPERED = null;
+const TAPER_OUT = [], TAPER_N = [];
 export function productionStep(game, dt) {
   const rates = game.civs.map(() => ({ materials: 0, energy: 0 }));
+  TAPERED ??= Object.keys(ACTION_BUILDINGS).filter((k) => ACTION_BUILDINGS[k].taper);
+  const kinds = TAPERED.length;
+  for (let i = game.civs.length * kinds - 1; i >= 0; i--) { TAPER_OUT[i] = 0; TAPER_N[i] = 0; }
   beginProduction();
   for (const b of game.buildings.values()) {
     const civ = game.civs[b.owner], site = game.siteById.get(b.site), def = ACTION_BUILDINGS[b.type];
@@ -792,8 +800,11 @@ export function productionStep(game, dt) {
     if (b.type === 'town' && site && site.defSlots?.hq !== b.id && !game.roadProjects?.some((p) => p.claim === site.id)) defenceSlots(game, site, b, onRoad);
     // era levels: processors and generators produce +40% per level
     const output = def.levels?.effect === 'output' ? 1 + .4 * ((b.level || 1) - 1) : 1;
-    if (def.materials) rates[b.owner].materials += def.materials * output;
-    if (def.energy) rates[b.owner].energy += def.energy * output;
+    if (def.taper && rates[b.owner]) { const k = b.owner * kinds + TAPERED.indexOf(b.type); TAPER_OUT[k] += output; TAPER_N[k]++; }
+    else {
+      if (def.materials) rates[b.owner].materials += def.materials * output;
+      if (def.energy) rates[b.owner].energy += def.energy * output;
+    }
     if (def.repair) game.repairAround(civ, b, 2.4, def.repair * dt);
     const p = b.project;
     if (p) {
@@ -808,6 +819,14 @@ export function productionStep(game, dt) {
     if (def.trains) runProduction(game, civ, b, dt);
   }
   upgradeStep(game, dt);   // the passive mechanics of upgraded units
+  // baseui: each player's processors and generators, every further one of a kind yielding less (economyTaper.js)
+  for (let c = 0; c < game.civs.length; c++) for (let t = 0; t < kinds; t++) {
+    const k = c * kinds + t, n = TAPER_N[k];
+    if (!n) continue;
+    const def = ACTION_BUILDINGS[TAPERED[t]], f = TAPER_OUT[k] * taperAverage(TAPERED[t], n);
+    if (def.materials) rates[c].materials += def.materials * f;
+    if (def.energy) rates[c].energy += def.energy * f;
+  }
   // fb/ruinperks: the provincial towns' tax base (ruinPerks.townIncome: per town held with an operational headquarters)
   for (const c of game.civs) if (c.alive && rates[c.id]) { const tax = townIncome(game, c.id); if (tax) rates[c.id].materials += tax; }
   for (const site of game.sites) {

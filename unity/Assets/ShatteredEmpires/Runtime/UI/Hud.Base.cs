@@ -1273,7 +1273,8 @@ namespace SE.Runtime.UI
                 {
                     Id = "facility:" + type, Icon = Icons.BuildingKind(type), Title = NameOf("BUILDINGS", type), Cost = d["cost"], Seconds = ProtocolDecoder.Int(d["time"]),
                 Info = () => StructureInfo(type),   // Hud.CombatInfo.cs: what it trains, health
-                    Detail = () => ProtocolDecoder.Str(d["desc"], ""),
+                    // baseui: a processor's or generator's wedge says what the next one yields (Hud.Taper.cs)
+                    Detail = () => { string taper = TaperLine(facility), desc = ProtocolDecoder.Str(d["desc"], ""); return taper == null ? desc : taper + "\n" + desc; },   // the yield first: the centre clips long text at its end
                     Enabled = () => Lock() == null,
                     Reason = Lock,
                     Hover = on => { if (on && Lock() == null) commander.PreviewRingFacility(siteId, slot, facility); else commander.ClearRingPreview(); },

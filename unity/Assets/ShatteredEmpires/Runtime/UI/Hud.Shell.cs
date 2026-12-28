@@ -693,6 +693,7 @@ namespace SE.Runtime.UI
             {
                 if (b.Owner != session.CivId || !b.Done) continue;
                 float r = ProtocolDecoder.Float(buildings?[b.Type]?[res]);
+                if (buildings?[b.Type]?["taper"] != null) r *= LevelOutput(buildings[b.Type], b.Level);   // baseui: levels, then the taper below
                 if (b.Type == "town") { hq++; hqRate += r; }
                 else if (b.Type == "depot") { processors++; procRate += r; }
                 else if (b.Type == "power_plant") { generators++; genRate += r; }
@@ -705,8 +706,12 @@ namespace SE.Runtime.UI
             }
             string Rate(float r) => "+" + r.ToString("0.0") + "/s";
             PopRow($"Headquarters ×{hq}", Rate(hqRate), "small");
-            if (res == "materials") PopRow($"Processors ×{processors}", Rate(procRate), "small");
-            else PopRow($"Generators ×{generators}", Rate(genRate), "small");
+            // baseui (2026-12-28b): each further processor or generator yields less (Hud.Taper.cs); the row says at what share
+            string type = res == "materials" ? "depot" : "power_plant";
+            float share = TaperShare(type);
+            string shareText = share < .995f ? $" · each at {share * 100f:0} %" : "";
+            if (res == "materials") PopRow($"Processors ×{processors}", Rate(procRate * share) + shareText, "small");
+            else PopRow($"Generators ×{generators}", Rate(genRate * share) + shareText, "small");
             PopRow($"Relays ×{relays}", Rate(relayRate), "small");
             float pickups = res == "materials" ? PickupIncome(now) : 0f;
             if (res == "materials") PopRow("Pickups (60 s)", Rate(pickups), "small");
