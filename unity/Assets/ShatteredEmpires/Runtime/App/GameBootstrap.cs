@@ -867,6 +867,7 @@ namespace SE.Runtime.App
             int gcNow = System.GC.CollectionCount(0);
             if (lastFrameMs > 50 && time > 2f && (phase == Phase.Stress || perfRunning))
                 Debug.Log($"STALL {lastFrameMs:F0} ms: net {stallNet:F1} present {stallPresent:F1} [{PhaseSummary(true)}] units pos {units.PositionsMs:F1} build {units.BuildMs:F1} upload {units.UploadMs:F1} gc0 +{gcNow - gcLast} gc1 +{System.GC.CollectionCount(1) - gc1Last} msgs {stallMsgs} particles {fx.Live}");
+            SoakHitch(lastFrameMs, gcNow - gcLast);   // fb/lateperf2: a long frame's breakdown into the soak log
             gcLast = gcNow; gc1Last = System.GC.CollectionCount(1);
             long tn = Stopwatch.GetTimestamp();
             int before = session.Snapshots + session.GeoMessages;
@@ -904,6 +905,7 @@ namespace SE.Runtime.App
             double mainMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
             perf.Sample(frameMs, mainMs);
             SoakSample(frameMs, mainMs);
+            SoakFrameEnd(mainMs);   // fb/lateperf2
             TelemetryFrame(frameMs, mainMs);   // diagnostics (GameBootstrap.Telemetry.cs, docs/TELEMETRY.md)
         }
 
@@ -942,6 +944,7 @@ namespace SE.Runtime.App
             units.HighContrast = GameSettings.HighContrastMarkers;
             if (phase == Phase.Playing && !reviewCapturing) commander.Update(time, overUi || BodyCamTakesPointer);
             long tq = Stopwatch.GetTimestamp();
+            PhaseAllocMark(-1);
             PhaseMarkers[0].Begin();
             PresentHorde(dt);   // BLIGHT survival mode (GameBootstrap.Horde.cs); reads this frame's events first
             PresentEvents();
@@ -1054,6 +1057,7 @@ namespace SE.Runtime.App
             if (audioDirector != null) UpdateAudio(dt);
             images.Begin(cam, world.Grid.Period, world.Grid.Wrap);
             long td = Stopwatch.GetTimestamp();
+            SE.Runtime.Rendering.InstanceBatch.ProbeNoShadows = (gpuProbeShadow & 1) != 0;   // fb/lateperf2: -perf-probe, one category's shadows off
             if ((gpuProbeSkip & 1) == 0) terrain.Draw(images, cam.transform.position);   // fb/squadjob: -stress-gpu-probe skips a category at a time
             DrawMark(0, ref td);
             shroud?.Draw(cam, phase == Phase.Playing && world.Ready, fog.Enabled, world.Grid.Wrap, new Vector2(atmosphere.WindMap.x, atmosphere.WindMap.z), dt, atmosphere.Dim);
@@ -1092,6 +1096,7 @@ namespace SE.Runtime.App
         {
             long now = Stopwatch.GetTimestamp();
             drawMs[k] = (now - since) * 1000.0 / Stopwatch.Frequency;
+            SE.Runtime.Rendering.InstanceBatch.ProbeNoShadows = (gpuProbeShadow & (2 << k)) != 0;   // fb/lateperf2: the next category's (-perf-probe)
             since = now;
         }
         // profiler markers per phase (perf pass 2: GC attribution in a profiler capture); free without a profiler
@@ -1106,6 +1111,7 @@ namespace SE.Runtime.App
             double ms = (now - since) * 1000.0 / Stopwatch.Frequency;
             since = now;
             phaseMs[k] = ms; phaseSum[k] += ms; if (ms > phaseMax[k]) phaseMax[k] = ms;
+            PhaseAllocMark(k);   // fb/lateperf2: managed allocations and collections per phase (GameBootstrap.Bench.cs)
         }
 
         string PhaseSummary(bool last)

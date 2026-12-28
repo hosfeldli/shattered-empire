@@ -183,6 +183,12 @@ namespace SE.Runtime.Military
             foreach (var b in soldiers) if (b != null) b.AutoBounds = auto;
             foreach (var b in merged) if (b != null) b.AutoBounds = auto;
             foreach (var b in soldierTeam) if (b != null) b.AutoBounds = auto;
+            // fb/lateperf2: rigged men and their team gear take the GPU path (a LOD per figure) from 8 figures a role, not 256:
+            // below it every figure was drawn at the 4,400-triangle LOD 0 into the view and each shadow cascade, and late game
+            // the smaller roles (engineers, militia, anti-armour, mortar crews) and their bodies rarely reached 256
+            int gpuMin = PerfFlags.LegacySoldierLod ? -1 : 8;
+            foreach (var b in soldiers) if (b != null) b.GpuMinCount = gpuMin;
+            foreach (var b in soldierTeam) if (b != null) b.GpuMinCount = gpuMin;
             foreach (var b in stanceRings) if (b != null) b.AutoBounds = auto;
             if (glyphs != null) glyphs.AutoBounds = auto;
             if (badgeDiscs != null) badgeDiscs.AutoBounds = auto;

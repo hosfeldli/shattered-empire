@@ -165,7 +165,16 @@ namespace SE.Runtime.Rendering
         /// True when <see cref="Draw"/> without a mesh override takes the GPU path this frame (it picks <see cref="Lods"/> per
         /// instance); callers that otherwise swap a whole batch's mesh by distance pass no override then (B3, CityRenderer.Regions.cs).
         /// </summary>
-        public bool GpuPath => GpuCull && Count >= GpuCulling.MinInstances && GpuCulling.Ready && GpuShader;
+        public bool GpuPath => GpuCull && Count >= GpuMin && GpuCulling.Ready && GpuShader;
+        /// <summary>fb/lateperf2: the fewest instances that take the GPU path for this batch (-1: <see cref="GpuCulling.MinInstances"/>). Batches
+        /// with <see cref="Lods"/> of a heavy mesh set it low: on the CPU path every instance is drawn at LOD 0, in every pass.</summary>
+        public int GpuMinCount = -1;
+        int GpuMin => GpuMinCount >= 0 ? Math.Max(1, GpuMinCount) : MapWide && !PerfFlags.LegacyShadows2 ? MapWideGpuMin : GpuCulling.MinInstances;
+        /// <summary>fb/lateperf2: a compute-culled batch with map-wide fixed bounds (warzone wreckage, trench details, rubble). On the
+        /// CPU path Unity can cull it only by those bounds, so every instance on the map went into the view and all four shadow
+        /// cascades; the GPU path drops what no camera or cascade sees from a few instances up.</summary>
+        bool MapWide => !AutoBounds && Bounds.extents.x > 1e4f;
+        const int MapWideGpuMin = 16;
         /// <summary>Only SE/InstancedLit (and materials copied from it) reads instances through the visible list.</summary>
         bool GpuShader
         {
@@ -193,6 +202,8 @@ namespace SE.Runtime.Rendering
             return b.center.magnitude + b.extents.magnitude;
         }
         public ShadowCastingMode Shadows = ShadowCastingMode.On;
+        /// <summary>fb/lateperf2 (-perf-probe, diagnostics only): while set, every batch drawn casts no shadow (one category at a time).</summary>
+        public static bool ProbeNoShadows;
         public bool ReceiveShadows = true;
         /// <summary>
         /// GPU buffers rotated per upload. Batches rewritten every frame (units, markers) use 3, so a
@@ -273,7 +284,7 @@ namespace SE.Runtime.Rendering
             far ??= new InstanceBatch(Mesh, Material, initialCapacity)
             {
                 Buffering = Buffering, Shadows = ShadowCastingMode.Off, ReceiveShadows = ReceiveShadows, AutoBounds = AutoBounds, Bounds = Bounds,
-                GpuCull = GpuCull, Lods = Lods, LodDistances = LodDistances, MaxDistance = MaxDistance,   // client phase 3: the far half keeps the GPU LODs
+                GpuCull = GpuCull, Lods = Lods, LodDistances = LodDistances, MaxDistance = MaxDistance, GpuMinCount = GpuMinCount,   // client phase 3: the far half keeps the GPU LODs
             };
             return far;
         }
@@ -361,7 +372,7 @@ namespace SE.Runtime.Rendering
             if (buffer == null) return;
             // a batch whose model failed to load (a renamed or missing mesh) draws nothing instead of throwing every frame
             if ((meshOverride != null ? meshOverride : Mesh) == null) return;
-            if (GpuCull && meshOverride == null && Count >= GpuCulling.MinInstances && GpuCulling.Ready && GpuShader && DrawGpu(imageOffset, layer)) return;
+            if (GpuCull && meshOverride == null && Count >= GpuMin && GpuCulling.Ready && GpuShader && DrawGpu(imageOffset, layer)) return;
             var mpb = blocks[block];
             mpb.SetVector(ImageOffsetId, new Vector4(imageOffset, 0, 0, 0));
             var b = CullBounds;
@@ -370,7 +381,7 @@ namespace SE.Runtime.Rendering
             {
                 worldBounds = b,
                 matProps = mpb,
-                shadowCastingMode = Shadows,
+                shadowCastingMode = ProbeNoShadows ? ShadowCastingMode.Off : Shadows,
                 receiveShadows = ReceiveShadows,
                 layer = layer,
             };
@@ -435,7 +446,7 @@ namespace SE.Runtime.Rendering
                 {
                     worldBounds = b,
                     matProps = mpb,
-                    shadowCastingMode = k >= lods ? ShadowCastingMode.Off : Shadows,
+                    shadowCastingMode = k >= lods || ProbeNoShadows ? ShadowCastingMode.Off : Shadows,
                     receiveShadows = ReceiveShadows,
                     layer = layer,
                 };

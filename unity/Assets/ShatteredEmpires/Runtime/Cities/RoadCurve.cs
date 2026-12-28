@@ -281,6 +281,7 @@ namespace SE.Runtime.Cities
         /// </summary>
         public static float RoadDistance(WorldModel w, float2 p, out float2 axis, out float half)
         {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); DistanceCalls++;   // fb/lateperf2: diagnostics (soak "roads")
             float best = float.PositiveInfinity; axis = new float2(1, 0); half = 0;
             int home = w.Grid.TileAt(p.x, p.y);
             if (home >= 0)
@@ -324,6 +325,57 @@ namespace SE.Runtime.Cities
                     }
                 }
             }
+            if (PerfFlags.LegacyRoadLanes) LanesLegacy(p, ref best, ref axis, ref half);
+            else
+            {
+                // fb/lateperf2: a base's lanes are tested only when p is within the reach of the lane test below (5 units of
+                // any lane's sampled points) of the box round all of them: late game, every query (a trench node makes ~100)
+                // walked every lane of every base on the map. The same lanes are tested as before, so the answer is the same.
+                if (laneBoxRevision != LaneRevision || laneBoxCount != CompoundLanes.Count) RebuildLaneBoxes();
+                foreach (var kv in CompoundLanes)
+                {
+                    if (laneBoxes.TryGetValue(kv.Key, out var box) && (p.x < box.x || p.y < box.y || p.x > box.z || p.y > box.w)) continue;
+                    foreach (var lane in kv.Value)
+                    {
+                        var pts = lane.Points;
+                        if (pts == null || pts.Length < 2) continue;
+                        if (math.distancesq(p, pts[0]) > 25f && math.distancesq(p, pts[pts.Length - 1]) > 25f && math.distancesq(p, pts[pts.Length / 2]) > 25f) continue;
+                        for (int k = 0; k + 1 < pts.Length; k++) Nearest(p, pts[k], pts[k + 1], lane.Half, ref best, ref axis, ref half);
+                    }
+                }
+            }
+            DistanceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+            return best;
+        }
+
+        /// <summary>fb/lateperf2 (diagnostics): <see cref="RoadDistance"/> calls and Stopwatch ticks spent in them so far.</summary>
+        public static long DistanceCalls, DistanceTicks;
+
+        // per base site: the box round its lanes' sampled points (ends and middles), grown by the 5-unit reach of the lane test
+        static readonly Dictionary<int, float4> laneBoxes = new Dictionary<int, float4>();
+        static int laneBoxRevision = -1, laneBoxCount = -1;
+
+        static void RebuildLaneBoxes()
+        {
+            laneBoxes.Clear();
+            foreach (var kv in CompoundLanes)
+            {
+                var box = new float4(float.MaxValue, float.MaxValue, float.MinValue, float.MinValue);
+                foreach (var lane in kv.Value)
+                {
+                    var pts = lane.Points;
+                    if (pts == null || pts.Length < 2) continue;
+                    Grow(ref box, pts[0]); Grow(ref box, pts[pts.Length - 1]); Grow(ref box, pts[pts.Length / 2]);
+                }
+                laneBoxes[kv.Key] = box + new float4(-5f, -5f, 5f, 5f);
+            }
+            laneBoxRevision = LaneRevision; laneBoxCount = CompoundLanes.Count;
+        }
+
+        static void Grow(ref float4 box, float2 q) => box = new float4(math.min(box.xy, q), math.max(box.zw, q));
+
+        static void LanesLegacy(float2 p, ref float best, ref float2 axis, ref float half)
+        {
             foreach (var lanes in CompoundLanes.Values)
                 foreach (var lane in lanes)
                 {
@@ -333,7 +385,6 @@ namespace SE.Runtime.Cities
                     if (math.distancesq(p, pts[0]) > 25f && math.distancesq(p, pts[pts.Length - 1]) > 25f && math.distancesq(p, pts[pts.Length / 2]) > 25f) continue;
                     for (int k = 0; k + 1 < pts.Length; k++) Nearest(p, pts[k], pts[k + 1], lane.Half, ref best, ref axis, ref half);
                 }
-            return best;
         }
 
         /// <summary>A point at fraction s of the path through hex t from edge a to edge b, and its heading.</summary>

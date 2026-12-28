@@ -154,7 +154,7 @@ namespace SE.Runtime.App
                 rts.FocusTile(BusiestTile(), 30f);
                 yield return new WaitForSecondsRealtime(1.5f);
                 yield return Measure("static", window, outPath, null);
-                if (opts.Has("perf-probe")) yield return SoakProbe(outPath);   // fb/lateperf: GPU and triangle cost per draw category
+                if (opts.Has("perf-probe") && n % System.Math.Max(1, opts.Int("perf-probe", 1)) == 0) yield return SoakProbe(outPath);   // fb/lateperf: GPU and triangle cost per draw category (fb/lateperf2: -perf-probe N, every Nth window)
                 // pan: a steady sweep across the map at the same zoom (the scroll lag report)
                 var g = session.World.Grid;
                 float dir = (n++ & 1) == 0 ? 1f : -1f, vx = g.Period / (window * 1.2f) * dir;
@@ -174,7 +174,7 @@ namespace SE.Runtime.App
         System.Collections.IEnumerator SoakProbe(string outPath)
         {
             var j = new JObject { ["kind"] = "probe", ["matchTime"] = R(session.Units.NewestTime), ["units"] = session.Units.Count, ["buildings"] = session.Structures.Buildings.Count };
-            int[] states = { 0, 1, 2, 3, 4, 7, 8, 0 };
+            int[] states = { 0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 7, 8, 0 };   // fb/lateperf2: soldiers, bodies and each category's shadows too
             for (int k = 0; k < states.Length; k++)
             {
                 ProbeSet(states[k]);
@@ -208,7 +208,7 @@ namespace SE.Runtime.App
             s0.Refills0 = terrain.TreeRefills; s0.Churn0 = terrain.TreeChurn; s0.Regrown0 = terrain.TreesRegrown;
             System.Array.Clear(session.PartMax, 0, 5);
             city.BaseCellComposeMsMax = 0; city.PlainComposeMsMax = 0; city.TerritoryMsMax = 0; city.DistrictsMsMax = 0;
-            soak = s0;
+            soak = s0; roadCalls0 = SE.Runtime.Cities.RoadCurve.DistanceCalls; roadTicks0 = SE.Runtime.Cities.RoadCurve.DistanceTicks;   // fb/lateperf2
             float end = Time.realtimeSinceStartup + seconds;
             while (Time.realtimeSinceStartup < end) { perFrame?.Invoke(); yield return null; }
             var w = soak; soak = null;
@@ -281,6 +281,10 @@ namespace SE.Runtime.App
             { var a = new JArray(); foreach (var v in city.PresentPartMax) a.Add(R(v)); j["presentMax"] = a; }   // hardstand, occupants, one socket, perimeter
             j["unitInstances"] = R(w.UnitInstances / f); j["unitsDrawn"] = R(w.UnitsDrawn / f); j["unitsCulled"] = R(w.UnitsCulled / f);
             j["shadowCasters"] = R(w.ShadowCasters / f); j["zoom"] = R(rts.Distance);
+            j["soldiers"] = units.SoldierBatchStats();
+            { int lanes = 0; foreach (var l in SE.Runtime.Cities.RoadCurve.CompoundLanes.Values) lanes += l.Length;
+              j["roads"] = new JArray(SE.Runtime.Cities.RoadCurve.DistanceCalls - roadCalls0, R((SE.Runtime.Cities.RoadCurve.DistanceTicks - roadTicks0) * 1000.0 / Stopwatch.Frequency), SE.Runtime.Cities.RoadCurve.CompoundLanes.Count, lanes); }   // calls, ms, bases, lanes
+            j["alloc"] = SoakAllocReport(w.Frames); j["bodies"] = new JArray(units.BodiesDrawn, System.Math.Min(units.CasualtyCount, SE.Runtime.Military.UnitRenderer.CasualtyCapacity));   // fb/lateperf2
             Write(outPath, j, false);
         }
 
@@ -326,6 +330,79 @@ namespace SE.Runtime.App
         {
             try { var p = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "build_id.txt"); return File.Exists(p) ? File.ReadAllText(p).Trim() : "editor"; }
             catch { return "?"; }
+        }
+
+        // ------------------------------------------------------------------ fb/lateperf2: allocations and hitches
+        // Managed bytes allocated in each Present phase this frame, two ways: the runtime's per-thread counter, and the growth of
+        // the Mono heap's used size (Boehm keeps no per-thread counter in some runtimes; the used size only grows between
+        // collections). A collection finishing inside a phase is counted there. Release builds read 0 from the profiler's
+        // "GC Allocated In Frame", so these are what the soak reports. Cheap (a few calls a frame); diagnostics only.
+        readonly long[] phaseAllocB = new long[10], phaseMonoB = new long[10], soakAllocSum = new long[12], soakMonoSum = new long[12];
+        readonly int[] phaseGc = new int[10], soakGcIn = new int[12];
+        long allocMark, monoMark; int gcMark;
+        long lastFrameAlloc, lastFrameMono; double lastMainMs = -1;
+        readonly double[] partPrev = new double[5], partFrame = new double[5];
+        int hitchesLogged;
+        long roadCalls0, roadTicks0;
+
+        static long AllocNow() { try { return System.GC.GetAllocatedBytesForCurrentThread(); } catch { return 0; } }
+
+        void PhaseAllocMark(int k)
+        {
+            if (soak == null && !opts.Has("perf-soak")) return;
+            long a = AllocNow(), m = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
+            int g = System.GC.CollectionCount(0);
+            if (k >= 0 && k < 10) { phaseAllocB[k] = a - allocMark; phaseMonoB[k] = System.Math.Max(0, m - monoMark); phaseGc[k] = g - gcMark; }
+            allocMark = a; monoMark = m; gcMark = g;
+        }
+
+        /// <summary>Start of a frame: the frame before took <paramref name="frameMs"/>; over 100 ms during a soak, one "hitch"
+        /// line with where its time went (our phases, network apply, HUD, the rest of the engine) and any collection in it.</summary>
+        void SoakHitch(double frameMs, int gcs)
+        {
+            if (soak == null || frameMs < 100 || lastMainMs < 0 || hitchesLogged > 1500) return;
+            hitchesLogged++;
+            var ph = new JObject();
+            for (int k = 0; k < 10; k++) ph[PhaseNames[k]] = new JArray(R(phaseMs[k]), R(phaseAllocB[k] / 1024.0), R(phaseMonoB[k] / 1024.0), phaseGc[k]);
+            var parts = new JArray(); foreach (var v in partFrame) parts.Add(R(v));
+            var j = new JObject
+            {
+                ["kind"] = "hitch", ["matchTime"] = R(session.Units.NewestTime), ["frameMs"] = R(frameMs), ["scriptMs"] = R(lastMainMs),
+                ["netMs"] = R(stallNet), ["msgs"] = stallMsgs, ["hudMs"] = R(stallHud), ["gc"] = gcs, ["phases"] = ph, ["apply"] = parts,
+                ["allocKb"] = R(lastFrameAlloc / 1024.0), ["monoKb"] = R(lastFrameMono / 1024.0), ["heapMb"] = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() >> 20,
+                ["slice"] = city.LastSliceFrame == Time.frameCount - 1 ? new JArray(R(city.LastSliceMs), R(city.LastStepMs), city.LastStepGc) : null, ["units"] = new JArray(R(units.PositionsMs), R(units.BuildMs), R(units.UploadMs)),
+                ["cityParts"] = new JArray(R(city.FrameParts[0]), R(city.FrameParts[1]), R(city.FrameParts[2]), R(city.FrameParts[3]), R(city.FrameParts[4])),
+                ["citySlow"] = city.SlowFrame == Time.frameCount - 1 ? new JArray(city.SlowWhat, R(city.SlowMs)) : null,
+            };
+            { var us = new JArray(); foreach (var v in units.SubMs) us.Add(R(v)); j["unitSub"] = us; }   // UnitRenderer.SubNames
+            FrameTimingManager.CaptureFrameTimings();
+            if (FrameTimingManager.GetLatestTimings(1, soakTimings) > 0)
+                j["timing"] = new JArray(R(soakTimings[0].cpuFrameTime), R(soakTimings[0].cpuMainThreadFrameTime), R(soakTimings[0].cpuRenderThreadFrameTime), R(soakTimings[0].gpuFrameTime));
+            Write(opts.Get("perf-out"), j, false);
+        }
+
+        /// <summary>End of a frame (soak): this frame's script time, allocations and snapshot-apply parts, for the next frame's hitch line and the window sums.</summary>
+        long endAlloc, endMono;
+        void SoakFrameEnd(double mainMs)
+        {
+            if (!opts.Has("perf-soak")) return;
+            long a = AllocNow(), m = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
+            long frameAlloc = a - endAlloc, frameMono = System.Math.Max(0, m - endMono); endAlloc = a; endMono = m;
+            lastMainMs = mainMs; lastFrameAlloc = frameAlloc; lastFrameMono = frameMono;
+            for (int k = 0; k < 5; k++) { partFrame[k] = session.PartMs[k] - partPrev[k]; partPrev[k] = session.PartMs[k]; }
+            if (soak == null) return;
+            for (int k = 0; k < 10; k++) { soakAllocSum[k] += phaseAllocB[k]; soakMonoSum[k] += phaseMonoB[k]; soakGcIn[k] += phaseGc[k]; }
+            soakAllocSum[10] += frameAlloc; soakMonoSum[10] += frameMono;
+        }
+
+        JObject SoakAllocReport(int frames)
+        {
+            var j = new JObject();
+            int f = System.Math.Max(1, frames);
+            for (int k = 0; k < 10; k++) j[PhaseNames[k]] = new JArray(R(soakAllocSum[k] / 1024.0 / f), R(soakMonoSum[k] / 1024.0 / f), soakGcIn[k]);
+            j["frame"] = new JArray(R(soakAllocSum[10] / 1024.0 / f), R(soakMonoSum[10] / 1024.0 / f));
+            System.Array.Clear(soakAllocSum, 0, soakAllocSum.Length); System.Array.Clear(soakMonoSum, 0, soakMonoSum.Length); System.Array.Clear(soakGcIn, 0, soakGcIn.Length);
+            return j;
         }
 
         static void Write(string path, JObject j, bool truncate)

@@ -156,7 +156,7 @@ namespace SE.Runtime.Cities
                 streetParcels = new bool[world.Grid.N];
                 RoadCurve.Occupied = streetParcels;
                 RoadCurve.SkipHex = t => ActionRts && ComposeRingApproaches(t);
-                RoadCurve.HiddenEdge = RedundantEntrance;
+                RoadCurve.HiddenEdge = RedundantEntranceCached;   // fb/lateperf2: cached per hex edge (CityRenderer.Rings.cs)
                 RoadCurve.CompoundLanes.Clear(); RoadCurve.LaneRevision++;
                 baseCache.Clear(); baseComposedOnce.Clear(); baseHold = 0;
                 streetCache.Clear();
@@ -167,7 +167,7 @@ namespace SE.Runtime.Cities
             if (Teams.Refresh()) for (int c = 0; c < world.ChunksW * world.ChunksH; c++) dirty.Add(c);
             long tt0 = System.Diagnostics.Stopwatch.GetTimestamp();
             Territory.Update(world, objectiveByTile.Values, structures, Teams, ActionRts);
-            { double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - tt0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; TerritoryMs += ms; if (ms > TerritoryMsMax) TerritoryMsMax = ms; }
+            { double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - tt0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; TerritoryMs += ms; FrameParts[1] = ms; if (ms > TerritoryMsMax) TerritoryMsMax = ms; }
             if (roadRevision != world.LayoutRevision)
             {
                 roadRevision = world.LayoutRevision;
@@ -184,7 +184,7 @@ namespace SE.Runtime.Cities
             long td0 = System.Diagnostics.Stopwatch.GetTimestamp();
             Districts.Update(dirty);
             InvalidateRingDistricts();
-            { double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - td0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; DistrictsMs += ms; if (ms > DistrictsMsMax) DistrictsMsMax = ms; }
+            { double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - td0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; DistrictsMs += ms; FrameParts[4] = ms; if (ms > DistrictsMsMax) DistrictsMsMax = ms; }
             // R37/R41: a cell the view shows with nothing (or stale roads) drawn may drop a routine recompose in flight
             NoteRoadChanges();
             PreemptForUrgent();
@@ -650,6 +650,13 @@ namespace SE.Runtime.Cities
         }
 
         void ComposeBuilding(in BuildingRecord b)
+        {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            ComposeBuildingCore(b);
+            NoteSlow(b.IsWall ? "wall" : b.Type ?? "?", (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);   // fb/lateperf2 diagnostics
+        }
+
+        void ComposeBuildingCore(in BuildingRecord b)
         {
             if (b.IsWall) { WallPiece(b); return; }   // fb/citywalls: a city wall piece follows its own arc (CityRenderer.Walls.cs)
             ParcelPose(b, out float cx, out float cz, out float yaw, out parcelScale);

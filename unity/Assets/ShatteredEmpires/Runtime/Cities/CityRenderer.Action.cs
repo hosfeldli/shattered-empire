@@ -17,6 +17,7 @@ namespace SE.Runtime.Cities
 
         public void SetObjectives(IEnumerable<ObjectiveSite> sites)
         {
+            long so0 = System.Diagnostics.Stopwatch.GetTimestamp();
             if (parcelEpoch != world.Epoch)
             {
                 parcelEpoch = world.Epoch;
@@ -59,6 +60,8 @@ namespace SE.Runtime.Cities
                 objectiveByTile.Remove(tile);
                 if (tile >= 0 && tile < world.Grid.N) dirty.Add(world.ChunkOf(tile));
             }
+            RingSitesChanged();   // fb/lateperf2: the road queries' ring-compound cache (CityRenderer.Rings.cs)
+            FrameParts[0] = (System.Diagnostics.Stopwatch.GetTimestamp() - so0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         }
         readonly List<int> scratchObjectives = new List<int>();
 

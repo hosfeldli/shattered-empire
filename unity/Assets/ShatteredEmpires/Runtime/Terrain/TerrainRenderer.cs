@@ -707,7 +707,7 @@ namespace SE.Runtime.Landscape
             DrawnChunks = 0; TreeInstancesDrawn = 0; TreeShadowInstances = 0; RockInstancesDrawn = 0; GrassInstancesDrawn = 0;
             treeLodDistances[0] = TreeLoDistance; treeLodDistances[1] = TreeFarDistance;
             if (ViewLod.Valid) cameraPos = ViewLod.Eye;   // detail bands follow the zoom, not the telephoto eye
-            var terrainParams = new RenderParams(RenderResources.Terrain) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
+            var terrainParams = new RenderParams(RenderResources.Terrain) { shadowCastingMode = SE.Runtime.Rendering.InstanceBatch.ProbeNoShadows ? ShadowCastingMode.Off : ShadowCastingMode.On, receiveShadows = true };
             var waterParams = new RenderParams(RenderResources.WaterSurface) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
             if (farWaterMaterial == null)
             {

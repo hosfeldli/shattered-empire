@@ -103,13 +103,33 @@ namespace SE.Runtime.Cities
             double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - sliceStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             jobPriorMs += ms;
             if (ms > ComposeSliceMsMax) ComposeSliceMsMax = ms;
+            if (lastSliceFrame != Time.frameCount) { lastSliceFrame = Time.frameCount; LastSliceMs = 0; LastStepMs = 0; LastStepGc = 0; }
+            LastSliceMs += ms;
             sliceActive = false;
+        }
+
+        /// <summary>fb/lateperf2 (diagnostics): compose time spent this frame, its longest single step and the collections
+        /// that finished inside that step, for the soak's hitch lines.</summary>
+        public double LastSliceMs, LastStepMs;
+        public int LastStepGc;
+        int lastSliceFrame = -1;
+        public int LastSliceFrame => lastSliceFrame;
+
+        bool TimedStep()
+        {
+            long t = System.Diagnostics.Stopwatch.GetTimestamp();
+            int g = System.GC.CollectionCount(0);
+            bool more = composeJob.MoveNext();
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            if (lastSliceFrame != Time.frameCount) { lastSliceFrame = Time.frameCount; LastSliceMs = 0; LastStepMs = 0; LastStepGc = 0; }
+            if (ms > LastStepMs) { LastStepMs = ms; LastStepGc = System.GC.CollectionCount(0) - g; }
+            return more;
         }
 
         /// <summary>Step the job until it yields over budget or ends; true when it ended.</summary>
         bool Advance()
         {
-            while (composeJob.MoveNext()) if (ComposeOverBudget) return false;
+            while (TimedStep()) if (ComposeOverBudget) return false;
             composeJob = null;
             if (jobFrames > 1) ComposeJobsSliced++;
             if (jobFrames > ComposeJobFramesMax) ComposeJobFramesMax = jobFrames;
@@ -211,6 +231,7 @@ namespace SE.Runtime.Cities
                     long th4 = System.Diagnostics.Stopwatch.GetTimestamp();
                     double kk = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                     HexLoopMs[1] += (th3 - th2) * kk; HexLoopMs[2] += (th4 - th3) * kk;
+                    NoteSlow("oldworld", (th3 - th2) * kk); NoteSlow("blocked", (th4 - th3) * kk);   // fb/lateperf2 diagnostics
                 }
                 if (ComposeOverBudget) yield return false;
             }
@@ -253,7 +274,7 @@ namespace SE.Runtime.Cities
             if (cell.Any) bounds.SetMinMax(new Vector3(bmin.x, bmin.y - 0.2f, bmin.z), new Vector3(bmax.x, bmax.y + 0.2f, bmax.z));
             cell.Bounds = bounds;
             foreach (var batch in cell.Batches) { batch.Bounds = bounds; batch.MarkDirty(); }
-            if (sliced) PresentBackCell(cellId);
+            if (sliced) { long pb0 = System.Diagnostics.Stopwatch.GetTimestamp(); PresentBackCell(cellId); NoteSlow("present", (System.Diagnostics.Stopwatch.GetTimestamp() - pb0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency); }
             patchScan = true;   // R37/R41: patches of this cell's buildings are reconciled with what it now draws
         }
 
@@ -278,7 +299,9 @@ namespace SE.Runtime.Cities
                     // the layer lists belong to this job's geometry alone, so they cannot change while it waits
                     if ((++n & 255) == 0 && ComposeOverBudget) yield return false;
                 }
+            long fb0 = System.Diagnostics.Stopwatch.GetTimestamp();
             cell.Streets = builder.Build("Continuous streets and pavements");
+            NoteSlow("streetmesh", (System.Diagnostics.Stopwatch.GetTimestamp() - fb0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);   // fb/lateperf2 diagnostics
             builder.Clear();
             cell.StreetBatch = new InstanceBatch(cell.Streets, GroundOverlayMaterial, 1)
             { Bounds = cell.Streets.bounds, Shadows = ShadowCastingMode.Off };
@@ -323,7 +346,9 @@ namespace SE.Runtime.Cities
                     int quads0 = streetQuads;
                     instanceTap = rec.Instances;
                     streetGeometry.Tap = rec.Quads;
+                    long st0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     ComposeStreets(t);
+                    NoteSlow("street", (System.Diagnostics.Stopwatch.GetTimestamp() - st0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);   // fb/lateperf2 diagnostics
                     instanceTap = null;
                     streetGeometry.Tap = null;
                     rec.Min = bmin; rec.Max = bmax; rec.QuadCount = streetQuads - quads0;
@@ -660,7 +685,18 @@ namespace SE.Runtime.Cities
             }
         }
 
-        void NoteBaseStage(int k, double ms) { if (ms > BaseStageMsMax[k]) BaseStageMsMax[k] = ms; }
+        void NoteBaseStage(int k, double ms) { if (ms > BaseStageMsMax[k]) BaseStageMsMax[k] = ms; NoteSlow(BaseStageNames[k], ms); }
+        static readonly string[] BaseStageNames = { "base:network", "base:roads", "base:presentation", "base:development", "base:ruins" };
+
+        /// <summary>fb/lateperf2 (diagnostics): the slowest single piece of city work this frame (a building by type, a street
+        /// hex, a base stage), for the soak's hitch lines.</summary>
+        public string SlowWhat = ""; public double SlowMs; int slowFrame = -1;
+        void NoteSlow(string what, double ms)
+        {
+            if (slowFrame != Time.frameCount) { slowFrame = Time.frameCount; SlowMs = 0; SlowWhat = ""; }
+            if (ms > SlowMs) { SlowMs = ms; SlowWhat = what; }
+        }
+        public int SlowFrame => slowFrame;
         /// <summary>fb/lateperf diagnostics: the longest base presentation parts (hardstand total, occupants, one socket, perimeter).</summary>
         public readonly double[] PresentPartMax = new double[4];
         void NotePresent(int k, double ms) { if (ms > PresentPartMax[k]) PresentPartMax[k] = ms; }
