@@ -92,23 +92,156 @@ namespace SE.Core.Units
         readonly HashSet<int> seen = new HashSet<int>();
 
         // Units just produced (server 'emerge' event, 2026-11-19): drawn sliding out of their facility's doorway over
-        // EmergeSeconds of render time, from the doorway point to where the server has them.
+        // EmergeSeconds of render time, from the doorway point to where the server has them (the legacy roll-out, kept for
+        // -perf-off doors and an event without a destination).
         public const float EmergeSeconds = .7f;
-        readonly Dictionary<int, (float x, float z, float at)> emerging = new Dictionary<int, (float, float, float)>();
 
-        /// <summary>Unit <paramref name="id"/> came out of a facility's door at (x, z) in the newest snapshot.</summary>
-        public void Emerge(int id, float x, float z) { if (id >= 0) emerging[id] = (x, z, NewestTime); }
+        /// <summary>
+        /// fb/unitexit (2026-12-28, user: "make it so vehicles and troops actually come out of their buildings with
+        /// animations"): one unit coming out of a facility. It waits inside (A: as deep behind the doorway D as its own
+        /// length) while the door opens (Delay), then drives or walks out along A -> B (the spot outside the door where
+        /// the server put it) and on toward wherever the server has it now, starting slowly (V0) and accelerating (Acc)
+        /// up to a little over its own speed (VMax), so it always catches up with the server and the entry ends. A pure
+        /// function of the render time: Position may be read any number of times a frame. Legacy entries (Legacy) are
+        /// the old EmergeSeconds slide from A.
+        /// </summary>
+        struct Emergence
+        {
+            public float Ax, Az, Bx, Bz, Dx, Dz, DirX, DirZ, At, Delay, V0, Acc, VMax;
+            public bool Legacy, Foot, Air;
+        }
+        readonly Dictionary<int, Emergence> emerging = new Dictionary<int, Emergence>();
+        /// <summary>fb/unitexit: the doorway and its outward direction of each squad that came out of a door, kept after its
+        /// roll-out until its men have filed out (UnitRenderer.AddSquad; dropped by <see cref="ExitDoor"/> after ExitKeep s).</summary>
+        readonly Dictionary<int, (float dx, float dz, float dirX, float dirZ, float at)> exits = new Dictionary<int, (float, float, float, float, float)>();
+        const float ExitKeep = 9f;
+
+        /// <summary>Unit <paramref name="id"/> came out of a facility's door at (x, z) in the newest snapshot (legacy slide).</summary>
+        public void Emerge(int id, float x, float z) { if (id >= 0) emerging[id] = new Emergence { Ax = x, Az = z, At = NewestTime, Legacy = true }; }
+
+        /// <summary>
+        /// fb/unitexit: unit <paramref name="id"/> came out of the doorway (doorX, doorZ) to (standX, standZ) in the newest
+        /// snapshot; <paramref name="speed"/> its speed (world units/s), <paramref name="exitClass"/> 0 a vehicle, 1 on foot,
+        /// 2 an aircraft (UnitRenderer.ExitClass).
+        /// </summary>
+        public void Emerge(int id, float doorX, float doorZ, float standX, float standZ, float speed, int exitClass)
+        {
+            if (id < 0) return;
+            float ox = grid != null ? grid.DxWrap(doorX, standX) : standX - doorX, oz = standZ - doorZ;
+            float len = (float)Math.Sqrt(ox * ox + oz * oz);
+            if (len < 1e-4f) { Emerge(id, doorX, doorZ); return; }
+            float dirX = ox / len, dirZ = oz / len;
+            bool foot = exitClass == 1, air = exitClass == 2;
+            // how deep inside it starts: a vehicle's whole length behind the door (it rolls out of the dark bay), a man a
+            // step (his squad files out behind him, UnitRenderer.AddSquad), an aircraft its fuselage inside the hangar
+            float depth = foot ? .03f : air ? .16f : .19f;
+            var e = new Emergence
+            {
+                Ax = doorX - dirX * depth, Az = doorZ - dirZ * depth, Bx = standX, Bz = standZ, Dx = doorX, Dz = doorZ, DirX = dirX, DirZ = dirZ,
+                At = NewestTime,
+                // the roller door is up after ~.55 s (CityRenderer.FacilityDoors.cs): a vehicle waits for it, men for the latch
+                Delay = foot ? .3f : air ? .25f : .5f,
+                V0 = foot ? .22f : .14f, Acc = foot ? .9f : air ? .45f : .38f,
+                VMax = Math.Max(.3f, (speed > 0f ? speed : 1f) * 1.3f),
+                Foot = foot, Air = air,
+            };
+            emerging[id] = e;
+            if (foot)
+            {
+                if (exits.Count > 256) exits.Clear();   // a backstop only: ExitDoor drops entries as they age
+                exits[id] = (doorX, doorZ, dirX, dirZ, NewestTime);
+            }
+        }
+
+        /// <summary>Distance along the roll-out after tau seconds of driving: from V0, accelerating at Acc up to VMax.</summary>
+        static float ExitTravel(in Emergence e, float tau)
+        {
+            if (tau <= 0f) return 0f;
+            float t1 = (e.VMax - e.V0) / Math.Max(1e-3f, e.Acc);
+            if (tau < t1) return e.V0 * tau + .5f * e.Acc * tau * tau;
+            return e.V0 * t1 + .5f * e.Acc * t1 * t1 + e.VMax * (tau - t1);
+        }
+
+        /// <summary>The time the roll-out takes to cover dist (the inverse of ExitTravel).</summary>
+        static float ExitTimeAt(in Emergence e, float dist)
+        {
+            float acc = Math.Max(1e-3f, e.Acc), t1 = (e.VMax - e.V0) / acc, d1 = e.V0 * t1 + .5f * acc * t1 * t1;
+            if (dist <= d1) return (-e.V0 + (float)Math.Sqrt(e.V0 * e.V0 + 2f * acc * dist)) / acc;
+            return t1 + (dist - d1) / Math.Max(1e-3f, e.VMax);
+        }
+
+        /// <summary>Where emergence e puts a unit the server has at (x, z) at render time; false when it has caught up (done).
+        /// (hx, hz): the direction it is moving in.</summary>
+        bool ExitPoint(in Emergence e, ref float x, ref float z, out float hx, out float hz)
+        {
+            hx = e.DirX; hz = e.DirZ;
+            float tau = RenderTime - e.At - e.Delay;
+            if (float.IsNaN(tau) || tau > 12f) return false;
+            float s = ExitTravel(e, tau);
+            float abx = grid != null ? grid.DxWrap(e.Ax, e.Bx) : e.Bx - e.Ax, abz = e.Bz - e.Az;
+            float l1 = (float)Math.Sqrt(abx * abx + abz * abz);
+            if (s < l1)
+            {
+                float k = s / Math.Max(1e-4f, l1);
+                if (l1 > 1e-4f) { hx = abx / l1; hz = abz / l1; }
+                x = e.Ax + abx * k; z = e.Az + abz * k;
+                return true;
+            }
+            float bx = grid != null ? grid.DxWrap(e.Bx, x) : x - e.Bx, bz = z - e.Bz;
+            float l2 = (float)Math.Sqrt(bx * bx + bz * bz);
+            if (s >= l1 + l2) return false;
+            float k2 = (s - l1) / Math.Max(1e-4f, l2);
+            // out of the door it closes on the live position within a few seconds (1.4 s for an aircraft, which the server
+            // already has flying off fast): no jump when the roll-out would otherwise give up at 12 s
+            float catchUp = (tau - ExitTimeAt(e, l1)) / (e.Air ? 1.4f : 3f);
+            if (catchUp >= 1f) return false;
+            if (catchUp > 0f) k2 = Math.Max(k2, catchUp * catchUp * (3f - 2f * catchUp));
+            if (l2 > 1e-4f) { hx = bx / l2; hz = bz / l2; }
+            x = e.Bx + bx * k2; z = e.Bz + bz * k2;
+            return true;
+        }
 
         void EmergeBlend(int id, ref float x, ref float z)
         {
             if (emerging.Count == 0 || !emerging.TryGetValue(id, out var e)) return;
-            float t = (RenderTime - e.at) / EmergeSeconds;
+            if (!e.Legacy)
+            {
+                if (!ExitPoint(e, ref x, ref z, out _, out _) && RenderTime > e.At + e.Delay) emerging.Remove(id);
+                return;
+            }
+            float t = (RenderTime - e.At) / EmergeSeconds;
             if (t >= 1f || float.IsNaN(t)) { emerging.Remove(id); return; }
             if (t < 0f) t = 0f;
             float s = t * t * (3f - 2f * t);
-            float dx = grid != null ? grid.DxWrap(e.x, x) : x - e.x;
-            x = e.x + dx * s;
-            z = e.z + (z - e.z) * s;
+            float dx = grid != null ? grid.DxWrap(e.Ax, x) : x - e.Ax;
+            x = e.Ax + dx * s;
+            z = e.Az + (z - e.Az) * s;
+        }
+
+        /// <summary>fb/unitexit: the direction unit <paramref name="id"/> is rolling out of its door in (false when it is not):
+        /// the hull and the men face it, and the unit counts as moving while it is drawn moving.</summary>
+        public bool EmergeHeading(int id, out float hx, out float hz)
+        {
+            hx = hz = 0f;
+            if (emerging.Count == 0 || !emerging.TryGetValue(id, out var e) || e.Legacy) return false;
+            if (!SlotOf.TryGetValue(id, out int slot)) return false;
+            BasePosition(slot, out float x, out float z);
+            return ExitPoint(e, ref x, ref z, out hx, out hz);
+        }
+
+        /// <summary>Squads that came out of a door in the last few seconds (<see cref="ExitDoor"/>).</summary>
+        public int ExitingCount => exits.Count;
+
+        /// <summary>fb/unitexit: the doorway squad <paramref name="id"/> came out of, its outward direction and the render time
+        /// since; false when none (or it was more than ExitKeep s ago: the entry is dropped).</summary>
+        public bool ExitDoor(int id, out float doorX, out float doorZ, out float dirX, out float dirZ, out float age)
+        {
+            doorX = doorZ = dirX = dirZ = age = 0f;
+            if (exits.Count == 0 || !exits.TryGetValue(id, out var d)) return false;
+            age = RenderTime - d.at;
+            if (age > ExitKeep || float.IsNaN(age)) { exits.Remove(id); return false; }
+            doorX = d.dx; doorZ = d.dz; dirX = d.dirX; dirZ = d.dirZ;
+            return true;
         }
 
         public UnitStore(UnitTypes types)
@@ -122,7 +255,7 @@ namespace SE.Core.Units
             grid = g;
             Array.Clear(Records, 0, Records.Length);
             SlotCount = 0; Count = 0;
-            SlotOf.Clear(); free.Clear(); Paths.Clear(); WorldPaths.Clear(); emerging.Clear();
+            SlotOf.Clear(); free.Clear(); Paths.Clear(); WorldPaths.Clear(); emerging.Clear(); exits.Clear();
             frameHead = -1; frameCount = 0; RenderTime = 0; SnapshotCount = 0;
             preparedFor = float.NaN; s0 = s1 = null;
             localClock = clockOffset = 0f; haveOffset = false;
@@ -149,7 +282,7 @@ namespace SE.Core.Units
             if (!SlotOf.TryGetValue(id, out int slot)) return;
             SlotOf.Remove(id);
             WorldPaths.Remove(id); Paths.Remove(id);   // memory pass 8: Paths kept dead units' routes
-            emerging.Remove(id);
+            emerging.Remove(id); exits.Remove(id);
             Records[slot] = default;
             free.Push(slot);
             Count--;

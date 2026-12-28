@@ -47,6 +47,15 @@ namespace SE.Runtime.Session
             foreach (var civ in Welcome.Civs) { if (civ.Id == CivId) a = civ.Team; if (civ.Id == owner) b = civ.Team; }
             return a != b;
         }
+        /// <summary>fb/unitexit: whether owners a and b are on one side (the same owner, or one team in the action RTS).</summary>
+        public bool SameSide(int a, int b)
+        {
+            if (a == b) return true;
+            if (a < 0 || b < 0 || !ActionRts || Welcome?.Civs == null) return false;
+            int ta = -1, tb = -2;
+            foreach (var civ in Welcome.Civs) { if (civ.Id == a) ta = civ.Team; if (civ.Id == b) tb = civ.Team; }
+            return ta == tb;
+        }
         public bool Ready => Welcome != null && World.Ready;
         public float PlayRate = 1;
         public bool Paused;

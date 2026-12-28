@@ -182,6 +182,7 @@ namespace SE.Runtime.App
             shroud = new Shroud();
             ground = new GroundField();
             city = new CityRenderer(session.World, session.Structures) { CivColor = session.CivColor };   // a method group, so TeamPalette can find the session
+            city.GateUnits = session.Units; city.GateFriends = session.SameSide;   // fb/unitexit: the wall gates open for friendly units (CityRenderer.Gates.cs)
             warzone = new WarzoneRenderer(session.World)
             {
                 DefenceAt = t => buildingByTile.TryGetValue(t, out var b) && IsDefence(b.type) ? b.type : null,
@@ -1214,8 +1215,13 @@ namespace SE.Runtime.App
                         if (e.Owner == session.CivId) hud?.ShowPickupReward(pickupPoint, e.Amount, time, pickupEnergy ? "energy" : "materials");
                         break;
                     case "emerge":
-                        // a unit just produced slides out of its facility's door (UnitStore.Emerge)
-                        if (e.HasOrigin) session.Units.Emerge(e.Shooter, e.Origin.X, e.Origin.Z);
+                        // a unit just produced slides out of its facility's door (UnitStore.Emerge). fb/unitexit: the door opens and
+                        // the unit rolls (or its men file) out from inside, at its own pace (CityRenderer.FacilityDoors.cs)
+                        if (!e.HasOrigin) break;
+                        if (SE.Runtime.PerfFlags.OffDoors || !e.HasDestination) { session.Units.Emerge(e.Shooter, e.Origin.X, e.Origin.Z); break; }
+                        int exitClass = UnitRenderer.ExitClass(e.UnitType);
+                        session.Units.Emerge(e.Shooter, e.Origin.X, e.Origin.Z, e.Destination.X, e.Destination.Z, e.Flight, exitClass);
+                        city?.FacilityExit(e.Target, e.Origin.X, e.Origin.Z, exitClass);
                         break;
                     case "capture":
                         var capturePoint = EventPoint(e, false, 0);

@@ -149,6 +149,10 @@ for (const biome of biomes) {
   // --scenario=qa (fb/qamove, 2026-12-28): the order and selection checks on the 'fbqa' staging (GameBootstrap.QaChecks.cs):
   // select like units on screen and map-wide, and a right-click capture then a Shift-queued one (FB-QA lines in the log)
   if (arg('scenario', '') === 'qa') args.push('-battle', 'fbqa');
+  // --scenario=exit (fb/unitexit, 2026-12-28): units leaving a Motor Works, Barracks, Heavy Weapons Plant and Airfield (frame
+  // sequences), a column out through a city gate, vehicles tilting on a slope, the base without decoration vehicles and an
+  // FB-SHOTS exitperf A/B of the hull tilt and gates in a big army ('fbexit', group 'unitexit'). Before: --perf-off=unitexit
+  if (arg('scenario', '') === 'exit') args.push('-battle', 'fbexit', '-fb-only', 'unitexit');
   if (biome) args.push(...(arg('scenario', '') === 'roads' || arg('scenario', '') === 'base' ? [] : ['-battle', 'fbref']), '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));

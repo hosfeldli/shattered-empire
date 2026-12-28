@@ -50,6 +50,7 @@ import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class 
 import { razeWalls, rubbleWire, wallBreaches, wallRubble, wallTiles } from './cityWalls.js';   // fb/citywalls
 import { placeRocks, rocksWire } from './staticObstacles.js';   // fb/citywalls: large rocks block the ground
 import { stageWalls } from './devWallsScenario.js';   // fb/citywalls: the walls capture staging
+import { stageExit } from './devExitScenario.js';   // fb/unitexit: the unit exit, gate and tilt capture staging
 import { stageAlly } from './devAllyScenario.js';   // fb/allybuild: the allies-building capture staging
 import { stageBaseGround } from './devBaseGroundScenario.js';   // fb/baseground: the base ground capture staging
 import { stageRubble } from './devRubbleScenario.js';   // fb/rubble: the destruction captures staging
@@ -152,12 +153,15 @@ const DOOR_SIDES = [0, 1, -1, 2, -2, 3, -3];
 // facility models (tools/blender/build_buildings.py), [x, z] in the building frame of actionFootprints.json (+z is the
 // front; x is mirrored from Blender's). A new unit appears on the ground just outside the door it comes out of
 // (the walls, or the obstacle circle of a type without recorded walls, decide how far out), main door first.
+// fb/unitexit (2026-12-28): re-measured on the current models (the 2026-12-23 resize moved the motor works bays and gave
+// the airfield one hangar; the lab gained a vehicle door); the client's door animation keeps the same table
+// (CityRenderer.FacilityDoors.cs DoorOf).
 export const FACILITY_DOORS = Object.freeze({
-  barracks: [[.17, .02]],
-  motor_works: [[.10, .10], [.36, .10], [-.16, .10]],
+  barracks: [[.17, -.016]],
+  motor_works: [[-.10, .09], [.30, .09]],
   heavy_weapons: [[-.12, .05]],
-  airfield: [[-.31, -.12], [.08, -.12]],
-  advanced_lab: [[-.22, .01]],
+  airfield: [[-.10, -.12]],
+  advanced_lab: [[-.22, .005]],
 });
 const DOOR_STEP = .05;
 // Without a rally point a new unit walks this far out from the facility's edge (world units, ~1.5 hexes from the
@@ -603,19 +607,24 @@ export class ActionGame extends Game {
   }
 
   /**
-   * A unit just produced at facility b comes out of its door: the client slides it out from inside the doorway
-   * ('emerge' event: a = facility hex, ax/az inside the door, bx/bz where it stands) and, with no rally point or
-   * rally group to go to, it walks on to the assembly point in front of the facility (aircraft stay at their field).
+   * A unit just produced at facility b comes out of its door: the client opens the door and rolls the unit out from
+   * inside it ('emerge' event: a = facility hex, b = the hex the unit stands on, t = the facility, ax/az the doorway on
+   * the wall face, bx/bz where the unit stands, ty its type, f its speed) and, with no rally point or rally group to go
+   * to, it walks on to the assembly point in front of the facility (aircraft stay at their field).
+   * fb/unitexit (2026-12-28): the event had no `b`, and eventsFor shows an event with points by its b end, so only god
+   * views ever received it: players never saw a unit come out. The origin is now the doorway itself (the client starts
+   * the unit as deep inside as its own length); t, ty and f let the client open the right door at the unit's pace.
    */
   emerge(b, u) {
     const fx = Math.sin(b.yaw || 0), fz = Math.cos(b.yaw || 0), inside = b.radius * .45;
-    // the client draws the unit rolling out from (ax, az) to its spawn point: the nearest modelled door, a step inside
+    // a type without modelled doors: a step inside the middle of its front
     let from = { x: wrapX(b.x + fx * inside), z: b.z + fz * inside }, best = Infinity;
     for (const [lx, lz] of FACILITY_DOORS[b.type] || []) {
-      const q = this.buildingPoint(b, lx, lz - .08), dd = distance(q, u);
+      const q = this.buildingPoint(b, lx, lz), dd = distance(q, u);
       if (dd < best) { best = dd; from = q; }
     }
-    emit(this, { k: 'emerge', a: b.tile, s: u.id, ow: u.owner, ax: from.x, az: from.z, bx: u.x, bz: u.z });
+    emit(this, { k: 'emerge', a: b.tile, b: u.tile, t: b.id, s: u.id, ow: u.owner, ty: u.type, f: +(ACTION_UNITS[u.type].speed || 0).toFixed(3),
+      ax: from.x, az: from.z, bx: u.x, bz: u.z });
     if (u.goal || ACTION_UNITS[u.type].air) return;
     const point = this.assemblyPoint(b, u);
     if (point) moveGroup(this, [u], point, { mode: 'move' });
@@ -1314,6 +1323,7 @@ export class ActionGame extends Game {
     if (key === 'fbroads') return stageCountryRoads(this);   // artaudit 2026-12-23: a country road network (paved, dirt, a river crossing) for the road captures
     if (key === 'fbrubble' || key === 'fbrubbleold') return stageRubble(this, key);   // fb/rubble 2026-12-25: ruins, rubble, wrecks and a battered field
     if (key === 'fbbattlefx' || key === 'fbbattlefxcollapse') return stageBattleFx(this, key);   // fb/battlefx 2026-12-25: destruction and a big battle with artillery
+    if (typeof key === 'string' && key.startsWith('fbexit')) return stageExit(this, key);   // fb/unitexit 2026-12-28: units leaving their buildings, gates, hull tilt
     if (typeof key === 'string' && key.startsWith('fbwalls')) return stageWalls(this, key);   // fb/citywalls 2026-12-23: the city walls captures
     if (key === 'fbally') return stageAlly(this, key);   // fb/allybuild 2026-12-28: a teammate's base helped, your Tier III base without a wall (needs objective 'horde')
     if (typeof key === 'string' && key.startsWith('fbbase')) return stageBaseGround(this, key);   // fb/baseground 2026-12-26: your base at each tier (ground, roads, plots)

@@ -33,7 +33,9 @@ test('a ring production facility faces away from the hub and its units come out 
     if (!unit) continue;
     const u = g.spawn(civ, unit, b, 1.2, true);
     assert.ok(u, `${type}: spawned`);
-    assert.ok(distance(u, s) > distance(b, s) + .2, `${type}/${unit}: appears on the outer side (${distance(u, s).toFixed(2)} vs ${distance(b, s).toFixed(2)})`);
+    // fb/unitexit (2026-12-28): the Barracks door sits where the model has it, on the block set back behind the centre
+    // (lz -.016, was .02), so its first standing point is .16 further out than the centre, not .2
+    assert.ok(distance(u, s) > distance(b, s) + .12, `${type}/${unit}: appears on the outer side (${distance(u, s).toFixed(2)} vs ${distance(b, s).toFixed(2)})`);
     const doors = FACILITY_DOORS[type].map(([x, z]) => g.buildingPoint(b, x, z));
     assert.ok(Math.min(...doors.map((d) => distance(d, u))) < b.radius + .45 + ACTION_UNITS[unit].radius, `${type}: at a door`);
     g.emerge(b, u);

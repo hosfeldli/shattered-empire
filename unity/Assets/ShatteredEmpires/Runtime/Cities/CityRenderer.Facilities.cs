@@ -354,8 +354,8 @@ namespace SE.Runtime.Cities
 
         /// <summary>
         /// The signature of an authored base facility, in its model frame (no parcel scale, fixed ground): a drill yard
-        /// and radio mast at the barracks, a team gantry crane over a container stack at the supply centre, a proof tank
-        /// on a turntable at the vehicle works. The headquarters has its tier dressing; the generator its smoke stacks.
+        /// and radio mast at the barracks, a team gantry crane over a container stack at the supply centre, a team-rimmed
+        /// turntable at the vehicle works (fb/unitexit: its proof tank is gone). The headquarters has its tier dressing; the generator its smoke stacks.
         /// </summary>
         void FacilitySignature(in Ctx c, string type)
         {
@@ -399,19 +399,11 @@ namespace SE.Runtime.Cities
                 }
                 case "motor_works":
                 {
-                    // a proof tank on a turntable at the works' front: the product, at any zoom
+                    // fb/unitexit (2026-12-28, user: "remove the decoration vehicles around buildings, they look horrible"): the
+                    // proof tank on its turntable is gone; the empty turntable with its team rim stays as the works' pad
                     var at = LocalToMap(center, c.Yaw, -.26f, .31f);
                     GroundSector(at, 0, .13f, 0, 2 * math.PI, -.0016f, new float3(.58f, .58f, .54f) * c.Tint, Rendering.SurfaceKind.Concrete, 12);
                     GroundSector(at, .13f, .152f, 0, 2 * math.PI, -.0010f, (Scheme ? math.lerp(team, PaintWhite, .5f) : team) * c.Tint, Rendering.SurfaceKind.Plain, 12);
-                    const float turn = .6f;
-                    math.sincos(turn, out float ts, out float tc);
-                    var hull = Olive * 1.05f;
-                    Sig(c, Part.Box, -.26f, .31f, .012f, new float3(.12f, .045f, .20f), hull, turn);
-                    for (int s = -1; s <= 1; s += 2)
-                        Sig(c, Part.Box, -.26f + s * .068f * tc, .31f - s * .068f * ts, 0, new float3(.032f, .04f, .21f), PaintDark * 1.6f, turn);
-                    Sig(c, Part.Box, -.26f - .02f * ts, .31f - .02f * tc, .057f, new float3(.075f, .035f, .085f), hull * 1.08f, turn);
-                    Sig(c, Part.Box, -.26f + .09f * ts, .31f + .09f * tc, .068f, new float3(.012f, .012f, .14f), PaintDark * 1.8f, turn);
-                    Sig(c, Part.Box, -.26f - .02f * ts, .31f - .02f * tc, .093f, new float3(.03f, .006f, .03f), team, turn, .4f);
                     break;
                 }
             }
