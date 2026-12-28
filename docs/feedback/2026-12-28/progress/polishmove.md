@@ -25,6 +25,26 @@ from 9eb12bf5. Evidence (shots, clips, move-scenarios numbers) in `D:/Projects/s
 **Verify**: select a 12+ unit mixed group, order a move across open ground and an attack-move into a city: lanes run
 side by side; no starburst at the destination.
 
+## 2. Same-tick order and gate fall: done
+**Cause** (reproduced with the new move-scenarios `gatefall` scenario: 12 vehicles ordered into a shut hostile ring, the
+gate nearest them falls in that same tick; before: 0 of 4 seeds got 90% of the group inside, ever):
+- members sent to batter the gate resumed their goal when it fell, but that goal was the raw formation slot inside the
+  court (often on a building): no route, so they halted where they stood;
+- members whose way to the gate front failed (a crowd there) got no order at all and stayed at home;
+- an order planned while the ring was shut was never re-planned when another piece or gate of it opened.
+**Changed** (`server/sim/actionOrders.js`, `server/sim/actionGame.js`):
+- `routeSlot`: the gate-front search widens to 3.1 when crowded, the goal kept to resume is standing ground near the
+  slot, and a member with no way to the gate front still takes the order (startOrder: fallback or batter the gate);
+- `stopUnit` resume: no route → `resumeFallback` (nav.fallback, or the gate still in the way) instead of halting;
+- `ActionGame.removeBuilding` sets `game.wallOpened` for a wall piece or gate (new `GAME_LATE` field); the next motion
+  pass runs `wallOpenedStep`: members battering another piece of that ring switch to the new way in at once (at most
+  48 routes), and members whose goal or route end lies within the ring's reach ask for a whole new route through the
+  routing budget (`u.replanWant = 3`, handled in `stallCheck`, old route kept when none is found).
+**Evidence**: gatefall tIn90 (90% inside the ring) 999 (never, 4 of 4 seeds) → 25.0 s (4 of 4).
+**Verify**: storm a walled AI city, order tanks to its court just as artillery drops the gate: they drive in.
+
 ## Release notes
 ### Interface
 - Group order lines no longer cross in a tangle: units take the slots that keep their paths apart, march in lanes side by side instead of all funnelling onto one leader's line, and big selections draw thinner, cleaner route lines.
+### Fixes
+- Units ordered through a city gate as it falls now drive on into the city instead of stopping short at the wall, and orders re-plan through any wall or gate that opens on their way.

@@ -84,6 +84,7 @@ function walls(g, civ, site, breachToward) {
   for (const b of g.buildings.values()) if (b.site === site.id && (b.perimeterSlot || b.wr !== undefined)) { b.done = true; b.progress = 1; b.hp = b.maxHp; b.state = 'operational'; }
   if (hq) hq.project = null;
   g.wallsVer = (g.wallsVer || 0) + 1;
+  if (!breachToward) { g.nav.invalidate(); return null; }   // fb/polishmove: a shut ring (gatefall)
   // the wall piece (not a gate) facing breachToward is destroyed: the breach
   const pieces = [...g.buildings.values()].filter((b) => b.site === site.id && b.type === 'city_wall');
   let best = null, bd = Infinity;
@@ -133,6 +134,23 @@ const SCEN = {
     const units = spawnBlock(g, g.civs[0], at(h, d, 6.6), { x: -d.x, z: -d.z }, 30);
     for (const u of units) u.stance = 'aggressive';
     return { units, goal: at(h, d, -.8), cmd: { attackMove: true }, ring: { x: h.x, z: h.z, r: wallR(g, h) - .25 } };
+  },
+  // fb/polishmove (user: tanks stopped short of the city when the gate fell on the tick they were ordered through it): a
+  // shut hostile ring; a vehicle group is ordered to the court inside, and the gate nearest it falls in that same tick
+  gatefall(g) {
+    const foe = g.civs[1], h = home(g, 1); buildCourt(g, foe, h);
+    const d = openDir(g, h, 4.4, 9) || { x: 1, z: 0 };
+    walls(g, foe, h, null);
+    for (const b of [...g.buildings.values()]) if (b.owner === foe.id && b.perimeterSlot) { b.hp = 0; g.loseBuilding(b); }
+    for (const b of g.buildings.values()) if (b.owner === foe.id) b.hp = b.maxHp = 1e7;
+    g.nav.invalidate();
+    const front = at(h, d, wallR(g, h));
+    const gates = [...g.buildings.values()].filter((b) => b.site === h.id && b.type === 'city_gate');
+    gates.sort((p, q) => Math.hypot(dxBetween(p.x, front.x), p.z - front.z) - Math.hypot(dxBetween(q.x, front.x), q.z - front.z));
+    if (!gates.length) return null;
+    const gate = gates[0], gd = Math.hypot(dxBetween(h.x, gate.x), gate.z - h.z), gdir = { x: dxBetween(h.x, gate.x) / gd, z: (gate.z - h.z) / gd };
+    const units = spawnBlock(g, g.civs[0], at(h, gdir, gd + 3.2), { x: -gdir.x, z: -gdir.z }, 12, ['tank', 'armored_car', 'mech_infantry', 'tank']);
+    return { units, goal: at(h, gdir, -.8), cmd: {}, ring: { x: h.x, z: h.z, r: wallR(g, h) - .25 }, after(g) { gate.hp = 0; g.loseBuilding(gate); } };
   },
   river(g) {
     // a bridge (a road hex on a river hex) nearest our base, with dry standable ground 3.5 out on both banks
@@ -195,6 +213,7 @@ function measure(name) {
   const units = s.units.filter((u) => g.units.has(u.id));
   const ids = units.map((u) => u.id);
   const reply = g.command(0, { c: 'move', units: ids, point: s.goal, ...s.cmd });
+  if (s.after) s.after(g);
   const goals = new Map(), start = new Map(), planned = new Map();
   for (const u of units) { goals.set(u.id, u.goal ? { x: u.goal.x, z: u.goal.z } : null); start.set(u.id, { x: u.x, z: u.z }); }
   if (flags.dbg) console.error(name, 'convoy', units.map((u) => u.convoy + ':' + (u.convoySpeed || 0).toFixed(2) + ':' + u.mode).slice(0, 6).join(' '), 'goal', JSON.stringify(s.goal), 'reply', JSON.stringify(reply));
@@ -248,7 +267,7 @@ function measure(name) {
     overlap += tickOverlap; maxOverlapTick = Math.max(maxOverlapTick, tickOverlap);
     if (t90 == null && arrived.size >= Math.ceil(ids.length * .9)) t90 = k / 10;
     if (s.ring && tIn90 == null && live.filter((u) => Math.hypot(dxBetween(u.x, s.ring.x), u.z - s.ring.z) < s.ring.r).length >= Math.ceil(ids.length * .9)) tIn90 = k / 10;
-    if (s.ring && tIn90 != null && name === 'assault' && k / 10 > tIn90 + 10) break;
+    if (s.ring && tIn90 != null && (name === 'assault' || name === 'gatefall') && k / 10 > tIn90 + 10) break;
     if (tAll == null && arrived.size >= ids.length) { tAll = k / 10; break; }
   }
   // planned path turning: radians of heading change per unit of path length
