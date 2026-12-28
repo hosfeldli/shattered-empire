@@ -59,6 +59,7 @@ namespace SE.Runtime.Cities
                 objectiveByTile.Remove(tile);
                 if (tile >= 0 && tile < world.Grid.N) dirty.Add(world.ChunkOf(tile));
             }
+            RingSitesChanged();   // fb/lateperf2: the road queries' ring-compound cache (CityRenderer.Rings.cs)
         }
         readonly List<int> scratchObjectives = new List<int>();
 

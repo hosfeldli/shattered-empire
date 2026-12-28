@@ -156,7 +156,7 @@ namespace SE.Runtime.Cities
                 streetParcels = new bool[world.Grid.N];
                 RoadCurve.Occupied = streetParcels;
                 RoadCurve.SkipHex = t => ActionRts && ComposeRingApproaches(t);
-                RoadCurve.HiddenEdge = RedundantEntrance;
+                RoadCurve.HiddenEdge = RedundantEntranceCached;   // fb/lateperf2: cached per hex edge (CityRenderer.Rings.cs)
                 RoadCurve.CompoundLanes.Clear(); RoadCurve.LaneRevision++;
                 baseCache.Clear(); baseComposedOnce.Clear(); baseHold = 0;
                 streetCache.Clear();

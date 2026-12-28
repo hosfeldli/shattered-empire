@@ -279,6 +279,49 @@ namespace SE.Runtime.Cities
         // chunks and bridges meet the compound at exactly the same portal.
         bool ComposeRingApproaches(int tile)
         {
+            // fb/lateperf2: answered per hex from a cache kept while the ring compounds stay the same (RingSitesChanged).
+            // Every road query (RoadCurve.SkipHex and HiddenEdge, ~25 calls each) walked all objective sites, a large
+            // struct copied per step; late game one trench node's ~100 road queries took up to ~280 ms.
+            if (PerfFlags.LegacyRoadLanes || tile < 0 || tile >= world.Grid.N) return RingApproachesSlow(tile);
+            if (ringCache.Length != world.Grid.N || ringCacheSig != ringSig) { if (ringCache.Length != world.Grid.N) ringCache = new sbyte[world.Grid.N]; else System.Array.Clear(ringCache, 0, ringCache.Length); ringCacheSig = ringSig; }
+            sbyte v = ringCache[tile];
+            if (v != 0) return v > 0;
+            bool r = RingApproachesSlow(tile);
+            ringCache[tile] = (sbyte)(r ? 1 : -1);
+            return r;
+        }
+
+        sbyte[] ringCache = new sbyte[0], entranceCache = new sbyte[0];
+        long ringSig, ringCacheSig = long.MinValue, entranceCacheSig = long.MinValue;
+
+        /// <summary>fb/lateperf2: after SetObjectives, a signature of the ring compounds (bases with a ring, where they stand).</summary>
+        void RingSitesChanged()
+        {
+            long sig = 17;
+            foreach (var kv in objectiveByTile)   // once per frame (SetObjectives), not per road query
+            {
+                var s = kv.Value;
+                if (!s.IsBase || s.Parcels == null || s.Parcels.Length < MinRingParcels) continue;
+                sig = sig * 1000003 + kv.Key * 31 + math.asint(s.X) * 7 + math.asint(s.Z);
+            }
+            ringSig = (sig * 31 + world.Epoch) * 2 + (ActionRts ? 1 : 0);
+        }
+
+        /// <summary>fb/lateperf2: <see cref="RedundantEntrance"/> cached per hex edge while the ring compounds and the roads stay the same.</summary>
+        bool RedundantEntranceCached(int tile, int d)
+        {
+            if (PerfFlags.LegacyRoadLanes || tile < 0 || tile >= world.Grid.N || d < 0 || d > 5) return RedundantEntrance(tile, d);
+            long sig = ringSig * 7919 + world.RoadRevision;
+            if (entranceCache.Length != world.Grid.N * 6 || entranceCacheSig != sig) { if (entranceCache.Length != world.Grid.N * 6) entranceCache = new sbyte[world.Grid.N * 6]; else System.Array.Clear(entranceCache, 0, entranceCache.Length); entranceCacheSig = sig; }
+            sbyte v = entranceCache[tile * 6 + d];
+            if (v != 0) return v > 0;
+            bool r = RedundantEntrance(tile, d);
+            entranceCache[tile * 6 + d] = (sbyte)(r ? 1 : -1);
+            return r;
+        }
+
+        bool RingApproachesSlow(int tile)
+        {
             var center = new float2(world.Grid.CenterX(tile), world.Grid.CenterZ(tile));
             foreach (var s in objectiveByTile.Values)
             {
