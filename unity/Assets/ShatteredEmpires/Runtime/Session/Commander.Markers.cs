@@ -183,10 +183,12 @@ namespace SE.Runtime.Session
                 case "territory":
                     // defenses may also go on neutral ground (ring of influence): their refusal is only for another player's land
                     // (as may trenches and roads since 2026-11-17)
-                    if (error.StartsWith("Trenches ", StringComparison.OrdinalIgnoreCase) || error.StartsWith("Roads ", StringComparison.OrdinalIgnoreCase))
-                        return "In another player's territory · trenches and roads go on your own land or neutral ground";
+                    if (error.StartsWith("Trenches ", StringComparison.OrdinalIgnoreCase))
+                        return "In a rival's territory · trenches go on your own or a teammate's land, or neutral ground";   // fb/allybuild
+                    if (error.StartsWith("Roads ", StringComparison.OrdinalIgnoreCase))
+                        return "In another player's territory · roads go on your own land or neutral ground";
                     return error.StartsWith("Defenses ", StringComparison.OrdinalIgnoreCase)
-                        ? "In another player's territory · defenses go on your own land or neutral ground"
+                        ? "In a rival's territory · defenses go on your own or a teammate's land, or neutral ground"
                         : "Outside your territory · build only on your own land (defenses claim the hexes around them)";
                 case "road": return "Not on a road · place a new base on or beside a road";
                 case "spacing": return "Too close to another base or outpost · choose a spot further away";

@@ -18,6 +18,7 @@ import { deployLine, moveGroup, ownedUnits, reachQuery, STANCES, stanceOf, stopU
 import { actionCombat, bombard, canEngage, damageActionTarget } from './actionCombat.js';
 import { burnStep } from './flames.js';   // fb/turrets: burning infantry
 import { slotWire } from './defenceSlots.js';   // fb/turrets: the empty defence slots in the site record
+import { allyBuilder } from './allyBuild.js';   // fb/allybuild: a teammate's base shows its empty slots and walls
 import { airWire, patrolCommand, returnToBase, airAttack, areaPatrol } from './actionAir.js';
 import {
   addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters, onRoad, slotTurret,
@@ -48,6 +49,7 @@ import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class 
 import { razeWalls, rubbleWire, wallBreaches, wallRubble, wallTiles } from './cityWalls.js';   // fb/citywalls
 import { placeRocks, rocksWire } from './staticObstacles.js';   // fb/citywalls: large rocks block the ground
 import { stageWalls } from './devWallsScenario.js';   // fb/citywalls: the walls capture staging
+import { stageAlly } from './devAllyScenario.js';   // fb/allybuild: the allies-building capture staging
 import { stageBaseGround } from './devBaseGroundScenario.js';   // fb/baseground: the base ground capture staging
 import { stageRubble } from './devRubbleScenario.js';   // fb/rubble: the destruction captures staging
 import { stageBattleFx } from './devBattleFxScenario.js';   // fb/battlefx: the destruction and battle captures staging
@@ -1272,6 +1274,7 @@ export class ActionGame extends Game {
     if (key === 'fbrubble' || key === 'fbrubbleold') return stageRubble(this, key);   // fb/rubble 2026-12-25: ruins, rubble, wrecks and a battered field
     if (key === 'fbbattlefx' || key === 'fbbattlefxcollapse') return stageBattleFx(this, key);   // fb/battlefx 2026-12-25: destruction and a big battle with artillery
     if (typeof key === 'string' && key.startsWith('fbwalls')) return stageWalls(this, key);   // fb/citywalls 2026-12-23: the city walls captures
+    if (key === 'fbally') return stageAlly(this, key);   // fb/allybuild 2026-12-28: a teammate's base helped, your Tier III base without a wall (needs objective 'horde')
     if (typeof key === 'string' && key.startsWith('fbbase')) return stageBaseGround(this, key);   // fb/baseground 2026-12-26: your base at each tier (ground, roads, plots)
     if (key === 'fbconstruct') return stageConstruct(this);   // fb/construct 2026-12-26: buildings and defences under construction
     if (key === 'fbflames') return stageFlames(this);   // fb/flames 2026-12-26: every fire in one place for the flame captures
@@ -1540,6 +1543,13 @@ export class ActionGame extends Game {
     return m;
   }
 
+  /** fb/allybuild: a base's slots holding a piece of its owner or of a teammate who built there (defenceSlots.slotPiece). */
+  slotMaskTeam(s) {
+    let m = this.slotMask(s.id, s.owner);
+    for (const c of this.civs) if (c.id !== s.owner && this.allied(c.id, s.owner)) m |= this.slotMask(s.id, c.id);
+    return m;
+  }
+
   siteCount(kind, site, owner) {
     if (this.wireIndex === undefined) return kind === 'def' ? [...this.buildings.values()].filter((b) => b.site === site && b.owner === owner && b.perimeterSlot).length
       : [...this.units.values()].filter((u) => u.auto && u.home === site && u.owner === owner).length;
@@ -1585,15 +1595,15 @@ export class ActionGame extends Game {
 
   siteWire(s, civ, live, god = false) {
     const hq = headquarters(this, s);
-    const own = s.owner === civ.id;
+    const own = s.owner === civ.id, ally = !own && live && !!s.slots && allyBuilder(this, civ, s.owner);   // fb/allybuild
     return { id: s.id, tile: s.tile, x: s.x, z: s.z, name: s.name, kind: s.kind, base: !!s.slots, radius: s.radius, owner: s.owner,
       by: live ? s.by : -1, capture: live ? round(s.progress / s.captureTime * 100, 1) : 0, contested: live && s.contested, decaying: live && !!s.decaying,
       hq: hq?.id || 0, operational: !!hq?.done, build: hq ? round(hq.progress * 100, 1) : 0, tier: s.tier,
       defenseCount: own ? this.siteCount('def', s.id, civ.id) : undefined,
-      dslots: own && s.slots && s.defSlots ? slotWire(this, s, this.slotMask(s.id, civ.id), onRoad) : undefined,   // fb/turrets: the empty defence slots
+      dslots: (own || ally) && s.slots && s.defSlots ? slotWire(this, s, this.slotMaskTeam(s), onRoad) : undefined,   // fb/turrets: the empty defence slots (fb/allybuild: a teammate's too)
       slots: own && s.slots ? this.openSlotsWire(s) : undefined, capacity: s.slots ? Math.min(7, 3 + (s.tier - 1) * 2) : undefined,
       defenseLevel: s.slots ? s.defenseLevel || 1 : undefined,
-      wall: s.slots && s.wall ? s.wall : undefined, wallBreaches: own && s.wall ? wallBreaches(this, s) : undefined,   // fb/citywalls
+      wall: s.slots && s.wall ? s.wall : undefined, wallBreaches: (own || ally) && s.wall ? wallBreaches(this, s) : undefined,   // fb/citywalls
       aa: s.slots && this.airCoverWire(s) ? 1 : undefined, founded: s.founded ? 1 : undefined,
       engineers: own && s.slots ? this.siteCount('eng', s.id, s.owner) : undefined,
       ...(own && s.slots ? engineerWire(this, s) : {}),   // engQuota, engLevel, engNext (BASE_MENU_REWORK.md §5)
