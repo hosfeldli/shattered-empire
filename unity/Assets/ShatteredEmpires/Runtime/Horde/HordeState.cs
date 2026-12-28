@@ -80,12 +80,13 @@ namespace SE.Runtime.Horde
         public struct Lane { public float X, Z, AX, AZ; public int State, Opens; public string Name; }
         /// <summary>
         /// blightally (server hordeRewards.js): one option of a breather reward. Kind (REWARD_KINDS: 0 squad, 1 armour,
-        /// 2 works, 3 upgrade, 4 barrage, 5 cache), its amount, the title and the detail line the server wrote.
+        /// 2 cache; fb/mire 2026-12-28 dropped the turret section, the upgrade and the barrage), its amount, the title and
+        /// the detail line the server wrote.
         /// </summary>
         public struct RewardOption { public int Kind, Amount; public string Title, Detail; }
         /// <summary>A seat's open breather reward (wire 'rw'): the wave it follows, the picked index (-1 open) and three options.</summary>
         public sealed class RewardOffer { public int Civ, Wave, Picked = -1; public readonly RewardOption[] Options = new RewardOption[3]; public int Count; }
-        public const int RewardSquad = 0, RewardArmour = 1, RewardWorks = 2, RewardUpgrade = 3, RewardBarrage = 4, RewardCache = 5;
+        public const int RewardSquad = 0, RewardArmour = 1, RewardCache = 2;
         public const int LaneClosed = 0, LaneOpen = 1, LaneNext = 2, LaneActive = 3;
 
         public bool Active;

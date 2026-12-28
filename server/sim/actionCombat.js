@@ -209,7 +209,8 @@ export function damageActionTarget(game, target, source, amount, weapon, indirec
   if (d?.move === 'tracked' && SMALL_ARMS.has(weapon)) mult *= .5;
   // counters pass (2026-12-20): a weapon's effectiveness against infantry (weapons.js vsInf; the AT gun's .58 became vsInf .3).
   // The Blight's creatures (cat 'horde', move 'infantry') keep the old rule, so the Blight balance is untouched by the pass.
-  else if (d?.move === 'infantry') mult *= d.cat === 'horde' ? weapon === 'atgun' ? .58 : 1 : profile?.vsInf ?? 1;
+  // fb/mire (2026-12-28): a Mire Brute's hide (def.hide) takes small arms at that share and anti-tank fire in full
+  else if (d?.move === 'infantry') mult *= d.cat === 'horde' ? d.hide ? SMALL_ARMS.has(weapon) ? d.hide : 1 : weapon === 'atgun' ? .58 : 1 : profile?.vsInf ?? 1;
   if (!d) mult *= structureArmour(target, weapon, source.kit);
   // R10 (2026-12-18): the defender's advantage grows with the attacking side's lead (actionAIAdaptive.updateStanding)
   if (!d && game.civs[target.owner]?.siegeShield > 0 && game.civs[target.owner].siegeShield !== 1) mult *= game.civs[target.owner].siegeShield;   // 2026-12-19: > 1 late (SHIELD.late)

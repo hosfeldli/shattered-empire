@@ -84,20 +84,25 @@ test('handover: none without a living teammate, and none outside the Blight mode
   assert.equal(A.hordeHandover(v, v.civs[0]), null, 'not a Blight match');
 });
 
-test('rewards: the offer is deterministic, scales with the wave, and differs by seat and wave', () => {
+test('rewards: always the same three (troops, vehicles, supplies), deterministic, scaling with the wave', () => {
+  // fb/mire (2026-12-28): the turret section, the artillery barrage and the weapon upgrade are gone
   const g1 = make(ais()), g2 = make(ais());
   for (const g of [g1, g2]) { g.horde.wave = 6; }
   const a = R.drawOffer(g1, g1.horde, g1.civs[0]), b = R.drawOffer(g2, g2.horde, g2.civs[0]);
   assert.deepEqual(a, b, 'same seed, wave and seat: the same three');
-  assert.equal(a.length, 3);
-  assert.equal(new Set(a.map((o) => o.k)).size, 3, 'three different kinds');
-  const draws = new Set();
-  for (let w = 1; w < 14; w++) { g1.horde.wave = w; for (const c of g1.civs.filter((x) => !x.horde)) draws.add(R.drawOffer(g1, g1.horde, c).map((o) => o.k).join()); }
-  assert.ok(draws.size > 2, 'the draw varies by wave and seat');
+  assert.deepEqual(R.REWARD_KINDS, ['squad', 'armour', 'cache']);
+  for (let w = 0; w < 40; w += 3) {
+    g1.horde.wave = w;
+    for (const c of g1.civs.filter((x) => !x.horde)) assert.deepEqual(R.drawOffer(g1, g1.horde, c).map((o) => o.k), ['squad', 'armour', 'cache'], `wave ${w}: the fixed three`);
+  }
   assert.ok(R.rewardValue(20, 'veteran') > R.rewardValue(2, 'veteran'), 'later waves pay more');
   assert.ok(R.rewardValue(10, 'recruit') > R.rewardValue(10, 'apocalypse'), 'easier tiers pay more');
+  g1.horde.wave = 12;
+  const late = R.drawOffer(g1, g1.horde, g1.civs[0]);
   g1.horde.wave = 1;
-  assert.ok(R.drawOffer(g1, g1.horde, g1.civs[0]).every((o) => o.k !== 'barrage' && o.k !== 'upgrade'), 'no barrage or upgrade before their wave');
+  const early = R.drawOffer(g1, g1.horde, g1.civs[0]);
+  assert.ok(late[2].n > early[2].n, 'a later cache pays more');
+  assert.ok(late[0].n >= early[0].n, 'later reinforcements are no smaller');
 });
 
 test('rewards: blightPick is validated, applied once, closes with the wave and an open offer is settled for the player', () => {
@@ -149,14 +154,17 @@ test('rewards: an open offer and a pick are saved, and a restored match continue
   assert.ok(Array.isArray(R.rewardsWire(h)) && R.rewardsWire(h).length >= 1);
 });
 
-test('rewards: the AI picks sensibly (reinforcements when short of its limit, works when its line is bare)', () => {
+test('rewards: the AI picks sensibly (reinforcements when short of its limit, the cache at its limit)', () => {
   const g = make(ais());
   run(g, 20);
   const h = g.horde, c = g.civs[0];
-  const offer = { w: 4, p: -1, o: [{ k: 'squad', n: 3 }, { k: 'cache', n: 300 }, { k: 'upgrade', n: 1 }] };
+  const offer = { w: 4, p: -1, o: [{ k: 'squad', n: 3 }, { k: 'armour', n: 1 }, { k: 'cache', n: 300 }] };
   assert.equal(R.aiRewardPick(g, h, c, offer), 0, 'an army well short of its limit takes the reinforcements');
-  const works = { w: 4, p: -1, o: [{ k: 'cache', n: 300 }, { k: 'works', n: 5 }, { k: 'upgrade', n: 1 }] };
-  assert.equal(R.aiRewardPick(g, h, c, works), 1, 'a bare line takes the turret section');
+  // an army at its limit: new troops would not fit, so the supplies
+  const cap = armyCapacity(g, c);
+  let filler = 0;
+  while (armyCapacity(g, c).used < cap.limit && filler++ < 400) g.spawn(c, 'rifle_squad', [...g.buildings.values()].find((b) => b.owner === c.id && b.type === 'town'), 3);
+  assert.equal(R.aiRewardPick(g, h, c, offer), 2, 'at the limit it takes the cache');
 });
 
 test('sectors: on last_bastion every lane has an owner, two AIs split them, a human\'s lane is left to the human', () => {

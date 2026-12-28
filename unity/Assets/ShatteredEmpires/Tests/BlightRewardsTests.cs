@@ -12,8 +12,8 @@ namespace SE.Tests
     public class BlightRewardsTests
     {
         static JObject Wire(int picked) => JObject.Parse(@"{ ""w"": 6, ""ph"": 1, ""rw"": [
-            [0, 6, " + picked + @", [0, 5, ""Reinforcements"", ""3 Rifle Squads""], [2, 4, ""Turret section"", ""Bunker at your gate""], [5, 640, ""Supply cache"", ""+640 materials""]],
-            [1, 6, 1, [1, 2, ""Armoured group"", ""2 tanks""], [4, 3, ""Artillery barrage"", ""3 salvos""], [5, 640, ""Supply cache"", ""+640 materials""]]
+            [0, 6, " + picked + @", [0, 5, ""Reinforcements"", ""3 Rifle Squads""], [1, 2, ""Armoured group"", ""2 tanks""], [2, 640, ""Supply cache"", ""+640 materials""]],
+            [1, 6, 1, [0, 4, ""Reinforcements"", ""2 Rifle Squads""], [1, 2, ""Armoured group"", ""2 tanks""], [2, 640, ""Supply cache"", ""+640 materials""]]
         ] }");
 
         [Test]
@@ -26,8 +26,9 @@ namespace SE.Tests
             Assert.AreEqual(3, mine.Count);
             Assert.AreEqual(6, mine.Wave);
             Assert.AreEqual(-1, mine.Picked, "open");
-            Assert.AreEqual(HordeState.RewardWorks, mine.Options[1].Kind);
-            Assert.AreEqual("Turret section", mine.Options[1].Title);
+            Assert.AreEqual(HordeState.RewardArmour, mine.Options[1].Kind);
+            Assert.AreEqual("Armoured group", mine.Options[1].Title);
+            Assert.AreEqual(HordeState.RewardCache, mine.Options[2].Kind);
             Assert.AreEqual(640, mine.Options[2].Amount);
             Assert.AreEqual(1, s.RewardFor(1).Picked, "the AI ally's pick");
             Assert.IsNull(s.RewardFor(2));

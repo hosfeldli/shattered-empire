@@ -79,6 +79,7 @@ export const MIRE = {
   blastCore: .7,      // share of a hex's mass a blast kills at its centre (falls off to the edge; x radius)
   throwMax: 60,       // creatures one blast throws clear of its core
   trample: 4,         // creatures a moving tracked hull crushes a half second
+  rot: 1.25,          // fb/mire (2026-12-28): pace on a hive's rot (horde.js blight map; the strains too: mireStrains.js)
 };
 
 // obstacle heights (tenths of a layer)
@@ -224,6 +225,8 @@ export function mireClear(game, h) {
   if (h.mv?.list) h.mv.list.length = 0;   // the moves in progress go with it (mireMoves.js)
   if (h.moves) h.moves.length = 0;
   m.mvN = 0;
+  // fb/mire: the strains (mireStrains.js) walk with the wave and go with it
+  if (h.st) { for (const s of h.st.list) { const u = game.units.get(s.uid); if (u) game.units.delete(u.id); } h.st.list.length = 0; h.st.sg.length = 0; }
 }
 
 // ------------------------------------------------------------------ adding mass
@@ -395,6 +398,7 @@ function pushInto(m, t, n, amt, L) {
 function advect(game, h, m) {
   const D = m.D, ACT = m.ACT, tick = game.tickN, every = MIRE.coldEvery;
   const lvl = h.mSpeed || 1;
+  const blight = h.blight || null;
   const n0 = m.nAct;
   for (let i = 0; i < n0; i++) {
     const t = ACT[i];
@@ -418,7 +422,8 @@ function advect(game, h, m) {
     m.F[t] = dir;
     let budget = avail;
     if (dir < 6) {
-      const pace = m.PACE[t] * (m.OBS[t] === OBS_WIRE ? .5 : 1) * (L > 1.5 ? .75 : 1) * lvl * (mv & 8 ? MOVE_RUN : 1);
+      // fb/mire (2026-12-28): the hives' rot is the Mire's own ground: it runs faster there (MIRE.rot; troops push the rot back)
+      const pace = m.PACE[t] * (m.OBS[t] === OBS_WIRE ? .5 : 1) * (L > 1.5 ? .75 : 1) * lvl * (mv & 8 ? MOVE_RUN : 1) * (blight !== null && blight[t] ? MIRE.rot : 1);
       const frac = Math.min(.8, MIRE.speed * pace * dt / HEX);
       const want = avail * frac;
       const n = NB[t * 6 + dir];

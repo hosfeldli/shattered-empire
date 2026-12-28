@@ -34,6 +34,7 @@ import { centerOf, distance, dxBetween, tileAt, wrapX, TILE_X, TILE_Z } from './
 import { emit } from './combat.js';
 import { UNIT_KEYS, makeUnit } from './unitShape.js';
 import { Diplomacy } from './diplomacy.js';
+import { ACTION_UNITS } from './actionDefinitions.js';
 import {
   BLIGHT_MODES, CREATURES, HORDE, HORDE_COLOR, HORDE_NAME, HORDE_OBJECTIVE, breatherSeconds, capFor, difficultyOf,
   hordeLevel, hordeScale, isHordeType, isSurge, rosterBodies, scoreMultiplier, wavePoints, wormCount,
@@ -47,7 +48,9 @@ import { bountyScale, directed, directorSample, directorSize, directorState, nig
 import { hash2 } from './rng.js';
 // blightally (2026-12-22): a fallen ally hands over (hordeAllies.js); breather rewards, pick one of three (hordeRewards.js)
 import { alliesSample } from './hordeAllies.js';
-import { offerRewards, rewardsStep, rewardsWire, settleRewards } from './hordeRewards.js';
+import { offerRewards, rewardsWire, settleRewards } from './hordeRewards.js';
+// fb/mire (2026-12-28): the Mire's strains (mireStrains.js): Brutes and Spitters born at the hives, walking with the tide
+import { STRAIN_KINDS, strainHooks, strainStep, strainsFor, strainsLeft, strainsSpawn, strainWorth } from './mireStrains.js';
 
 export { HORDE_OBJECTIVE, isHordeType, PROFILE };
 const HORDE_TEAM = 11;
@@ -69,6 +72,7 @@ import { spireHooks, spireStep, spireWire } from './mireSpires.js';
 // the Mire's moves (miremoves, 2026-12-22, mireMoves.js): flank surges, breach piles, tendril lunges, tar volleys
 import { movesHooks, movesPlan, movesStep, movesWire } from './mireMoves.js';
 movesHooks(wound);
+strainHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, bh, true), wound);
 spireHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, bh, true), wound);
 const TIER_RAMP = 15;                // co-op modes: a hard tier's wave budget reaches its full size at this wave (budgetOf)
 const MIRE_CHUNK = 250;              // a Mire wave's roster entries (creatures each): groups and the burrowing share split on them
@@ -122,8 +126,11 @@ export function setupHorde(game, options = {}) {
     dir: null, bm: 1, endless, relieved: 0,
     mv: null,   // the Mire's moves (mireMoves.js): the wave's plan, the live moves, what was announced, the record
     // blightally (2026-12-22): fallen allies' estates (hordeAllies.js) and the breather rewards (hordeRewards.js)
-    bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], barrages: [], shells: [],
+    bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [],
     night: 0,   // blightatmo (2026-12-22): the next wave (the current one, during a wave) comes after dark (hordeDirector.nightFor)
+    st: null,   // fb/mire (2026-12-28): the strains (mireStrains.js)
+    beat: 0,    // fb/mire: the wave's beats announced so far (1 the main body, 2 the crest: spawnGroups)
+    pushTold: 0,   // fb/mire: the rot pushback was explained (hiveStep)
   };
   const h = game.horde;
   directorState(h);
@@ -322,7 +329,7 @@ export function restoreHorde(game, data, units = null) {
   const defaults = { mode: 'survival', diff: 'veteran', outbreak: null, waveLimit: 0, clockAt: 0, squad: 1, teams: [0], spite: {}, killsAt: {}, lostAt: 0,
     regrow: 0, heart: 0, heartStage: 0, heartPrev: 0, final: 0, receding: [], outcome: null, lanes: [], next: [], cur: [], cx: 0, cz: 0,
     blaze: [], blazeVer: 0, slowed: [], mHp: 1, mDmg: 1, mSpeed: 1, worms: [], wormSeq: 0, dir: null, bm: 1, endless: 0, relieved: 0,
-    bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], barrages: [], shells: [], mv: null, night: 0 };
+    bequest: {}, allyInc: {}, handovers: [], offers: {}, picks: [], mv: null, night: 0, st: null, beat: 0, pushTold: 0 };
   for (const [k, v] of Object.entries(defaults)) if (!(k in h)) h[k] = v;
   // the save bug (REQUESTS.md, 2026-12-12): the version and The Blight's civ index must survive any save, also one that
   // lost them (written by an older build, or by a tool that copied the state without them): the civ is the one flagged
@@ -399,7 +406,6 @@ export function hordeStep(game) {
   // the director's income average, and between waves the next wave's preview (the HUD's "next wave" count)
   if (directorSample(game, h) && h.phase !== 'wave') h.dir.nx = previewNext(game, h, time);
   alliesSample(game, h);          // each seat's income average (a fallen ally's stipend: hordeAllies.js)
-  rewardsStep(game, h);           // breather rewards: the barrages fire, their shells land (hordeRewards.js)
   blazeStep(game, h, time);
   fieldsTick(game, h);            // the shared flow fields on their cadence (hordeCreatures.js)
   const p0 = PROFILE.on ? performance.now() : 0;
@@ -408,6 +414,7 @@ export function hordeStep(game) {
   movesStep(game, h);             // the Mire's moves: tells, flank surges, breach piles, lunges, volleys (mireMoves.js)
   wormStep(game, h);              // the Worm: gathers, leaps, splashes, burrows (mireWorm.js)
   spireStep(game, h);             // Spore Spires: grow under aircraft, lob globs at them (mireSpires.js)
+  strainStep(game, h);            // the strains: Brutes smash the line, Spitters lob tar over it (mireStrains.js)
   slowedStep(game, h);
   recount(h);
   if (h.count > h.stats.peak) h.stats.peak = h.count;
@@ -458,7 +465,7 @@ function phaseStep(game, h, time) {
   // a wave: over when everything it brought is dead, or after its time limit (stragglers stay on the field)
   let left = 0;
   for (const g of h.groups) left += rosterBodies(g.units);
-  left += Math.round(mireTotal(h)) + wormsLeft(h);   // everything alive in the Mire's field belongs to this wave (and its worms)
+  left += Math.round(mireTotal(h)) + wormsLeft(h) + strainsLeft(h);   // everything alive in the Mire's field belongs to this wave (its worms, its strains)
   // The Tide has no time limit, but a straggler wedged somewhere (a pocket of the Mire in a dead end) must not hold the win
   // hostage: past 1.5 normal limits with at most a handful left (3, or 3 % of the wave), it counts as held
   const tideHeld = h.waveLimit >= NO_LIMIT && left > 0 && left <= Math.max(3, Math.ceil(h.waveTotal * .03))
@@ -535,7 +542,7 @@ function startWave(game, h, time) {
   let total = 0;
   for (const front of fronts) {
     // the wave's creatures in entries of MIRE_CHUNK ([[blight_mire, n], ...])
-    const roster = sized ? chunks(sized) : mireRoster(h.wave, front.players ?? planPlayers(game, h), budgetMul * (front.spite ?? 1));
+    let roster = sized ? chunks(sized) : mireRoster(h.wave, front.players ?? planPlayers(game, h), budgetMul * (front.spite ?? 1));
     for (let i = roster.length - 1; i > 0; i--) { const j = Math.floor(game.rng() * (i + 1)); const t = roster[i]; roster[i] = roster[j]; roster[j] = t; }
     // burrowing ambush: from wave HORDE.burrowFrom a share of the wave tunnels up close to a base of this front
     let burrow = [];
@@ -543,13 +550,23 @@ function startWave(game, h, time) {
     const src = front.sources;
     // a wave comes as 1-3 bodies (lanes), from as many sources
     const lanes = Math.max(1, Math.min(3, src.length, 1 + Math.floor(roster.length / 12)));
-    const size = Math.max(4, Math.ceil(roster.length / Math.max(lanes, Math.ceil(roster.length / 10))));
-    const count = Math.max(1, Math.ceil(roster.length / size));
+    let size = Math.max(4, Math.ceil(roster.length / Math.max(lanes, Math.ceil(roster.length / 10))));
+    let count = Math.max(1, Math.ceil(roster.length / size));
+    // fb/mire: from BEATS.from a wave comes in beats (a vanguard, the main body, the crest): at least four groups, the
+    // roster split finer when it is a few big entries
+    const beats = h.wave >= BEATS.from && count < 4 && rosterBodies(roster) >= 80;
+    if (beats) {
+      if (roster.length < 4) { const n = rosterBodies(roster); roster = [0, 1, 2, 3].map((i) => [MIRE_TYPE, Math.floor(n * (i + 1) / 4) - Math.floor(n * i / 4)]); }
+      count = 4;
+    }
     const start = Math.floor(game.rng() * Math.max(1, src.length));
+    const g0 = groups.length;
     for (let g = 0; g < count; g++) {
       const s = src[(start + (g % lanes)) % src.length];
-      groups.push({ at: r2(time + window * g / count), kind: s.hive ? 'hive' : 'edge', hive: s.hive || 0, x: s.x, z: s.z, lane: g % lanes, ln: s.ln ?? -1, team: front.team, units: roster.slice(g * size, (g + 1) * size) });
+      const [beat, at] = beatOf(h.wave, g, count, window);
+      groups.push({ at: r2(time + at), kind: s.hive ? 'hive' : 'edge', hive: s.hive || 0, x: s.x, z: s.z, lane: g % lanes, ln: s.ln ?? -1, team: front.team, units: beats ? roster.slice(Math.floor(g * roster.length / count), Math.floor((g + 1) * roster.length / count)) : roster.slice(g * size, (g + 1) * size), beat });
     }
+    strainsPlan(h, groups, g0);
     // a surge wave brings the Worm (wormCount; The Tide two more): its mass pours out with the wave and it gathers there (mireWorm.js)
     const worms = Math.round((wormCount(h.wave) + (relief ? BLIGHT_MODES.survival.reliefWorms : tide ? BLIGHT_MODES.holdout.tideWorms : 0)) * (front.share < 1 ? Math.max(.5, front.share) : 1));
     for (let b = 0; b < worms; b++) {
@@ -577,7 +594,12 @@ function startWave(game, h, time) {
   const head = relief ? 'The last stand' : tide ? 'The Tide' : h.final ? `Wave ${h.wave} of ${h.final}` : `Wave ${h.wave}`;
   const bosses = groups.filter((g) => g.boss).length;
   const boss = bosses ? `, ${bosses === 1 ? 'The Worm' : `${bosses} Worms`}` : '';
-  const text = `${head}: ${h.waveTotal.toLocaleString('en-US')} creatures${boss}${where ? h.lanes.length ? ` through ${where}` : ` from the ${where}` : ''}.`;
+  // fb/mire: the strains the hives send with it (strainsPlan)
+  let brutes = 0, spitters = 0;
+  for (const g of groups) if (g.st) { brutes += g.st[0] || 0; spitters += g.st[1] || 0; }
+  const strains = (brutes ? `, ${brutes} Brute${brutes === 1 ? '' : 's'}` : '') + (spitters ? `, ${spitters} Spitter${spitters === 1 ? '' : 's'}` : '');
+  h.beat = 0;
+  const text = `${head}: ${h.waveTotal.toLocaleString('en-US')} creatures${boss}${strains}${where ? h.lanes.length ? ` through ${where}` : ` from the ${where}` : ''}.`;
   if (h.mode === 'outbreak') {
     for (const c of live) game.notify(c.id, `The Blight is on the move${where ? ` from the ${where}` : ''}.`, { kind: 'warning', level: 'major', title: 'Blight outbreak' });
   } else {
@@ -757,7 +779,14 @@ function spawnGroups(game, h, time) {
     // the group rises out of the ground (within the live budget; the rest waits at its point and pours in later)
     const spawned = pourGroup(game, h, g);
     if (g.worm && spawned) wormAt(h, g.worm, g.x, g.z);   // the Worm gathers where its mass rose
-    if (spawned && !g.poured) { g.poured = 1; const tile = tileAt(g.x, g.z); emit(game, { k: 'horde', o: g.kind === 'burrow' ? 'burrow' : 'spawn', a: tile, b: tile, bx: r3(g.x), bz: r3(g.z), d: rosterBodies(g.units) + spawned }); }
+    if (spawned && !g.poured) {
+      g.poured = 1;
+      const tile = tileAt(g.x, g.z);
+      emit(game, { k: 'horde', o: g.kind === 'burrow' ? 'burrow' : 'spawn', a: tile, b: tile, bx: r3(g.x), bz: r3(g.z), d: rosterBodies(g.units) + spawned });
+      // fb/mire: the wave's beats (beatOf): the main body and the crest announce themselves as they rise
+      if (g.beat > h.beat && g.beat > 0) { h.beat = g.beat; emit(game, { k: 'horde', o: 'beat', a: tile, b: tile, bx: r3(g.x), bz: r3(g.z), d: g.beat }); }
+      strainsSpawn(game, h, g);   // the strains it carries step out of the pool (mireStrains.js)
+    }
     if (!g.units.length) { h.groups.splice(i, 1); i--; }
   }
 }
@@ -774,6 +803,45 @@ function mireRoster(wave, players, budgetMul) {
 /** The wave curve's size in creatures (hordeDefs.wavePoints x the multipliers x MIRE.perPoint). */
 function mireCount(wave, players, budgetMul) {
   return Math.max(20, Math.round(wavePoints(wave, players) * budgetMul * MIRE.perPoint));
+}
+
+/**
+ * fb/mire (2026-12-28): a wave builds in three beats instead of a flat stream. Of its `count` groups the first fifth is
+ * the vanguard (thin streams that make first contact), the next half the main body (with the strains), the rest the
+ * crest (the heaviest push, with the last brutes) that lands after the defence has spent itself on the main body.
+ * Returns [beat 0-2, seconds after the wave's start]. Before wave 3 a wave comes as one body (beat 1, the old spread).
+ */
+export const BEATS = { from: 3, vanguard: .2, main: .72, span: 1.7, mainAt: .42, crestAt: 1 };
+export function beatOf(wave, g, count, window) {
+  if (wave < BEATS.from || count < 3) return [1, window * g / count];
+  const f = g / count, W = window * BEATS.span, B = BEATS;
+  if (f < B.vanguard) return [0, W * f * .4];
+  if (f < B.main) return [1, W * (B.mainAt + (f - B.vanguard) / (B.main - B.vanguard) * .3)];
+  return [2, W * (B.crestAt + (f - B.main) / (1 - B.main) * .2)];
+}
+
+/**
+ * fb/mire: the strains of a front's groups (from index g0): every living hive (or the Heart) that feeds the wave sends
+ * its share (mireStrains.strainsFor). Brutes go with the main body and the crest, spitters with the main body, each from
+ * a group that rose at a hive; its worth in creatures comes off that group's mass. g.st = [brutes, spitters].
+ */
+function strainsPlan(h, groups, g0) {
+  const nests = new Set();
+  const hiveGroups = [];
+  for (let i = g0; i < groups.length; i++) if (groups[i].hive > 0) { nests.add(groups[i].hive); hiveGroups.push(groups[i]); }
+  if (!hiveGroups.length) return;
+  const want = strainsFor(h, h.wave, nests.size);
+  for (let ki = 0; ki < STRAIN_KINDS.length; ki++) {
+    const pool = hiveGroups.filter((g) => (ki === 0 ? g.beat >= 1 : g.beat === 1));
+    const list = pool.length ? pool : hiveGroups;
+    for (let k = 0; k < want[ki]; k++) {
+      const g = list[k % list.length];
+      (g.st ??= [0, 0])[ki]++;
+      // its worth off the group's mass (never below a token stream)
+      let worth = strainWorth(STRAIN_KINDS[ki]);
+      for (const e of g.units) { const take = Math.min(worth, Math.max(0, e[1] - 20)); e[1] -= take; worth -= take; if (worth <= 0) break; }
+    }
+  }
 }
 
 /** n creatures as roster entries of MIRE_CHUNK. */
@@ -1046,7 +1114,21 @@ function hiveStep(game, h, time) {
     const u = game.units.get(v.id);
     if (!u) continue;
     if (u.hp < u.maxHp && time - u.lastCombat > 4) { u.hp = Math.min(u.maxHp, u.hp + u.maxHp * .01); if (v.heart) h.heartPrev = u.hp; }
-    const r = Math.min(maxR + (v.heart ? 2 : 0), HORDE.blightRadius.start + (v.heart ? 1 : 0) + Math.floor((time - v.born) / HORDE.blightRadius.grow));
+    // fb/mire (2026-12-28): pushback. Armed troops standing on a hive's rot hold it back: every ROT_PUSH.every seconds they
+    // hold it the rot shrinks a hex (its growth clock is set back a step), and it grows back from there once they leave
+    if (!v.heart && pushers(game, h, v) >= ROT_PUSH.units) {
+      v.push = (v.push || 0) + 1;
+      if (v.push >= ROT_PUSH.every && v.r > 0) {
+        v.push = 0;
+        v.born = r2(time - (v.r - 1 - HORDE.blightRadius.start) * HORDE.blightRadius.grow);   // the clock that reads one hex less now
+        emit(game, { k: 'horde', o: 'recede', a: v.tile, b: v.tile, bx: r3(v.x), bz: r3(v.z), r: Math.max(0, v.r - 1), ty: 'push' });
+        if (!h.pushTold) {
+          h.pushTold = 1;
+          for (const c of livePlayers(game)) game.notify(c.id, 'Your troops are pushing back the rot round a hive. The Mire runs faster on rot: hold the ground and it shrinks, leave and it grows back. Burn the hive to end it.', { kind: 'info', level: 'minor', title: 'Rot pushed back', tile: v.tile });
+        }
+      }
+    } else v.push = 0;
+    const r = Math.max(0, Math.min(maxR + (v.heart ? 2 : 0), HORDE.blightRadius.start + (v.heart ? 1 : 0) + Math.floor((time - v.born) / HORDE.blightRadius.grow)));
     if (r !== v.r) { v.r = r; changed = true; }
   }
   // burned nests: the rot shrinks a hex a second until it is gone
@@ -1057,6 +1139,25 @@ function hiveStep(game, h, time) {
     g.r = r; changed = true;
   }
   if (changed) refreshBlight(game, h);
+}
+
+/** fb/mire: troops push a hive's rot back (hiveStep): this many armed ground units on it, for `every` seconds a hex. */
+export const ROT_PUSH = { units: 2, every: 4 };
+const PUSH_NEAR = [];
+/** Armed player ground units standing on hive v's rot (within its radius, in world units, of the hive). */
+function pushers(game, h, v) {
+  const reach = (v.r + .5) * 1.73;
+  const near = game.targets.query(v.x, v.z, reach, PUSH_NEAR);
+  let n = 0;
+  for (let i = 0; i < near.length; i++) {
+    const u = near[i];
+    if (!u.isUnit || u.hp <= 0 || u.inside || u.owner === h.civ) continue;
+    const c = game.civs[u.owner], d = ACTION_UNITS[u.type];
+    if (!c || c.horde || c.isRebel || !d || d.air || !d.weapon) continue;
+    if (Math.hypot(dxBetween(v.x, u.x), u.z - v.z) <= reach) n++;
+  }
+  PUSH_NEAR.length = 0;
+  return n;
 }
 
 /** ±1 hex of deterministic jitter per tile (the same rule on the client: docs/blight/DESIGN.md §5). */
