@@ -79,6 +79,20 @@ vehicle and one per close wheel.
 **Verify**: drive a tank column cross-country at tactical and close zoom: hulls ride and rock gently, road wheels bob
 and visibly turn (and counter-turn on a pivot).
 
+## 6. Mire creature movement (jank 28): done (within the instanced job)
+**Cause**: on open ground the bodies glided along the flow at one steady speed on one steady gait (a conveyor), the
+VAT's `wade` clip was never used, and in the heap the "shoving" quarter just ran in place.
+**Changed** (`Runtime/Horde/MireBodies.cs`, the Burst body job only; same instance format and shader):
+- surge: each flowing body lunges and checks in its own rhythm (speed swings between ~0.2x and ~1.8x its mean, the
+  distance covered unchanged), its gait rate following the speed, the nose dipping and a small hop off the ground in
+  each lunge;
+- crawl: a third of the thin-ground bodies crawl low and slower on the climbing clip;
+- swim / splash: over half the heap's shovers swim on the `wade` clip, diving into the tar and breaking the surface in
+  arcs (nose up coming out, nose down going in, hidden under the slick between arcs). No particle splash was added:
+  the break-out arcs carry it; a droplet burst would need a hook into EffectsRenderer per body and was left out.
+**Verify**: a Blight match at close and battle zoom: thin streams surge in waves rather than glide, crawlers mixed
+in, and dense heaps churn with bodies porpoising through the slick.
+
 ## Release notes
 ### Interface
 - Group order lines no longer cross in a tangle: units take the slots that keep their paths apart, march in lanes side by side instead of all funnelling onto one leader's line, and big selections draw thinner, cleaner route lines.
@@ -89,3 +103,5 @@ and visibly turn (and counter-turn on a pivot).
 - Units ordered through a city gate as it falls now drive on into the city instead of stopping short at the wall, and orders re-plan through any wall or gate that opens on their way.
 ### Visuals
 - Tanks and other vehicles now ride their suspension over rough ground, rocking and bouncing as they drive, and tank road wheels visibly turn as the tracks run.
+### Blight
+- Mire creatures move with more life: they surge forward in lunges instead of gliding, some crawl low along the ground, and bodies in the dense tar dive under and burst back out of the surface.
