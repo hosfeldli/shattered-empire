@@ -301,7 +301,7 @@ namespace SE.Runtime.UI
                 InputFacade.KeyLabel("camera_1") + "–" + InputFacade.KeyLabel("camera_4") + " recall camera bookmarks (Ctrl saves one). Keys are in Controls.", "se-settings-note", c);
             UiKit.SettingRow("Check for updates on startup", UiKit.Switch(Updater.CheckOnStartup, v => Updater.CheckOnStartup = v), c);
             UiKit.SettingRow("Share diagnostics", UiKit.Switch(GameSettings.ShareDiagnostics, v => GameSettings.ShareDiagnostics = v), c);
-            UiKit.Text("Sends anonymous performance, system and match statistics to the game server to help fix bugs and lag. No names or accounts.", "se-settings-note", c);
+            UiKit.Text("Sends anonymous performance, system and match statistics to the game server to help fix bugs and lag, and a crash report (system, settings and the end of the game's log, with names removed) after a crash. No names or accounts.", "se-settings-note", c);
         }
 
         void CameraTab(VisualElement c)

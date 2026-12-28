@@ -11,6 +11,7 @@ namespace SE.Runtime.App
 
         void TelemetryFrame(double frameMs, double mainMs)
         {
+            CrashReportFrame(frameMs);   // GameBootstrap.CrashReport.cs (a no-op in automated runs)
             if (phase == Phase.Stress || perfRunning || opts == null || opts.Has("review")) return;
             telemetry ??= new ClientTelemetry();
             bool inMatch = phase == Phase.Playing && session != null && session.Ready;

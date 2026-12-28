@@ -7,7 +7,8 @@
 //  * every row carries the COMMON columns (version filters, match id, event and ingest time);
 //  * no names, emails, IP addresses or Steam ids: players are an anonymous install id plus a seat index.
 
-export const SCHEMA_VERSION = 3;   // v2 (2026-11-19): overrun, resync / congestion, spectator and wire bytes, AI plans, client snapshot timings
+export const SCHEMA_VERSION = 4;   // v4 (2026-12-28): client_crashes (native crash / unclean exit reports) and server_instance_minute crash counts
+// v2 (2026-11-19): overrun, resync / congestion, spectator and wire bytes, AI plans, client snapshot timings
 // v3 (2026-11-19, Pass 7): route memo hits / reasons / callers, nav counters, sub-timings, AI plan time per seat, GC by kind,
 // bytes by message kind, deflate sample; client main / render thread, present wait, player-loop phases, render counters,
 // object counts, post-match time
@@ -103,6 +104,7 @@ export const TABLES = {
       f('rows_rejected', 'INT64', 'rows BigQuery rejected (minute)'), f('flush_failures', 'INT64', 'failed insert requests (minute)'), f('bytes_sent', 'INT64', 'request bytes to BigQuery (minute)'),
       f('client_rows', 'INT64', 'client rows accepted (minute)'), f('client_rows_refused', 'INT64', 'client rows refused by validation or rate limits (minute)'),
       f('client_optouts', 'INT64', 'sessions that reported diagnostics turned off (anonymous count, minute)'),
+      f('client_crashes', 'INT64', 'v4: crash reports accepted (minute)'), f('client_crashes_refused', 'INT64', 'v4: crash reports refused by validation, duplicates or rate limits (minute)'),
     ] },
   match_lifecycle: {
     source: 'server', description: 'Match created / started / restored / parked / ended / abandoned, with every setting.',
@@ -208,6 +210,44 @@ export const TABLES = {
       f('kind', 'STRING', 'exception, error, assert'), f('message', 'STRING', 'first 300 chars, user paths scrubbed'), f('stack_hash', 'STRING', 'hash of the stack trace'),
       f('top_frame', 'STRING', 'first stack line'), f('count', 'INT64', 'occurrences folded into this row'), f('in_match', 'BOOL', 'during a match'),
     ] },
+  // v4 (2026-12-28): one row per crash report, sent once by the next launch after a native crash (Unity's Crashes\Crash_*
+  // folder) or an unclean exit (the session marker was never cleared). Only kind 'crash' telemetry messages write it
+  // (source 'crash', not 'client': ordinary client rows cannot), validated and rate-limited per install. Never a dump.
+  client_crashes: {
+    source: 'crash', description: 'Client crash reports: native crashes and unclean exits, sent by the next launch (scrubbed, no dumps).',
+    fields: [
+      f('report_id', 'STRING', '32 hex digits, unique per incident (the client and the server both drop repeats)'),
+      f('kind', 'STRING', 'native_crash (Unity crash folder), unclean_exit (killed, hung, power loss: no crash folder)'),
+      f('crash_time', 'TIMESTAMP', 'when it crashed: error.log time, else the crash folder time, else the last heartbeat'),
+      f('session_start', 'TIMESTAMP', 'when the crashed session started'), f('session_s', 'FLOAT64', 'how long the session had run'),
+      f('last_alive_s', 'FLOAT64', 'seconds between the last heartbeat (written every 10 s) and crash_time'),
+      f('in_match', 'BOOL', 'a live match was on screen'), f('match_mode', 'STRING', 'ai, pvp, observe, sandbox, join, spectate, rejoin'),
+      f('match_s', 'FLOAT64', 'seconds the match had been on screen'), f('spectator', 'BOOL', 'spectating'),
+      f('build_date', 'STRING', 'build_id.txt date='), f('unity_version', 'STRING', 'engine'), f('debug_build', 'BOOL', 'development build'),
+      f('exception_code', 'STRING', 'e.g. 0xc0000005'), f('exception_type', 'STRING', 'e.g. Access Violation'),
+      f('fault_module', 'STRING', 'module the crash happened in (UnityPlayer.dll, nvwgf2umx.dll, GameAssembly.dll, mono-2.0-bdwgc.dll...)'),
+      f('fault_offset', 'STRING', 'address in that module as error.log gives it'),
+      f('stack_hash', 'STRING', 'hash of the exception code, the faulting module and the top frames without addresses'),
+      f('top_frame', 'STRING', 'first native frame (module!symbol)'), f('frames', 'STRING', 'top native stack frames (module!symbol)', 'REPEATED'),
+      f('memory_in_use_pct', 'INT64', 'physical memory in use at the crash (error.log)'), f('memory_free_mb', 'INT64', 'free physical memory at the crash (error.log)'),
+      f('oom', 'BOOL', 'out-of-memory signs: an allocation failure in the log, a low-memory event or memory nearly full'),
+      f('oom_signs', 'STRING', 'what suggested it', 'REPEATED'),
+      f('quality', 'STRING', 'quality preset'), f('resolution', 'STRING', 'WxH'), f('fullscreen', 'STRING', 'fullscreen mode'), f('vsync', 'INT64', 'vSyncCount'),
+      f('target_fps', 'INT64', 'targetFrameRate'), f('battle_detail', 'INT64', 'Settings battle detail 0-3'),
+      f('gpu_model', 'STRING', 'graphics device'), f('gpu_vendor', 'STRING', 'vendor'), f('gpu_driver', 'STRING', 'graphics API version string (holds the driver version on D3D)'),
+      f('gpu_vram_mb', 'INT64', 'graphics memory'), f('graphics_api', 'STRING', 'D3D11, D3D12, Vulkan...'),
+      f('cpu_model', 'STRING', 'processor'), f('cpu_cores', 'INT64', 'logical cores'), f('ram_mb', 'INT64', 'system memory'), f('os', 'STRING', 'operating system'),
+      f('last_fps', 'FLOAT64', 'FPS over the last 10 s sample'), f('last_working_set_mb', 'FLOAT64', 'process working set at the last sample'),
+      f('last_alloc_mb', 'FLOAT64', 'Unity total allocated at the last sample'), f('last_mono_mb', 'FLOAT64', 'managed heap at the last sample'),
+      rec('samples', 'the last 10 s samples before the crash (oldest first)', [f('t_s', 'FLOAT64', 'seconds since the session started'), f('fps', 'FLOAT64', 'FPS'),
+        f('frame_ms_max', 'FLOAT64', 'longest frame'), f('working_set_mb', 'FLOAT64', 'working set'), f('alloc_mb', 'FLOAT64', 'Unity total allocated'),
+        f('reserved_mb', 'FLOAT64', 'Unity total reserved'), f('mono_mb', 'FLOAT64', 'managed heap'), f('gfx_mb', 'FLOAT64', 'graphics driver memory Unity allocated'), f('in_match', 'BOOL', 'in a live match')]),
+      rec('recent_errors', 'the last errors and exceptions the session logged', [f('t_s', 'FLOAT64', 'seconds since the session started'),
+        f('type', 'STRING', 'error, exception, assert'), f('message', 'STRING', 'first 300 chars, scrubbed'), f('top_frame', 'STRING', 'first stack line')]),
+      f('log_source', 'STRING', 'crash_folder (the Player.log Unity copied) or player_prev (Player-prev.log)'),
+      f('log_tail', 'STRING', 'the last ~300 lines of that log, scrubbed (user names, machine name, emails, addresses)'),
+      f('details', 'STRING', 'JSON: anything else'),
+    ] },
 };
 
 // tables whose rows the client may send (everything else is server-only)
@@ -224,7 +264,7 @@ export function tableResource(project, table) {
     description: `${t.description} Schema v${SCHEMA_VERSION}.`,
     schema: { fields: fieldsOf(table) },
     timePartitioning: { type: 'DAY', field: 'event_time', expirationMs: String(PARTITION_EXPIRATION_MS) },
-    clustering: { fields: [t.source === 'client' ? 'client_version' : 'server_version', 'match_id'] },
+    clustering: { fields: [t.source === 'server' ? 'server_version' : 'client_version', 'match_id'] },
     labels: { app: 'shattered-empires', kind: 'telemetry' },
   };
 }
@@ -248,4 +288,12 @@ JOIN (SELECT install_id, client_version, ANY_VALUE(gpu_model) AS gpu_model, ANY_
   USING (install_id, client_version)
 WHERE m.in_match AND m.env = 'prod'
 GROUP BY s.client_version, s.gpu_model, s.graphics_api`,
+  // v4: crashes by build, kind, faulting module and stack (tools/crash-report.mjs prints the same grouping)
+  v_client_crashes_by_stack: `
+SELECT client_version, kind, fault_module, exception_code, stack_hash, ANY_VALUE(top_frame) AS top_frame, COUNT(*) AS crashes,
+  COUNT(DISTINCT install_id) AS installs, COUNTIF(in_match) AS in_match, COUNTIF(oom) AS oom, ROUND(AVG(session_s) / 60, 1) AS session_min_avg,
+  ARRAY_AGG(DISTINCT gpu_model IGNORE NULLS LIMIT 5) AS gpus, MIN(crash_time) AS first_seen, MAX(crash_time) AS last_seen
+FROM \`{project}.${DATASET}.client_crashes\`
+WHERE env = 'prod'
+GROUP BY client_version, kind, fault_module, exception_code, stack_hash`,
 };
