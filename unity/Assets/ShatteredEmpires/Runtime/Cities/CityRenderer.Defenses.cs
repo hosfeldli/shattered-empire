@@ -404,7 +404,7 @@ namespace SE.Runtime.Cities
                 case TurretKind.Artillery: amount = .055f; settle = 4f; break;
                 case TurretKind.Fortress: amount = .04f; settle = 5.5f; break;
                 case TurretKind.AntiTank: amount = .03f; settle = 6.5f; break;
-                case TurretKind.AntiAir: amount = .012f; settle = 12f; break;
+                case TurretKind.AntiAir: amount = .004f; settle = 12f; break;   // aircombat: a missile launch jolts the tubes (no gun recoil)
                 default: amount = .006f; settle = 18f; break;   // machine gun: a shudder
             }
             if (age < 0f || age > 6f / settle) return 0f;

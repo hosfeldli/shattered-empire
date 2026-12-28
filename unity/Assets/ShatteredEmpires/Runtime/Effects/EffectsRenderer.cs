@@ -521,7 +521,7 @@ namespace SE.Runtime.Effects
             craters.Clear(); ClearFieldCraters(); wrecks.Clear(); ClearDecals(); missileBodies?.Clear(); missileBodies?.MarkDirty(); BeginShells(); EndShells();
             ClearDestruction(); ClearFlagRaises(); ClearTracks(); ClearFoxholes(); ClearDamage();
             alphaRing.Clear(); alphaLong.Clear(); addRing.Clear(); addLong.Clear();
-            flightCount = waveCount = waveVertexCount = 0;
+            flightCount = waveCount = waveVertexCount = 0; aaMissileCount = 0;
             mushroomCount = distortionCount = 0;
             ClearTerrainShocks();
             ClearWildfire(); ClearFallingTrees(); ClearBlightFx();

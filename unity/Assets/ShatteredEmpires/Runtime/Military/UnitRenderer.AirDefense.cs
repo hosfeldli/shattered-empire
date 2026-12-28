@@ -27,10 +27,10 @@ namespace SE.Runtime.Military
         /// (Unity axes: x right, y up, z forward; model units).</summary>
         static readonly float3 AdRing = new float3(0, .345f, -.06f), AdTrunnion = new float3(0, .088f, .035f), AdRadar = new float3(0, .215f, -.19f);
         /// <summary>The barrels' lateral offset and the muzzle along them, from the trunnion axis (model units).</summary>
-        const float AdGunX = .205f, AdMuzzleZ = .548f;
+        const float AdGunX = .205f, AdMuzzleZ = .318f;   // aircombat 2026-12-28: the launch boxes' front face (was the gun muzzles, .548)
         /// <summary>Gun elevation (rad): at rest (the merged LODs' baked pose too), the lowest and highest against aircraft,
         /// and against ground targets.</summary>
-        const float AdRest = 24f * Mathf.Deg2Rad, AdAirMin = 20f * Mathf.Deg2Rad, AdAirMax = 78f * Mathf.Deg2Rad, AdGround = 3f * Mathf.Deg2Rad;
+        const float AdRest = 30f * Mathf.Deg2Rad, AdAirMin = 20f * Mathf.Deg2Rad, AdAirMax = 78f * Mathf.Deg2Rad, AdGround = 3f * Mathf.Deg2Rad;
         /// <summary>The aircraft's height over the ground range is lifted half again before the angle is taken: at battle zoom a
         /// true 15 deg lay on a helicopter a few cells off foreshortens to nearly level, so the guns are drawn a touch steeper.</summary>
         const float AdAirLift = 1.5f;
@@ -81,7 +81,7 @@ namespace SE.Runtime.Military
             var swivel = math.mul(rot, quaternion.RotateY(yaw[slot] - turret[slot]));
             var ringAt = at + math.rotate(rot, AdRing * scale);
             // a burst kicks the guns back along their axis, then they run out again
-            float kick = shotAge >= 0f && shotAge < .35f ? Mathf.Exp(-shotAge * 13f) * .014f : 0f;
+            float kick = shotAge >= 0f && shotAge < .35f ? Mathf.Exp(-shotAge * 13f) * .004f : 0f;   // aircombat: a launch only jolts the boxes
             var gunRot = math.mul(swivel, quaternion.RotateX(-elev));
             var gunAt = ringAt + math.rotate(swivel, AdTrunnion * scale) - math.rotate(gunRot, new float3(0, 0, kick * scale));
             if (merged)

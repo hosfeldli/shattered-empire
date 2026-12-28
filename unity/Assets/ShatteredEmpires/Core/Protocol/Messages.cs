@@ -235,6 +235,9 @@ namespace SE.Core.Protocol
         public WorldPoint Origin, Destination;
         /// <summary>fb/upgrade1 (2026-12-28): on a 'hit', 'ra' 1 a reactive tile blew off the hull, 2 active protection shot a rocket down.</summary>
         public int Reactive;
+        /// <summary>aircombat (2026-12-28): on a 'flare' event, ch: the salvo is chaff (against a radar seeker), sp: it fooled the
+        /// missile; on a 'launch', sm: a SAM Launcher kit missile.</summary>
+        public bool Chaff, Fooled, Sam;
     }
 
     /// <summary>

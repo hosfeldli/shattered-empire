@@ -17,7 +17,8 @@ import { distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { moveGroup } from './actionOrders.js';
 import { cityAA } from './actionBases.js';
 import { emit } from './combat.js';
-import { loiterRadius, racetrackSize } from './actionFlight.js';
+import { rearmCountermeasures } from './countermeasures.js';
+import { BOMB_MARKS, loiterRadius, racetrackSize } from './actionFlight.js';
 import { stormGrounds, stormNoteDue } from './mapEvents.js';   // map events (2026-12-22): a storm event grounds aircraft under it
 
 export const AIR = {
@@ -70,7 +71,8 @@ export function airAccess(game, d, p) {
 // The state code in the unit snapshot's air array (own aircraft; other viewers see 0 grounded / 2 airborne).
 export const AIR_STATE = { grounded: 0, refuelling: 1, airborne: 2, returning: 3, dry: 4 };
 // Built-in AA of a headquarters whose city defenses were upgraded (the trigger is set by workstream B).
-export const CITY_AA = { weapon: 'airburst', range: 4.6, attack: 15, cooldown: 1.8 };
+// aircombat (2026-12-28): it launches radar-guided AA missiles (weapons.js 'airburst') every 3 s (was a flak volley every 1.8 s)
+export const CITY_AA = { weapon: 'airburst', range: 4.6, attack: 15, cooldown: 3 };
 
 const TAU = Math.PI * 2;
 const FIXED_WING = new Set(['fighter', 'bomber', 'jet_fighter']);
@@ -492,6 +494,7 @@ export function airStep(game, u) {
     } else {
       u.grounded = true; u.airBase = base.id; u.airOrder = null; u.target = 0; u.attack = null;
       u.airResume = current.resume || null;
+      rearmCountermeasures(u);   // aircombat 2026-12-28: a full flare and chaff dispenser again (countermeasures.js)
       // R14/R34: out of attack passes, it rearms on the ground: the service takes at least AIR.rearm seconds
       if (u.airRuns) { u.airRuns = 0; u.fuel = Math.min(u.fuel, full * (1 - AIR.rearm / AIR.refuelTime)); }
     }
@@ -706,8 +709,26 @@ export function areaPatrol(game, civ, group, p, radius) {
  * Fuel is owner-only (-1 otherwise). airctl 2026-12-28: slot 2 carries an area patrol's or escort's radius (x 10, 0 when
  * none) and slot 5 the escorted unit (escort) or the target (attack), -1 when none, so the client can draw the order.
  */
+// aircombat (2026-12-28): a bomber's bombing run on the wire, in the air array's slots 2 and 5 (radius and unit are a
+// patrol's and an escort's; a bomber flies neither while it bombs). Slot 2: -(1 + heading in mrad [0, 6283] + 10000 while
+// the bay is open on the run); slot 5: -(2 + round(x * 10) * 8192 + round(z * 10)), the run's aim point. Others see slot 2
+// only while the bay is open (the doors are visible), never the aim. 0 / -1: no run. The client draws the run line, the
+// release point and the stick's footprint for its own bomber (Commander.AirWing.cs), and the open bay for all.
+function bombRunSlots(u, own) {
+  if (u.type !== 'bomber' || u.grounded) return null;
+  const run = u.run, o = u.airOrder;
+  const h = run ? run.h : o && (o.kind === 'strike' || o.kind === 'attack') ? o.h : null;
+  if (h == null) return null;
+  const open = !!run && run.phase === 'run' && run.drop < BOMB_MARKS.length;
+  if (!own && !open) return null;
+  const code = -(1 + Math.round(((h % TAU) + TAU) % TAU * 1000) % 6284 + (open ? 10000 : 0));
+  const ax = run ? run.tx : o?.point?.x, az = run ? run.tz : o?.point?.z;
+  return [code, own && ax != null ? -(2 + Math.max(0, Math.round(ax * 10)) * 8192 + Math.max(0, Math.min(8191, Math.round(az * 10)))) : -1];
+}
+
 export function airWire(u, own, game = null) {
-  if (!own) return [u.grounded ? AIR_STATE.grounded : AIR_STATE.airborne, -1, 0, -1, -1, -1, 0];
+  const bomb = u.type === 'bomber' ? bombRunSlots(u, own) : null;
+  if (!own) return [u.grounded ? AIR_STATE.grounded : AIR_STATE.airborne, -1, bomb ? bomb[0] : 0, -1, -1, -1, 0];
   if (ACTION_UNITS[u.type]?.kamikaze) { const o = u.airOrder, p = o?.point; return [u.grounded ? AIR_STATE.grounded : AIR_STATE.airborne, -1, 0, o ? AIR_MISSIONS.indexOf(o.kind) : -1, p ? tileAt(p.x, p.z) : -1, -1, 0]; }   // no fuel on one-way drones (-1: no fuel row)
   const full = maxFuel(game, u) || 1;
   const fuel = Math.round(255 * Math.max(0, Math.min(1, fuelOf(u, game) / full)));
@@ -717,7 +738,7 @@ export function airWire(u, own, game = null) {
   const point = o?.kind === 'route' ? o.route[0] : o?.point;
   const radius = o?.radius && (o.kind === 'patrol' || o.kind === 'escort') ? Math.round(o.radius * 10) : 0;
   const unit = o?.kind === 'escort' ? o.unit : o?.kind === 'attack' ? o.target : -1;
-  return [state, fuel, radius, o ? AIR_MISSIONS.indexOf(o.kind) : -1, point ? tileAt(point.x, point.z) : -1, unit ?? -1, o?.kind === 'route' ? o.route.length : 0];
+  return [state, fuel, bomb ? bomb[0] : radius, o ? AIR_MISSIONS.indexOf(o.kind) : -1, point ? tileAt(point.x, point.z) : -1, bomb ? bomb[1] : unit ?? -1, o?.kind === 'route' ? o.route.length : 0];
 }
 
 // ------------------------------------------------------------------ flak

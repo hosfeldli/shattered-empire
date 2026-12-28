@@ -28,6 +28,7 @@ import { menOf } from './actionUpgrades.js';
 import { unitHp } from './matchRules.js';   // Ticket 4: the match's unit health multiplier
 import { T } from './constants.js';
 import { researchFactor } from './ruinPerks.js';   // fb/ruinperks
+import { tryDecoy } from './countermeasures.js';   // aircombat 2026-12-28
 
 const VID = Object.fromEntries(WEAPON_KEYS.map((key, index) => [key, index]));
 const RES = ['materials', 'energy'];
@@ -246,7 +247,7 @@ function lob(game, shooter, target, weapon, damage, radius, flag, extra = {}) {
   const flight = (w.flight || .7) * .55 + Math.min(.5, distance(shooter, target) * .04);
   const id = game.id_();
   // flares: a SAM fired at an aircraft whose flares are ready is decoyed at launch (launchDecoy) and flies onto the flares
-  const decoy = extra.air ? launchDecoy(game, target, weapon, shooter) : null;
+  const decoy = extra.air ? launchDecoy(game, target, weapon, shooter, extra.seeker || null) : null;   // aircombat: the seeker picks flares or chaff
   const aim = decoy || target;
   game.projectiles.set(id, { id, owner: shooter.owner, shooter: shooter.id, from: shooter.tile, ax: shooter.x, az: shooter.z, to: t,
     x: aim.x, z: aim.z, weapon, damage, radius, arrive: game.time + flight, target: radius ? 0 : target.id || 0, air: false, small: true, ...extra,
@@ -460,44 +461,21 @@ export function incoming(game, target, source, weapon, blast = 0) {
     emit(game, { k: 'hit', a: source?.tile ?? target.tile, b: target.tile, s: source?.id || 0, t: target.id, w: VID[weapon], d: 0, bx: target.x, bz: target.z, ar: 1, ra: 1 });
     return f * (1 - m.reactive.cut);
   }
-  if (m.flares && isAir && (target.flareReady || 0) <= game.time) {
-    target.flareReady = game.time + m.flares.cooldown;
-    flareEvent(game, target, source, 'hit');
-    return 0;
-  }
+  // aircombat (2026-12-28): flares no longer pull gun rounds off (every anti-aircraft weapon fires missiles now, and those
+  // are answered at their launch: launchDecoy below, countermeasures.js)
   return f;
 }
 
-// ---- flares (fb/flares 2026-12-21, user: "make flares visually appear when used") ---------------------------------------
-// The Flares line decoys one anti-aircraft hit per cooldown (incoming, above). A guided anti-aircraft missile (weapon 'aam':
-// the fighter jet's missiles and the SAM launcher) is answered when it is LAUNCHED instead: the aircraft fires its flares at
-// the launch warning, spending the same charge, and the missile is pulled off onto them (projectile.decoy: it bursts among
-// the flares at its arrival time and deals nothing). Same charges and cooldowns as before; only the moment a charge is spent
-// against a missile moves from its arrival to its launch (0.3-1 s earlier). Deterministic (no rng).
-/** How far behind the aircraft (map units) a decoyed missile bursts among the flares. */
-export const FLARE_DECOY = { back: .55 };
+// ---- flares (fb/flares 2026-12-21; aircombat 2026-12-28: countermeasures.js) ---------------------------------------------
+// A guided missile fired at an aircraft is answered when it is LAUNCHED: every crewed aircraft carries a basic dispenser
+// (flares, or chaff against a radar seeker) and the fighter jet's Flares upgrade makes it strong. countermeasures.tryDecoy
+// decides and emits the 'flare' event; a fooled missile flies onto the decoys (projectile.decoy) and bursts there harmlessly.
+export { FLARE_DECOY } from './countermeasures.js';
 
-/** The 'flare' event: a salvo of decoy flares from aircraft u. o: 'hit' (an incoming hit decoyed) or 'launch' (a missile
- *  launch answered); s: the shooter it answers (0: unknown); y: altitude; h: heading (rad, forward = (sin h, cos h)). */
-function flareEvent(game, u, source, why) {
-  emit(game, { k: 'flare', a: u.tile, b: u.tile, s: source?.id || 0, t: u.id, bx: u.x, bz: u.z,
-    y: Math.round((u.altitude || 0) * 100) / 100, h: Math.round((u.yaw || 0) * 1000) / 1000, o: why });
-}
-
-/**
- * A guided anti-aircraft missile was just launched at `target`: when the aircraft carries flares that are ready, they fire
- * now (the charge is spent) and the missile is decoyed. Returns the point behind the aircraft where the missile will burst
- * among the flares, or null (not decoyed).
- */
-export function launchDecoy(game, target, weapon, shooter) {
-  const m = target?.mods;
-  if (!m?.flares || !target.isUnit || !ACTION_UNITS[target.type]?.air || target.grounded) return null;
-  if (!AA.has(weapon) || !WEAPONS[weapon]?.guided || (target.flareReady || 0) > game.time) return null;
-  target.flareReady = game.time + m.flares.cooldown;
-  flareEvent(game, target, shooter, 'launch');
-  const yaw = target.yaw || 0;
-  return { x: Math.round(wrapX(target.x - Math.sin(yaw) * FLARE_DECOY.back) * 1000) / 1000,
-    z: Math.round((target.z - Math.cos(yaw) * FLARE_DECOY.back) * 1000) / 1000 };
+/** A guided anti-aircraft missile was just launched at target: the point among the decoys it is pulled onto, or null. */
+export function launchDecoy(game, target, weapon, shooter, seeker = null) {
+  if (!target?.isUnit || !ACTION_UNITS[target.type]?.air) return null;
+  return tryDecoy(game, target, weapon, shooter, seeker);
 }
 
 /** After a unit took damage: smoke launchers fire below their health threshold. */
@@ -703,5 +681,6 @@ function sam(game, u, s) {
   u.samReady = game.time + s.cooldown;
   u.lastCombat = game.time;
   const damage = s.jets && FAST_JETS.has(pick.type) ? s.damage * s.jets : s.damage;
-  lob(game, u, pick, 'aam', damage, 0, 'sm', { air: true, target: pick.id, kit: 'sam' });
+  // aircombat (2026-12-28): the SAM Launcher's missile is radar-guided (the aircraft answers with chaff); MANPADS (s.jets) seek heat
+  lob(game, u, pick, 'aam', damage, 0, 'sm', { air: true, target: pick.id, kit: 'sam', seeker: s.jets ? 'ir' : 'radar' });
 }

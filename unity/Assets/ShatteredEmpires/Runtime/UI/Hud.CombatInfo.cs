@@ -42,7 +42,7 @@ namespace SE.Runtime.UI
             ["bomber"] = ("columns, artillery, structures", "air defence, fighter jets"),
             ["jet_fighter"] = ("helicopters, Warthogs, bombers, drones, other fighter jets and incoming missiles", "air defence; its missiles barely hurt ground targets"),
             ["oneway_drone"] = ("tanks and heavy armour (top attack), guns and artillery", "air defence, infantry; light vehicles shrug it off"),
-            ["air_defense"] = ("helicopters, Warthogs, bombers, drones and missiles", "any ground force: its flak barely hurts troops"),
+            ["air_defense"] = ("helicopters, Warthogs, bombers, drones and missiles", "any ground force: its missiles only engage aircraft"),
             ["recon_drone"] = ("nothing: it spots and detects", "air defence"),
         };
 

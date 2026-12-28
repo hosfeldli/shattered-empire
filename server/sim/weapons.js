@@ -112,7 +112,7 @@ export function weaponVs(wk, targetDef) {
 // one shots all"): dedicated anti-aircraft fire (flak vehicles and batteries, AA guns, city AA, perimeter AA turrets) deals a
 // third of its old damage to aircraft. airMul is left alone because the AI reads it to classify AA units (constants.js .aa).
 export const AA_WEAPONS = new Set(['flak', 'airburst']);
-export const AA_DAMAGE = 1 / 3;
+export const AA_DAMAGE = .3;   // aircombat (2026-12-28): .3 (was 1 / 3): the small AA missiles hit a little lighter than the flak did
 export const canInterceptMissiles = (wk) => !!WEAPONS[wk]?.missileDefense;
 // 2026-12-19 (feedback follow-up): the technical (a pickup with a pintle machine gun in the bed) fires the armoured car's
 // machine gun; its edge against infantry is the unit's own vsInfantry (actionDefinitions.js), so every machine-gun rule
@@ -137,3 +137,17 @@ WEAPONS.flak.groundMul = .35;
 // over-penetrates light wheeled hulls (field guns, armoured cars, trucks): vsLight .45, so a battery of field guns is no
 // longer one gun a shot. Against tanks and IFVs (tracked) it keeps vsArmor 1.4.
 WEAPONS.railgun.vsLight = .45;
+// ---- aircombat (2026-12-28, user: "All AA should launch small missiles that are fast, but easily avoided with flares or
+// chaff and should do less damage and fire slower"). Every anti-aircraft gun became a launcher of small, fast guided
+// missiles: the mobile air defence ('flak': twin launch boxes, infrared seekers), the AA Battery and the headquarters' AA
+// umbrella ('airburst': radar-guided SAMs) and the perimeter AA turret ('flak'). Each round is a server projectile (actionCombat
+// .projectile) that tracks its aircraft and is answered at launch by the aircraft's countermeasures (countermeasures.js:
+// flares against infrared seekers, chaff against radar): a fooled missile veers onto the decoys and bursts harmlessly.
+// They engage aircraft only (the AA vehicle's flak no longer shoots at the ground; it was weak there anyway, groundMul .35).
+// Slower: the vehicle fires every 2.4 s (was 1.2), the battery every 3 s (was 1.6). Damage per hit: AA_DAMAGE above.
+// `seeker` picks the decoy an aircraft answers with (client: flares or a chaff cloud); `aaMissile` marks the small AA round.
+Object.assign(WEAPONS.flak, { name: 'AA missiles', mode: 'projectile', cooldown: 2.4, burst: 1, flight: .28, blast: 0, supp: 0, he: .2,
+  impact: 'missile', guided: true, targets: ['air'], seeker: 'ir', aaMissile: true });
+Object.assign(WEAPONS.airburst, { name: 'SAM missiles', cooldown: 3, burst: 1, flight: .3, impact: 'missile', guided: true, airburst: false,
+  seeker: 'radar', aaMissile: true });
+WEAPONS.aam.seeker = 'ir';   // the fighter jet's missiles (and the SAM Launcher's, actionUnitUpgrades.sam: radar)

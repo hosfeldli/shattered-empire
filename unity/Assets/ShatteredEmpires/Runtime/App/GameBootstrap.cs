@@ -1352,13 +1352,24 @@ namespace SE.Runtime.App
                         // a guided missile leaves its rail with a motor flare and exhaust (fx.MissileLaunch, called by
                         // Projectile), never a gun's muzzle flash (2026-11-18: missile trucks read as shooting)
                         // R32: an AA battery's airburst volley climbs to the aircraft as a tracer stream (its shells burst in the 'flak' event)
+                        // aircombat (2026-12-28): every AA weapon launches a small guided missile at aircraft (GameBootstrap.Air.cs PresentAAMissile)
+                        if (session.ActionRts && (weapon == "flak" || weapon == "airburst" || weapon == "aam") && IsAirTarget(e.Target))
+                        {
+                            PresentAAMissile(e, p, target, rail ? launchAxis : default);
+                            units.NoteShot(e.Shooter, e.Target, time, new Vector2(target.x, target.z));
+                            audioDirector?.Play("launch", p, e.Sam || weapon == "airburst" ? .65f : .5f, 4f, 2, rts.Distance);
+                            break;
+                        }
                         if (weapon == "airburst" && session.ActionRts && IsAirTarget(e.Target))
                         {
                             PresentAAVolley(p, e.Target, target, true);
                             audioDirector?.Play("flak", p, 0.7f, 4f, 2, rts.Distance);
                             break;
                         }
-                        if (!e.Grenade && !rail && weapon != "missile" && weapon != "himars") fx.Muzzle(p, true, target-p);
+                        // aircombat: a bomb drops out of the bomber's bay as drawn (no muzzle flash), the bay just under the fuselage
+                        if (weapon == "bombs" && units != null && units.TryGetAirPose(session.Units, e.Shooter, out var bay, out _))
+                        { p = new float3(bay.x, world.GroundHeight(bay.x, bay.z) + bay.y - .05f, bay.z); fbBombAt = Time.realtimeSinceStartup; fbBombShooter = e.Shooter; }
+                        if (!e.Grenade && !rail && weapon != "missile" && weapon != "himars" && weapon != "bombs") fx.Muzzle(p, true, target-p);
                         // a structure's gun (the Artillery Emplacement's howitzer): a heavy shell and a bigger blast (2026-11-19)
                         bool emplacement = !session.Units.TryGet(e.Shooter, out _);
                         // fb/jank: the howitzer's launch, out along the bore as drawn, much heavier (EffectsRenderer.Shells.cs HowitzerLaunch)
@@ -1418,7 +1429,7 @@ namespace SE.Runtime.App
                         var p = EventPoint(e, false, .01f);
                         if (!e.Airburst) units.NoteBlast(p, e.Radius, time);   // fb/deaths: men it kills are thrown away from it
                         if (!Near(p, reach)) break;
-                        if (e.Airburst && session.ActionRts && e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") == "airburst") { }   // drawn by its 'flak' event (D)
+                        if (session.ActionRts && e.Weapon >= 0 && ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon], "") is "airburst" or "flak" or "aam") { }   // aircombat: an AA missile bursts where its flight ends (EffectsRenderer.AAMissiles.cs)
                         else if (e.Airburst) { fx.AirBurst(p + new float3(0, IsAirTarget(e.Target) ? 0 : 1.6f, 0)); audioDirector?.Play("flak", p, 0.8f, 5f, 2, rts.Distance); }
                         // R48: a squad's hand grenade is drawn where the lob lands (EffectsRenderer GrenadeBurst), never as a shell's blast;
                         // its shoulder-fired rocket bursts at man scale

@@ -113,27 +113,22 @@ test('jets fly wide racetracks and helicopters loose circuits; no aircraft hover
   });
 });
 
-test('AA fire bursts in the sky: flak events carry the burst centre at altitude and the puff offsets', () => {
+test('AA fire is missiles (aircombat 2026-12-28): AA units and upgraded city defenses launch at aircraft', () => {
   const { g, hq, enemy } = setup();
   const aa = g.spawn(g.civs[1], 'air_defense', enemy, 1.5);
   const heli = g.spawn(g.civs[0], 'helicopter', hq, 1.2);
   heli.hp = heli.maxHp = 50000;
   g.command(0, { c: 'patrol', units: [heli.id], points: [{ x: aa.x, z: aa.z }] });
-  const flak = [];
-  run(g, 600, () => { for (const e of g.events.splice(0)) if (e.k === 'flak') flak.push(e); });
-  const own = flak.filter((e) => e.s === aa.id);
-  assert.ok(own.length > 3, `AA unit fired flak (${own.length})`);
-  for (const e of own) {
-    assert.ok(e.y > .3 && e.y < 3, 'bursts at altitude');
-    assert.ok(Array.isArray(e.p) && e.p.length >= 9 && e.p.length % 3 === 0, 'puff offsets');
-    assert.ok(Number.isFinite(e.bx) && Number.isFinite(e.bz));
-  }
-  // upgraded city defenses: the headquarters fires AA airbursts too
-  const before = flak.filter((e) => e.s === enemy.id).length;
-  assert.equal(before, 0, 'no city AA before the defense upgrade');
+  const launches = [];
+  run(g, 600, () => { for (const e of g.events.splice(0)) if (e.k === 'launch' && e.t === heli.id) launches.push(e); });
+  const own = launches.filter((e) => e.s === aa.id);
+  assert.ok(own.length > 3, `AA unit launched missiles (${own.length})`);
+  for (const e of own) assert.ok(Number.isFinite(e.bx) && Number.isFinite(e.bz) && e.f > 0);
+  // upgraded city defenses: the headquarters launches AA missiles too
+  assert.equal(launches.filter((e) => e.s === enemy.id).length, 0, 'no city AA before the defense upgrade');
   enemy.gun = 2;   // 2026-11-20: the centre turret's Airburst Fuze gives the base its AA umbrella (BASE_MENU_REWORK.md §6)
   heli.hp = heli.maxHp;
   g.command(0, { c: 'patrol', units: [heli.id], points: [{ x: enemy.x, z: enemy.z }] });
-  run(g, 400, () => { for (const e of g.events.splice(0)) if (e.k === 'flak') flak.push(e); });
-  assert.ok(flak.filter((e) => e.s === enemy.id).length > 2, 'city AA fires once its defenses are upgraded');
+  run(g, 400, () => { for (const e of g.events.splice(0)) if (e.k === 'launch' && e.t === heli.id) launches.push(e); });
+  assert.ok(launches.filter((e) => e.s === enemy.id).length > 2, 'city AA fires once its defenses are upgraded');
 });

@@ -56,13 +56,16 @@ export const UNIT_UPGRADES = {
   field_gun: upgrade('shell', 'HE Shells', 0, 'Every round bursts: the anti-tank gun now hits squads and crews round its target too.', { shell: .5, vs: { inf: 1.6 } }),
   sp_artillery: upgrade('star', 'Star Shells', 0, 'Every 20 s a star shell over its target lights 3 hexes for 12 s: your side sees all there, hidden units too.',
     { star: { cooldown: 20, seconds: 12, radius: 3 } }),
-  air_defense: upgrade('sam', 'SAM Launcher', KIT.atgm, 'A guided missile at aircraft out to 7, past its flak, every 8 s (40 damage).', { sam: { damage: 40, cooldown: 8, range: 7 } }),
+  // aircombat (2026-12-28): radar-guided (aircraft answer it with chaff); 36 damage every 9 s (was 40 every 8 s)
+  air_defense: upgrade('sam', 'SAM Launcher', KIT.atgm, 'A long-range radar-guided missile at aircraft out to 7, past its short-range missiles, every 9 s (36 damage).', { sam: { damage: 36, cooldown: 9, range: 7 } }),
   // repairDrones.js: the team's drones aloft and their relaunch time
   repair_drone_team: upgrade('bay', 'Drone Bay', KIT.pods, 'Three repair drones aloft instead of one; a lost drone relaunches after 15 s (was 25).', { bay: { drones: 3, relaunch: 15 } }),
   // ---- Airfield ----
   helicopter: upgrade('atgm', 'Anti-tank Missiles', KIT.atgm, 'Fires an anti-tank missile beside its rockets: 85 damage within 4.2, every 8 s.', { atgm: { damage: 85, cooldown: 8, range: 4.2 } }),
   fighter: upgrade('rockets', 'Hardpoint Rockets', KIT.hardpoints, 'Fires a rocket at armour on its gun runs: 70 damage within 2.4, every 8 s.', { rocket: { damage: 70, cooldown: 8, range: 2.4 } }),
-  jet_fighter: upgrade('flares', 'Flares', KIT.flares, 'Flares pull the next missile or anti-aircraft hit off it, every 10 s.', { flares: { cooldown: 10 } }),
+  // aircombat (2026-12-28): every aircraft carries a basic dispenser (countermeasures.js: 3 salvos, 50% fooled); Flares make it strong
+  jet_fighter: upgrade('flares', 'Flares', KIT.flares, 'Heavy flare and chaff dispensers: 8 decoy salvos a sortie (was 3), one every 2.5 s, fooling 85% of missiles (was 50%).',
+    { flares: { cooldown: 2.5, charges: 8, spoof: .85 } }),
   bomber: upgrade('napalm', 'Incendiary Bombs', 0, 'Its bombs set the infantry they catch alight and leave the ground burning.', { napalm: { dps: 4, seconds: 6, ground: 10 } }),
   // ---- Advanced Lab ----
   oneway_drone: upgrade('cluster', 'Cluster Warhead', KIT.ammo, 'Bursts into four bomblets round its target: deadly to squads and crews.', { cluster: { n: 4, damage: 22, radius: .45, spread: .7 } }),
@@ -97,7 +100,7 @@ export const ENGINEERS_BY_TIER = [3, 5, 8];
 // Perimeter turret paths (the two city_turret positions). Level 1 chooses the path; 2 and 3 deepen it.
 export const PERIMETER_PATHS = {
   aa: { name: 'Anti-air', weapon: 'flak', attack: 15, range: 4.2, vision: 7,
-    levels: ['Flak guns: engage aircraft at long range', 'City air umbrella: the headquarters fires flak too', 'Search radar: detects hidden units and aircraft (5 hexes)'] },
+    levels: ['Missile launcher: small, fast guided missiles at aircraft', 'City air umbrella: the headquarters launches AA missiles too', 'Search radar: detects hidden units and aircraft (5 hexes)'] },
   // 2026-11-20: the base perimeter turret now reaches 3.4 (was 2.6) with vision 7; the paths keep their margin over it
   // fb/turrets (2026-12-26, user: "The anti-infantry upgrades should give it a flamethrower"): the anti-infantry path is
   // the flamethrower turret. Its coaxial MG (attack 13, range 3.6: a little under the old twin MG's 16 / 3.8) holds the
