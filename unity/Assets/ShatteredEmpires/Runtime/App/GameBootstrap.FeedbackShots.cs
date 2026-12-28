@@ -2148,7 +2148,7 @@ namespace SE.Runtime.App
                     for (int k = 0; k < strainNames.Length; k++)
                     {
                         string sn = strainNames[k];
-                        if (k == MireStrains.Delver) for (int wt = 0; wt < 40 && !mireStrains.TryFirst(k, out _, out _); wt++) yield return Wait(1f);   // it tunnels first
+                        if (k == SE.Runtime.Horde.MireStrains.Delver) for (int wt = 0; wt < 40 && !mireStrains.TryFirst(k, out _, out _); wt++) yield return Wait(1f);   // it tunnels first
                         if (!mireStrains.TryFirst(k, out float sx, out float sz)) { Debug.Log("FB-SHOTS no " + sn); continue; }
                         AimAt(new Vector3(sx, 0, sz), .04f, .9f, yawOut + 160f, 20f); yield return Settle(1.2f);
                         if (mireStrains.TryFirst(k, out sx, out sz)) AimAt(new Vector3(sx, 0, sz), .04f, .9f, yawOut + 160f, 20f);
