@@ -79,6 +79,9 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'razedold') args.push('-battle', 'fbrazedold', '-fb-only', 'razed');
   // --scenario=walls (fb/citywalls, 2026-12-23): your city's wall at each level, hostiles turned back at a gate, a breach, a large rock (group 'walls')
   if (arg('scenario', '') === 'walls') args.push('-battle', 'fbwalls', '-fb-only', 'walls');
+  // --scenario=ally (fb/allybuild, 2026-12-28): a teammate's base helped (wall, slot turret, bunker) and its wheels, your Tier III
+  // base with six slot turrets and no wall (the wall entry); a horde sandbox, where the AI seat is your ally (group 'allybuild')
+  if (arg('scenario', '') === 'ally') args.push('-battle', 'fbally', '-objective', 'horde', '-fb-only', 'allybuild');
   // --scenario=rubble (fb/rubble, 2026-12-25): wrecks, scrap, ruins on rubble aprons, fresh dust, damage bands and a battered field
   // (group 'rubble', about a minute); --scenario=rubbleold stages the rules before (no heaps, every hull standing) with
   // --perf-off rubble on the client: the before frames

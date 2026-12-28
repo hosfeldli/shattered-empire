@@ -142,7 +142,9 @@ namespace SE.Runtime.UI
             layout.UnitRow(EngineersItem(siteId, 0f), UnitUpgradeGroup("engineer", host, out var engLines, siteId), engLines);
             // the perimeter is built here (and upgraded by clicking it); the centre turret beside it
             layout.Right.Add(hq.Id != 0 ? CentreTurretItem(siteId) : null);
-            layout.Left.Add(site.DefenseCount < 6 || site.WallBreaches > 0 ? PerimeterItem(site) : null);
+            // fb/allybuild (A1): shown whenever the perimeter has work to do. It was hidden once six perimeter pieces stood
+            // (DefenseCount < 6), so a base whose six defence slots all held turrets but had no wall (Tier II+) had no way to build one
+            layout.Left.Add(PerimeterWorkDue(site) ? PerimeterItem(site) : null);
             if (site.Wall > 0) layout.Left.Add(WallsItem(site));   // fb/citywalls: the walls raised a level
             layout.Hidden.Add(PadEntryItem(siteId));
             return layout;
@@ -463,6 +465,7 @@ namespace SE.Runtime.UI
         List<RadialItem> PerimeterItems(int siteId, int fromBuilding = 0, int fromSlot = 0)
         {
             var list = new List<RadialItem>();
+            if (fromSlot <= 0 && fromBuilding <= 0 && IsAllyBase(siteId)) return AllyBaseItems(siteId);   // fb/allybuild: a teammate's base (Hud.AllyBase.cs)
             // fixall (2026-12-27, the user: "When I click on a turret just show that one"): a slot or a turret clicked in the
             // world offers only itself. The base's other slots and turrets are a click away on the ground; the centre turret,
             // gate turrets and walls are on the base wheel.
