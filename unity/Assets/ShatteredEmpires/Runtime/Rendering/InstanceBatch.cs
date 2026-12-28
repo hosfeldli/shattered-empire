@@ -169,7 +169,12 @@ namespace SE.Runtime.Rendering
         /// <summary>fb/lateperf2: the fewest instances that take the GPU path for this batch (-1: <see cref="GpuCulling.MinInstances"/>). Batches
         /// with <see cref="Lods"/> of a heavy mesh set it low: on the CPU path every instance is drawn at LOD 0, in every pass.</summary>
         public int GpuMinCount = -1;
-        int GpuMin => GpuMinCount >= 0 ? Math.Max(1, GpuMinCount) : GpuCulling.MinInstances;
+        int GpuMin => GpuMinCount >= 0 ? Math.Max(1, GpuMinCount) : MapWide && !PerfFlags.LegacyShadows2 ? MapWideGpuMin : GpuCulling.MinInstances;
+        /// <summary>fb/lateperf2: a compute-culled batch with map-wide fixed bounds (warzone wreckage, trench details, rubble). On the
+        /// CPU path Unity can cull it only by those bounds, so every instance on the map went into the view and all four shadow
+        /// cascades; the GPU path drops what no camera or cascade sees from a few instances up.</summary>
+        bool MapWide => !AutoBounds && Bounds.extents.x > 1e4f;
+        const int MapWideGpuMin = 16;
         /// <summary>Only SE/InstancedLit (and materials copied from it) reads instances through the visible list.</summary>
         bool GpuShader
         {
