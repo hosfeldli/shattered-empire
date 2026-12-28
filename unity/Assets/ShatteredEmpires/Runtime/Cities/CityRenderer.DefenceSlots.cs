@@ -252,7 +252,10 @@ namespace SE.Runtime.Cities
                 if (b.Type == "city_turret" && b.HasPosition && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(b.X, b.Z, SlotClearRadius));
             // and a field position being built: no ferns or shrubs growing up through its pit and formwork
             foreach (var s in buildSites.Values)
-                if (s.Field && !s.Memory && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(s.X, s.Z, math.max(s.HalfW, s.HalfD) * 1.15f + .05f));
+                // fb/polishfx (item 32): every site being built, not only field positions (a turret going up in a base slot left
+                // the empty-slot list, so its disc lapsed after the grace and ferns grew back through it), and out to its corners
+                if (!PerfFlags.OffSiteFerns) { if (!s.Memory && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(s.X, s.Z, math.max(s.HalfW, s.HalfD) * 1.45f + .05f)); }
+                else if (s.Field && !s.Memory && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(s.X, s.Z, math.max(s.HalfW, s.HalfD) * 1.15f + .05f));
             // fb/trailer2 (trailer s3: a hedge sprang up over a slot for a second after the one-click turret order): the slot
             // leaves the empty list before its turret's site arrives, so for one sync the disc was gone and the trees grew
             // back. A disc stays for a few seconds after it was last wanted, covering the hand-over from slot to site.

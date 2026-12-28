@@ -325,7 +325,10 @@ float MireWoundShade(float2 m, float t, out float3 emis, out float steam)
             // mirepolish (2026-12-23): a wide soft disc read as a spotlight on the slick, not a round landing; now a small hot
             // splash (broken by noise into spatter) with a faint glow round it, so each hit reads as fire landing on bodies
             float spat = smoothstep(.35, .7, MireNoise(m * 90 + A.xy * 13 + t * 3));
-            emis += col * A.w * (exp(-dd * dd * 22) * 1.6 * (.55 + .45 * spat) + exp(-dd * dd * 5) * spat * .45 + exp(-dd * dd * 2.5) * .08);
+            // fb/polishfx (2026-12-28): the splash still overexposed into small white glowing discs on the dark tar (Mire reveal,
+            // trailer ma10): under half the heat, a tighter hot core and no broad glow. -perf-off mirelight: as before
+            if (_SE_PolishOff.x < .5) emis += col * A.w * (exp(-dd * dd * 40) * .75 * (.5 + .5 * spat) + exp(-dd * dd * 9) * spat * .18);
+            else emis += col * A.w * (exp(-dd * dd * 22) * 1.6 * (.55 + .45 * spat) + exp(-dd * dd * 5) * spat * .45 + exp(-dd * dd * 2.5) * .08);
         }
     }
     return charred;

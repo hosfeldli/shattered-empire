@@ -95,6 +95,9 @@ namespace SE.Runtime.Landscape
         /// <summary>fixall: discs (x, z, radius) kept free of trees and shrubs, first ClearingCount used; Blocked bit 8 marks the hexes they reach.</summary>
         [ReadOnly] public NativeArray<float3> Clearings;
         public int ClearingCount;
+        /// <summary>fb/polishfx (item 32): 1 keeps woodland-floor patches (ferns) out of the clearings too, as trees and shrubs
+        /// already are (a fern clump stood inside a turret's construction site); 0 the old placement (-perf-off siteferns).</summary>
+        public int ClearFerns;
 
         bool InClearing(int i, float x, float z)
         {
@@ -1488,6 +1491,7 @@ namespace SE.Runtime.Landscape
                         if (math.abs(v.DamageHeight(i, x, z)) > .006f || v.OnTrenchWorks(i, x, z)) { GrassScars[lr * Cs + lq] |= plantBit; continue; }
                         float y = v.GroundHeight(x, z), variation = Hash(i * 61 + t, Seed + 34);
                         if (AtWater(v, i, y, .03f)) continue;   // shoreline: no grass on wet sand or under the water
+                        if (ClearFerns != 0 && Grass2 != 0 && g2Class >= 2 && InClearing(i, x, z)) continue;   // fb/polishfx: no ferns in a build site or slot
                         float scale = .68f + variation * .47f;
                         var color = new float4(.47f + variation * .10f, .53f + variation * .07f, .31f + variation * .065f, 0);
                         if (Season == 2) color.xyz = math.lerp(color.xyz, new float3(.66f, .62f, .50f), .55f);        // Ticket 4: winter straw

@@ -263,7 +263,9 @@ half SE_CloudShadow(float3 positionWS)
 // A wrapped diffuse so trunks and canopies facing away from a fire still catch some of its colour. One uniform loop,
 // skipped entirely when no light is live.
 float _SE_FxLightCount;
-float4 _SE_FxLightPos[32];     // xyz world position, w = 1 / range^2
+// fb/polishfx (2026-12-28) kill switches (Atmosphere, from PerfFlags; 1 = the old look): x mirelight, y foam, z wintertone, w flamecards
+float4 _SE_PolishOff;
+float4 _SE_FxLightPos[32];    // xyz world position, w = 1 / range^2
 half4 _SE_FxLightColor[32];    // rgb linear colour x intensity
 half3 SE_FxLights(float3 positionWS, half3 normalWS)
 {
@@ -279,7 +281,11 @@ half3 SE_FxLights(float3 positionWS, half3 normalWS)
             half fade = (half)saturate(1.0 - f * f);
             half ndl = saturate((half)dot(normalWS, (half3)(d * rsqrt(max(d2, 1e-6)))) * .7h + .3h);
             #if defined(SE_FX_SOFT_CORE)
-            sum += _SE_FxLightColor[k].rgb * (fade * fade / (half)max(d2, SE_FX_SOFT_CORE)) * ndl;
+            // fb/polishfx (2026-12-28): on the Mire every effect light is an area source about a metre across (1 / (d² + .25),
+            // half strength): units wading in the tide fire their flashes inside its surface, and even the softer core still
+            // burnt small white discs into the dark tar. Now a warm glow at most twice the light's colour. -perf-off mirelight
+            if (_SE_PolishOff.x < .5) sum += _SE_FxLightColor[k].rgb * (fade * fade * .5h / (half)(d2 + .25)) * ndl;
+            else sum += _SE_FxLightColor[k].rgb * (fade * fade / (half)max(d2, SE_FX_SOFT_CORE)) * ndl;
             #else
             sum += _SE_FxLightColor[k].rgb * (fade * fade / (half)max(d2, .012)) * ndl;
             #endif

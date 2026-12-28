@@ -125,6 +125,8 @@ namespace SE.Runtime.App
             rts.FollowTarget = null;
             rts.UserControl = false;
             reviewCapturing = true;
+            // fb/polishfx: -fb-weather clear|snowclear|snow|... forces a weather over the whole map for the run (Showcase.Weather)
+            if (opts.Get("fb-weather", "").Length > 0) Debug.Log("FB-SHOTS " + ShowcaseWeather(opts.Get("fb-weather", "")));
             UnitRenderer.CaptureHideRings = true;   // no team / stance rings under the subjects
             Debug.Log("FB-SHOTS staged: " + fbStage);
             Vector3 P(JToken t) => t is JObject o ? new Vector3((float)o["x"], 0, (float)o["z"]) : Vector3.zero;

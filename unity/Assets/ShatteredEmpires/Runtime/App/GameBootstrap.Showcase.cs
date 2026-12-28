@@ -562,6 +562,7 @@ namespace SE.Runtime.App
                 case "storm": cloud = 255; rain = 240; wet = 255; storm = 210; break;
                 case "fog": cloud = 120; fogv = 210; wet = 80; break;
                 case "snow": cloud = 230; rain = 150; cold = 230; cover = 200; break;
+                case "snowclear": cloud = 15; cold = 230; cover = 210; break;   // fb/polishfx: lying snow under a bright, clear sky
                 default: return "unknown weather '" + mode + "'";
             }
             byte[] Fill(byte v) { var f = new byte[n]; for (int i = 0; i < n; i++) f[i] = v; return f; }

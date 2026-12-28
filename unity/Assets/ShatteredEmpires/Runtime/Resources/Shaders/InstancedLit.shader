@@ -488,7 +488,16 @@ Shader "SE/InstancedLit"
                 if (_SE_WxParams.z > .5 && !ownKit)
                 {
                     half metal = i.surface == 6u || i.surface == 8u ? 1.0h : 0.0h;
+                    half3 preWx = albedo;
                     SESurfaceWeather sw = SE_SurfaceWeather(albedo, n, i.positionWS, _SE_Wetness, vegetation ? .3h : lerp(.55h, .15h, metal), 0);
+                    // fb/polishfx (item 25): snow on models a cooler, deeper white (flat .8 cream read as white polygons under a
+                    // bright winter sky), and units on the move hold half as much of it (they read as pale toys)
+                    if (_SE_PolishOff.z < .5 && sw.snow > .001h)
+                    {
+                        bool unitLike = _Skinned > .5 || i.team.a > .5;
+                        albedo = lerp(albedo, preWx, sw.snow * (unitLike ? .5h : 0.0h));
+                        albedo = lerp(albedo, albedo * half3(.84h, .88h, .95h), sw.snow);
+                    }
                     smoothness = max(smoothness, (half)sw.gloss * (vegetation ? .3h : 1.0h));
                 }
                 // trailer 0.17: his own rifle a darker gunmetal (the light grey kit read as a white toy filling the frame's foot)

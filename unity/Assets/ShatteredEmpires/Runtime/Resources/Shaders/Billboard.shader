@@ -262,6 +262,16 @@ Shader "SE/Billboard"
                     // fb/jank (jank list 3): flames lean back toward the camera like the blast sprites do; standing bolt
                     // upright, the high RTS view foreshortened burning HQs into flat sheets of flame cards
                     float3 up = kind > 0.5 ? normalize(float3(0, 1, 0) + UNITY_MATRIX_V[1].xyz * .6) : UNITY_MATRIX_V[1].xyz;
+                    // fb/polishfx (jank 3): a flipbook tongue leans a little its own way (a crowd of tongues stood in parallel,
+                    // one row of cards over a ruin) and carries its size to the fragment for a soft foot in the rubble
+                    if (kind > 0.5 && kind < 1.5 && p.shape.y > .5 && _SE_PolishOff.w < .5)
+                    {
+                        float roll = (frac(p.shape.z * .531) - .5) * .32, sr, cr;
+                        sincos(roll, sr, cr);
+                        float3 r2 = right * cr + up * sr, u2 = up * cr - right * sr;
+                        right = r2; up = u2;
+                        o.blast.w = p.position.w;
+                    }
                     world = centre + right * q.x + up * q.y;
                 }
                 o.positionWS = world;
@@ -394,12 +404,22 @@ Shader "SE/Billboard"
                         color = lerp(color, half3(.07h, .05h, .04h), soot * .6h);
                         a = saturate(fs.a * 1.35) * i.color.a * (1 - .25 * soot);
                     }
+                    // fb/polishfx (jank 3): no straight card edges. The tongue's foot and sides fade over a ragged edge (the
+                    // bent frame clipped at the quad showed as a ruled line), and a big building fire blends into the rubble
+                    // over a depth range that grows with its size (a .05 range cut it along the ruin's faces like a sheet)
+                    float softRange = .05;
+                    if (i.blast.w > 0)
+                    {
+                        half rag = (half)noise(float2(i.uv.x * 6 + i.shape.z * 3.1, t * 1.7));
+                        a *= smoothstep(0, .14, i.uv.y + (rag - .5) * .1) * smoothstep(0, .1, i.uv.x) * smoothstep(1, .9, i.uv.x);
+                        softRange = max(.05, i.blast.w * .4);
+                    }
                     if (_SE_SoftParticles > .5)
                     {
                         float2 suv = GetNormalizedScreenSpaceUV(i.positionCS);
                         float scene = LinearEyeDepth(SampleSceneDepth(suv), _ZBufferParams);
                         float here = LinearEyeDepth(i.positionCS.z, _ZBufferParams);
-                        a *= saturate((scene - here) / .05);
+                        a *= saturate((scene - here) / softRange);
                     }
                 }
                 else if (i.kind > 0.5 && i.kind < 1.5)

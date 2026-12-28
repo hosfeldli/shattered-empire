@@ -89,6 +89,10 @@ namespace SE.Runtime.Effects
         /// balance, standing valley mist, a floor of drifting fair-weather cloud (and its shadows) and the sun shafts' look.
         /// All of it is constants and a few globals: no per-pixel cost beyond the passes that already run.</summary>
         public int Biome;
+        /// <summary>fb/polishfx: the map's season (0 summer, 1 autumn, 2 winter, 3 spring; TerrainRenderer.SetMapStyle). Clear
+        /// spring days drop the biome's standing haze and cloud floor (they read as overcast, item 26); winter takes a lower,
+        /// firmer exposure so snow, units and siege ground under a bright sky are not pale and toy-like (item 25).</summary>
+        public int Season;
         bool biomeGrade;   // on in matches (GameplayMood), off in the menu so its staged look is unchanged
         //                                       temperate  desert   boreal   wetland  highland autumn
         static readonly float[] BSunElevation = { 48f,      56f,     36f,     44f,     42f,     40f };
@@ -365,6 +369,9 @@ namespace SE.Runtime.Effects
             SE.Runtime.Rendering.MasterMaterials.Bind();   // artaudit 2026-12-23: the master-material response (after -perf-off is read)
             // roads pass (2026-12-23): the open-country dirt tracks in their worn look (SERoads.hlsl; 1: the old look)
             Shader.SetGlobalFloat("_SE_RoadsOld", SE.Runtime.PerfFlags.OffRoadFix ? 1f : 0f);
+            // fb/polishfx (2026-12-28): the shader side of its kill switches (SECommon _SE_PolishOff)
+            Shader.SetGlobalVector("_SE_PolishOff", new Vector4(SE.Runtime.PerfFlags.OffMireLight ? 1f : 0f, SE.Runtime.PerfFlags.OffFoam ? 1f : 0f,
+                SE.Runtime.PerfFlags.OffWinterTone ? 1f : 0f, SE.Runtime.PerfFlags.OffFlameCards ? 1f : 0f));
             sky = new Material(Resources.Load<Shader>("Shaders/Sky")) { name = "SE Sky" };
             RenderSettings.skybox = sky;
             cam.clearFlags = CameraClearFlags.Skybox;
@@ -501,6 +508,12 @@ namespace SE.Runtime.Effects
             var horizon = Color.Lerp(new Color(.69f, .76f, .83f), new Color(.59f, .64f, .69f), overcast);
             horizon = Color.Lerp(horizon, new Color(.87f, .76f, .64f), Mathf.Clamp01((32 - SunElevation) / 30) * SunTintAmount * .45f);
             int look = Look;
+            // fb/polishfx: how clear the day is (no cloud, fog, rain, Blight air or night), the clear-spring and winter weights
+            float clearDay = Mathf.Clamp01(1f - overcast * 3f) * Mathf.Clamp01(1f - (Fog + Rain) * 3f) * (1f - gloom) * (1f - night);
+            float springK = biomeGrade && Season == 3 && !SE.Runtime.PerfFlags.OffSpringClear ? clearDay : 0f;
+            float winterK = biomeGrade && !SE.Runtime.PerfFlags.OffWinterTone ? Mathf.Max(Season == 2 ? 1f : 0f, Mathf.Clamp01(SnowCover * 1.5f)) * (1f - night) : 0f;
+            // clear spring air: a cleaner, bluer distance
+            horizon = Color.Lerp(horizon, new Color(.6f, .72f, .86f), springK * .3f);
             // R2: the biome's air colours the distance (dusty warm desert, cold blue boreal, golden autumn), less so under cloud
             horizon = Color.Lerp(horizon, horizon * BHorizon[look], 1f - overcast * .6f);
             // the time of day's air (dawn's rose, dusk's amber, night's blue-black), less so under cloud except at night
@@ -510,12 +523,12 @@ namespace SE.Runtime.Effects
             horizon = Color.Lerp(horizon, new Color(.05f, .065f, .1f), night * .9f);
             RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = horizon;
-            float fogScale = (1f - Mathf.Clamp01(Fog * 0.7f + Rain * 0.35f)) * BFogRange[look] * T(TFogRange) * (1f - .18f * gloom);
+            float fogScale = (1f - Mathf.Clamp01(Fog * 0.7f + Rain * 0.35f)) * BFogRange[look] * T(TFogRange) * (1f - .18f * gloom) * (1f + .25f * springK);
             // ranges are measured from the logical eye: the telephoto camera stands EyeOffset further back
             float eyeOffset = ViewLod.Telephoto ? ViewLod.EyeOffset : 0f;
             RenderSettings.fogStartDistance = camDistance * 1.65f * fogScale + eyeOffset;
             RenderSettings.fogEndDistance = (camDistance * 3.8f + 125f) * Mathf.Max(.42f, fogScale) + eyeOffset;
-            Shader.SetGlobalVector(HazeId, new Vector4((Haze + Fog * .6f) * .035f, camDistance * .9f + eyeOffset, 0, 0));
+            Shader.SetGlobalVector(HazeId, new Vector4((Haze * (1f - .5f * springK) * (1f - .2f * winterK) + Fog * .6f) * .035f, camDistance * .9f + eyeOffset, 0, 0));
             FollowShadowDistance(eyeOffset, camDistance);
             Shader.SetGlobalColor(HazeColorId, horizon.linear);
             sky.SetColor(HorizonId, horizon);
@@ -523,8 +536,9 @@ namespace SE.Runtime.Effects
             sky.SetFloat(FlashId, flash * 0.6f);
             grading.saturation.Override(Mathf.Lerp(-5f, -15f, overcast) + BSaturation[look] + T(TSaturation) + AcesSaturation - 10f * gloom - 18f * night);
             if (whiteBalance != null) { whiteBalance.temperature.Override((BWarmth[look] + T(TWarmth)) * (1f - overcast * .5f) - 14f * night); whiteBalance.tint.Override(-9f * gloom * (1f - night)); }
-            grading.postExposure.Override(Exposure + AcesExposure + flash * .8f + kick * .35f);
-            grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + AcesContrast + 6f * night);
+            grading.postExposure.Override(Exposure + AcesExposure + flash * .8f + kick * .35f - .22f * winterK);
+            grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + AcesContrast + 6f * night + 6f * winterK + 4f * springK);
+            if (springK > 0f || winterK > 0f) grading.saturation.Override(grading.saturation.value + 5f * springK + 6f * winterK);
             // trailer pass 4 grade2 (user: "contrast, colour grading and bloom"): a firmer, richer grade (more contrast, a
             // little more colour) and a lower bloom threshold so muzzle flashes, fires and blasts glow; day-night unchanged
             if (!SE.Runtime.PerfFlags.OffGrade2)
@@ -571,7 +585,7 @@ namespace SE.Runtime.Effects
             cloudDrift += new Vector2(windU.x, windU.z) * (dt * .02f);
             if (cloudDrift.sqrMagnitude > 1e6f) cloudDrift = Vector2.zero;
             // w (R2): the biome's floor of drifting fair-weather cloud, so low cloud shadows cross the land even in clear weather
-            Shader.SetGlobalVector(CloudsId, new Vector4(Mathf.Clamp01(Cloud), cloudDrift.x, cloudDrift.y, biomeGrade && UltraPreset && !PerfFlags.OffClouds ? BCloudFloor[look] * Mathf.Clamp01(VisualIntensity) : 0f));   // 2026-12-19 perf: the clear-weather cloud deck (StormSky over most of the view) on Ultra only
+            Shader.SetGlobalVector(CloudsId, new Vector4(Mathf.Clamp01(Cloud), cloudDrift.x, cloudDrift.y, biomeGrade && UltraPreset && !PerfFlags.OffClouds ? BCloudFloor[look] * Mathf.Clamp01(VisualIntensity) * (1f - .55f * springK) : 0f));   // 2026-12-19 perf: the clear-weather cloud deck (StormSky over most of the view) on Ultra only
             Shader.SetGlobalVector(WindId, new Vector4(windU.x, windU.z, math.length(WindMap), Gust));
             Shader.SetGlobalFloat(RainId, Rain);
             // regional wetness is in the ground field; the camera's rain wets everything only up close, where it is falling on the view
@@ -588,7 +602,7 @@ namespace SE.Runtime.Effects
             Shader.SetGlobalVector(FogBankId, new Vector4(fogBankY + .35f, 1.1f + Fog * .9f, RegionalWeather ? Mathf.Clamp01(VisualIntensity) : 0f, 0f));
             // R2: standing valley mist over the map's low ground (thicker on cool, damp biomes; none in the desert)
             if (biomeGrade) UpdateValley(world, time);
-            Shader.SetGlobalVector(ValleyId, new Vector4(valleyY, .55f, biomeGrade ? Mathf.Clamp01(BValleyMist[look] * T(TMist)) : 0f, 0f));
+            Shader.SetGlobalVector(ValleyId, new Vector4(valleyY, .55f, biomeGrade ? Mathf.Clamp01(BValleyMist[look] * T(TMist) * (1f - .6f * springK)) : 0f, 0f));
             // Rain and snow (weather pass, 2026-12-12): with the regional weather the drops are drawn on the GPU under the
             // rain cells (Precipitation); the effects pool only adds splash rings close in. Without it, the CPU streaks.
             bool ready = world != null && world.Ready;

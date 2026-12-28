@@ -27,6 +27,8 @@ Shader "SE/MireCreature"
         Cull Back
 
         HLSLINCLUDE
+        // fb/polishfx: the creatures in the tide take the slick's soft effect-light core too (no hot discs on their backs); .012 keeps the old core under -perf-off mirelight
+        #define SE_FX_SOFT_CORE .012
         #include "SECommon.hlsl"
         struct HordeInstance { float4 posYaw; float4 motion; float4 events; float4 extra; };
         StructuredBuffer<HordeInstance> _Horde;

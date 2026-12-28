@@ -534,7 +534,7 @@ namespace SE.Runtime.App
             terrain.SetSeed(session.Welcome.Seed);
             // Ticket 4: a custom map's tree season and height (server defs.MAP_STYLE; summer, standard height elsewhere)
             var mapStyle = session.Welcome.Defs?["MAP_STYLE"];
-            string season = ProtocolDecoder.Str(mapStyle?["season"], "summer");
+            string season = opts.Get("season", ProtocolDecoder.Str(mapStyle?["season"], "summer"));   // fb/polishfx: -season for captures (visual only)
             // R13: and every map's biome look (an 'auto' biome is resolved from the seed on the server)
             int biomeLook = SE.Runtime.Landscape.BiomeLook.Parse(ProtocolDecoder.Str(mapStyle?["biome"], "temperate"));
             SE.Runtime.UI.Minimap.BiomeLook = biomeLook;
@@ -544,6 +544,7 @@ namespace SE.Runtime.App
             ReadDayCycle(session.Welcome.Defs?["DAY_CYCLE"]);   // daynight: the server's cycle (none in Blight matches)
             DayNightFrame();
             terrain.SetMapStyle(season == "autumn" ? 1 : season == "winter" ? 2 : season == "spring" ? 3 : 0, ProtocolDecoder.Float(mapStyle?["treeHeight"], 1f), biomeLook);
+            atmosphere.Season = season == "autumn" ? 1 : season == "winter" ? 2 : season == "spring" ? 3 : 0;   // fb/polishfx: the clear spring and winter grades
             city.Seed = session.Welcome.Seed;
             city.ActionRts = session.ActionRts;
             city.SetShowcaseRoads(null);
@@ -931,6 +932,7 @@ namespace SE.Runtime.App
             rts.Shake = fx.Shake * GameSettings.ShakeScale;
             fx.ViewFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z); fx.ViewDistance = rts.Distance;   // blasts shake by proximity to the view
             if (atmosphere != null) fx.Gloom = atmosphere.Gloom;   // fb/jank: shell trails glow brighter at dusk and night
+            if (rts.Cam != null) { fx.EyeMap = MapSpace.ToMap(rts.Cam.transform.position); fx.PixelAngle = 2f * Mathf.Tan(rts.Cam.fieldOfView * .5f * Mathf.Deg2Rad) / Mathf.Max(1, Screen.height); }   // fb/polishfx: trails a steady few pixels wide
             fx.CloseView = (bodyCam != null && bodyCam.Active) || rts.Distance < 6f;   // trailer pass 4: close-camera effects (blast2, splash)
             fx.CloseEye = bodyCam != null && bodyCam.Active ? (float3)bodyCam.EyeMap : fx.ViewFocus;
             if (GameSettings.ReducedMotion) fx.Flash = Mathf.Min(fx.Flash, 0.15f);

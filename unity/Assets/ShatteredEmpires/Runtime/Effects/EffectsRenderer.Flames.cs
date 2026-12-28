@@ -284,6 +284,11 @@ namespace SE.Runtime.Effects
             float groundTo = GroundOr(to);
             // the cone's half width where it lands, at RTS scale: wide enough to read as a fan of fire, not the full cone
             float endW = math.clamp(len * spread * .2f, .06f, .2f);
+            // fb/polishfx (item 33): nothing drawn past the end of the stream. The last ribbon segment's overlap stretch, the
+            // fireballs' forward drift and the landing fire all reached .1-.25 beyond it, so a jet at full reach looked longer
+            // than the weapon's reach when the target had backed away. -perf-off flamereach restores the old spread.
+            bool trim = !PerfFlags.OffFlameReach;
+            float endBias = trim ? .32f : 0f;
 
             // ---- the stream: overlapping fire-ribbon segments re-laid along the arc every lap of the volley. A tight rod at the
             // nozzle, widening with the square of the distance, snaking on two beats; its far third thins as it breaks up into
@@ -307,6 +312,7 @@ namespace SE.Runtime.Effects
                     var b = ArcPoint(from, launch, fall, flight * u1) + side * (sway * len * u1) + new float3(0, heave * len * u1 * u1, 0);
                     var mid = (a + b) * .5f;
                     var axis = (b - a) * 1.5f;
+                    if (trim && i == segs - 1) mid -= (b - a) * .25f;   // the last segment ends where the stream does
                     float um = (u0 + u1) * .5f;
                     float width = (.014f + .06f * um + endW * 1.25f * math.pow(um, 1.6f)) * bulk * zs * (.55f + .45f * tail);
                     float breakUp = 1f - .55f * math.smoothstep(.65f, 1f, um);
@@ -327,6 +333,12 @@ namespace SE.Runtime.Effects
                     var p0 = ArcPoint(from, launch, fall, flight * u) + side * (sway * len * u);
                     var v0 = dir * (speed * .6f * (1f - u)) + side * (R() - .5f) * speed * spread * .12f + new float3(Wind.x * .05f, .12f + R() * .1f, Wind.z * .05f);
                     float s = (.05f + endW * .9f * u) * bulk * zs * (.9f + R() * .45f);
+                    if (trim)
+                    {
+                        // the drag brakes the billow within about v / 4 of where it starts: keep it and its swell inside the stream
+                        float fwd = speed * .6f * (1f - u), room = math.max(0f, len * (1f - u) - s * 1.4f) * 4f;
+                        if (fwd > room) v0 -= dir * (fwd - room);
+                    }
                     if (rich) EmitFlipbookBody(p0, v0, s, s * 1.8f, .42f + R() * .22f, FlameHot, FlameDeep, .78f, .4f, 4f, .3f);
                     EmitFlipbook(p0, v0, s * .72f, s * 1.3f, .3f + R() * .15f, FlameCore, FlameHot, .85f, 1f, 4f, .3f);
                 }
@@ -352,7 +364,7 @@ namespace SE.Runtime.Effects
                 // where it lands: flame licking up the target and spreading sideways along the ground
                 emitDelay = t0 + flight * .95f;
                 {
-                    var at = foot + side * (R() - .5f) * endW * 1.7f + dir * (R() - .55f) * endW * .5f;
+                    var at = foot + side * (R() - .5f) * endW * 1.7f + dir * (R() - .55f - endBias) * endW * .5f;
                     at.y = GroundOr(at);   // fixall: rooted on the slope where it lands, not at the target's height
                     var lean = new float3(Wind.x * .04f, .16f + R() * .12f, Wind.z * .04f) + side * (R() - .5f) * .12f;
                     FlameVolume(at, (.06f + R() * .05f + endW * .5f) * bulk * zs, 1f, lean, .4f + R() * .25f, near);
@@ -361,8 +373,8 @@ namespace SE.Runtime.Effects
                 if (rich && !PerfFlags.OffExplosionFx && (k % 2) == 0)
                 {
                     emitDelay = t0 + flight * .92f;
-                    var at = to + side * (R() - .5f) * endW * 1.4f + dir * (R() - .6f) * endW * .5f + new float3(0, .02f, 0);
-                    var v = new float3(Wind.x * .05f, .2f + R() * .15f, Wind.z * .05f) + side * (R() - .5f) * .2f + dir * .04f;
+                    var at = to + side * (R() - .5f) * endW * 1.4f + dir * (R() - .6f - endBias) * endW * .5f + new float3(0, .02f, 0);
+                    var v = new float3(Wind.x * .05f, .2f + R() * .15f, Wind.z * .05f) + side * (R() - .5f) * .2f + dir * (trim ? 0f : .04f);
                     float bs = (.1f + endW * .8f) * bulk * zs * (.8f + R() * .4f);
                     // fixall (a straight bottom edge on slopes): the billow's height fade is a level plane, so it sits under the
                     // lowest ground the billow covers (not the target's foot, which cut it level across the downhill side), and the
@@ -376,7 +388,7 @@ namespace SE.Runtime.Effects
                 if (k % 2 == 1)
                 {
                     emitDelay = t0 + flight + R() * .2f;
-                    var p = to + dir * (R() - .5f) * .2f + side * (R() - .5f) * endW + new float3(0, .12f + R() * .06f, 0);
+                    var p = to + dir * (R() - .5f - endBias) * .2f + side * (R() - .5f) * endW + new float3(0, .12f + R() * .06f, 0);
                     FlameSoot(p, (.07f + endW * .5f) * zs, .42f, groundTo);
                 }
                 // sparks thrown off the stream
@@ -404,7 +416,7 @@ namespace SE.Runtime.Effects
             emitDelay = flight;
             for (int s = 0; s < (near ? 6 : 2); s++)
             {
-                var v = dir * (.1f + R() * .25f) + side * (R() - .5f) * 1f + new float3(0, .35f + R() * .45f, 0);
+                var v = dir * (trim ? R() * .1f - .05f : .1f + R() * .25f) + side * (R() - .5f) * 1f + new float3(0, .35f + R() * .45f, 0);
                 Emit(to + new float3(0, .04f, 0), v, .007f, 0, .45f + R() * .3f, new float3(1f, .78f, .35f), new float3(.95f, .32f, .06f), 1f, true, 2.2f, .6f, -2.6f, Streak, default, true);
             }
             // burning splashes: fuel that lands keeps burning on the ground and the target for 2-3 s

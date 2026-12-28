@@ -35,7 +35,7 @@ PAL.update({
     'frame_w': ((.58, .56, .51), PLAIN), 'frame_g': ((.27, .33, .29), PLAIN), 'frame_b': ((.26, .30, .35), PLAIN),
     'dark': ((.08, .08, .08), PLAIN), 'glass_d': ((.14, .17, .19), GLASS),
     'conc': ((.66, .65, .61), CONCRETE), 'conc_d': ((.50, .50, .47), CONCRETE), 'rebar': ((.40, .30, .24), PLAIN),
-    'rub_brick': ((.50, .35, .29), ROCK), 'rub_yel': ((.58, .51, .41), ROCK), 'rub_a': ((.56, .53, .48), ROCK), 'rub_b': ((.50, .45, .39), ROCK), 'dust': ((.47, .42, .36), SOIL),
+    'rub_brick': ((.50, .35, .29), ROCK), 'rub_jag': ((.52, .49, .44), CONCRETE), 'rub_jag_brick': ((.47, .37, .32), CONCRETE), 'rub_yel': ((.58, .51, .41), ROCK), 'rub_a': ((.56, .53, .48), ROCK), 'rub_b': ((.50, .45, .39), ROCK), 'dust': ((.47, .42, .36), SOIL),
     'metal_r': ((.50, .34, .25), SHEET), 'sheet_g': ((.50, .55, .52), SHEET),
 })
 
@@ -456,6 +456,97 @@ def heap(a, x, y, rx, ry, h, keys, n, rnd, chunk=(.015, .04), beams=0, beam_key=
         rbox(a, (px + dx * L * .25, py + dy * L * .25, z0 + dz * L * .25), (L, .026, .024), (0, -pitch, yaw), beam_key)
 
 
+BROKEN = [False]   # fb/polishfx: rubble_mound builds its heaps with broken_heap (the RubbleMound2_* models)
+
+
+def broken_heap(a, x, y, rx, ry, h, keys, n, rnd, chunk=(.015, .04), beams=0, beam_key='timber_c', mound_key='dust', slab_keys=('conc', 'conc_d')):
+    """fb/polishfx (2026-12-28, user: rubble "renders as smooth, sharp cones"): a heap of broken masonry and rebar. The old
+    mound was a smooth heightfield with a peaked crest and, after the "too busy" passes, a third of its chunks: at game
+    distance a sand cone. Here the core is low and broad (a flattish crest, never a point) and shaded as broken rock, and
+    it is buried under big faceted blocks and tilted slabs, the biggest on the crest, with bent bars of rebar out of the
+    slabs and a few beams. Each LOD keeps the first (largest) blocks, so even the far LOD has a broken silhouette."""
+    seed = int(abs(x) * 977 + abs(y) * 311 + rx * 53) + 7
+    def hf(px, py):
+        d = min(1., math.hypot((px - x) / rx, (py - y) / ry))
+        base = max(0., 1 - d ** 1.6) ** .5
+        lump = .7 + .6 * _noise((px * 8, py * 8, 0), 1, seed)
+        return h * .5 * base * lump   # a low core: the blocks on it make the height
+    segs, rings = (16, 5) if LOD[0] == 0 else ((10, 3) if LOD[0] == 1 else (8, 3))
+    jrnd = random.Random(seed * 13 + LOD[0])
+    bm = a.bm
+    grid = []
+    for r in range(rings + 1):
+        rr = r / rings
+        ring = []
+        for k in range(segs if r > 0 else 1):
+            ang = k / segs * math.tau + (r % 2) * math.pi / segs
+            wob = 1 + (_noise((math.cos(ang) * 2.3, math.sin(ang) * 2.3, 0), 1, seed + 2) - .5) * .5
+            px, py = x + math.cos(ang) * rx * rr * wob, y + math.sin(ang) * ry * rr * wob
+            # jagged: every inner vertex jittered up or down (blocks and slabs under the skin), shaded faceted, not smooth
+            jag = (jrnd.random() - .4) * h * .32 if 0 < r < rings else 0.
+            ring.append(bm.verts.new((px, py, max(0., hf(px, py) + jag) if r < rings else 0.)))
+        grid.append(ring)
+    faces = [bm.faces.new((grid[0][0], grid[1][k], grid[1][(k + 1) % segs])) for k in range(segs)]
+    for r in range(1, rings):
+        A, B = grid[r], grid[r + 1]
+        for k in range(segs):
+            kk = (k + 1) % segs
+            faces.append(bm.faces.new((A[k], B[k], B[kk], A[kk])))
+    for f in faces: f.normal_update()
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    a._tag(faces, 'rub_jag_brick' if mound_key == 'rub_brick' else 'rub_jag')   # a hard (concrete-mapped) surface: faceted shading
+    # the cover: one fixed sequence (the same blocks at every LOD), biggest first, from the crest outward
+    flat = [k for k in keys if k.startswith(('tile', 'plaster', 'slate', 'conc'))] or list(slab_keys)
+    lumps = [k for k in keys if k not in flat] or list(keys)
+    total = 46 if rx > .3 else 16
+    count = {0: total, 1: max(6, total * 2 // 5), 2: max(5, total // 5)}[LOD[0]]
+    crnd = random.Random(seed * 31 + 5)
+    scale = rx + ry
+    for k in range(total):
+        t = k / max(1, total - 1)
+        ang = crnd.random() * math.tau; d = min(.92, math.sqrt(crnd.random()) * (.25 + .75 * t))
+        px, py = x + math.cos(ang) * rx * d, y + math.sin(ang) * ry * d
+        s = (.11 + crnd.random() * .07) * scale * (1.25 - .7 * t)
+        slab = crnd.random() < .38
+        key = flat[k % len(flat)] if slab else lumps[k % len(lumps)]
+        tilt = ((crnd.random() - .5) * (1.1 if slab else 1.6), (crnd.random() - .5) * (1.1 if slab else 1.6), crnd.random() * 6.28)
+        bars = crnd.random() < .6
+        bar_r = [crnd.random() for _ in range(6)]
+        if k >= count: continue
+        z = hf(px, py)
+        if slab:
+            size = (s * 1.5, s * 1.05, s * .2)
+            rbox(a, (px, py, z + size[2] * .6 + s * .08), size, tilt, key)
+            if bars and LOD[0] < 2:
+                m = Euler(tilt, 'XYZ').to_matrix()
+                for j in range(2 if LOD[0] == 0 else 1):
+                    e = m @ Vector((size[0] * .5 * (1 if j == 0 else -1), (bar_r[j] - .5) * size[1] * .8, 0))
+                    L = s * (.5 + bar_r[j + 2] * .7)
+                    p0 = (px + e.x, py + e.y, z + e.z + size[2] * .6 + s * .08)
+                    out = m @ Vector(((1 if j == 0 else -1) * L, (bar_r[j + 4] - .5) * L * .6, L * (.15 + bar_r[j + 2] * .5)))
+                    a.beam(p0, (p0[0] + out.x, p0[1] + out.y, p0[2] + out.z), .0035, 'rebar', segs=4)
+        else:
+            rock(a, (px, py, z + s * .12), (s, s * (.7 + crnd.random() * .25), s * .7), tilt, key, seed=seed * 7 + k)
+    for k in range(min(beams, 2) if LOD[0] < 2 else 0):
+        ang = rnd.random() * math.tau; d = rnd.random() * .5
+        px, py = x + math.cos(ang) * rx * d, y + math.sin(ang) * ry * d
+        L = (rx + ry) * (.35 + rnd.random() * .3)
+        yaw = rnd.random() * math.tau; pitch = .1 + rnd.random() * .3
+        dx, dy, dz = math.cos(yaw) * math.cos(pitch), math.sin(yaw) * math.cos(pitch), math.sin(pitch)
+        z0 = hf(px, py)
+        rbox(a, (px + dx * L * .25, py + dy * L * .25, z0 + dz * L * .25), (L, .026, .024), (0, -pitch, yaw), beam_key)
+
+
+def _heap(*args, **kw):
+    return (broken_heap if BROKEN[0] else heap)(*args, **kw)
+
+
+def _broken(make):
+    BROKEN[0] = True
+    try: return make()
+    finally: BROKEN[0] = False
+
+
 # ------------------------------------------------------------------ the ruin kit
 
 
@@ -467,9 +558,9 @@ def rubble_mound(name, seed, flavour):
     a = TownAsset(name, H, seed)
     if flavour == 'brick':
         keys = ['brk_red', 'brk_red', 'tile', 'plaster', 'rub_a', 'brk_dark', 'timber_c', 'tile_d']
-        heap(a, -.05, 0, .46, .4, .26, keys, 120, rnd, chunk=(.018, .05), beams=7, mound_key='rub_brick')
-        heap(a, .3, .25, .2, .16, .12, keys, 26, rnd, beams=2, mound_key='rub_brick')
-        heap(a, -.32, -.28, .16, .14, .08, keys, 16, rnd, mound_key='rub_brick')
+        _heap(a, -.05, 0, .46, .4, .26, keys, 120, rnd, chunk=(.018, .05), beams=7, mound_key='rub_brick')
+        _heap(a, .3, .25, .2, .16, .12, keys, 26, rnd, beams=2, mound_key='rub_brick')
+        _heap(a, -.32, -.28, .16, .14, .08, keys, 16, rnd, mound_key='rub_brick')
         # a surviving wall stub with a window opening
         prof = broken_profile(.6, lambda t: .34, [(.75, .3, .2), (.2, .1, .05)], seed + 5)
         ux, uy, nx, ny, L = wall(a, -.46, .3, -.46, -.3, .05, prof, [(.4, .08, .6, .2)], 'brk_red', seed=seed)
@@ -483,8 +574,8 @@ def rubble_mound(name, seed, flavour):
         # env-art round 2: a burnt-out timber-framed house: plaster, tile and charred beams, two corner posts still
         # standing under a sagging head beam, and the brick chimney stack that outlived it
         keys = ['plaster', 'plaster2', 'char', 'timber_c', 'tile', 'rub_a', 'char', 'tile_d']
-        heap(a, 0, -.04, .44, .4, .2, keys, 100, rnd, chunk=(.018, .05), beams=10, beam_key='char', mound_key='dust')
-        heap(a, -.3, .28, .16, .14, .08, keys, 18, rnd, beams=2, beam_key='char', mound_key='dust')
+        _heap(a, 0, -.04, .44, .4, .2, keys, 100, rnd, chunk=(.018, .05), beams=10, beam_key='char', mound_key='dust')
+        _heap(a, -.3, .28, .16, .14, .08, keys, 18, rnd, beams=2, beam_key='char', mound_key='dust')
         a.box((-.4, -.36, .19), (.035, .035, .38), 'char', bevel=.003)
         a.box((.38, -.34, .13), (.035, .035, .26), 'char', bevel=.003)
         rbox(a, (0, -.355, .23), (.82, .03, .03), (0, .18, 0), 'char')
@@ -492,13 +583,32 @@ def rubble_mound(name, seed, flavour):
         a.box((.3, .3, .385), (.105, .105, .015), 'stone', bevel=.002)
     else:
         keys = ['conc', 'conc_d', 'rub_a', 'rub_b', 'conc', 'plaster2']
-        heap(a, 0, 0, .46, .42, .22, keys, 70, rnd, chunk=(.025, .06), beams=0, mound_key='rub_b')
+        _heap(a, 0, 0, .46, .42, .22, keys, 70, rnd, chunk=(.025, .06), beams=0, mound_key='rub_b')
         # floor slabs pancaked and tilted, with rebar sticking out
         for i in range(4):
             z = .05 + i * .045
             w, d = .5 - i * .07, .42 - i * .05
             tilt = (rnd.random() - .5) * .35; roll = (rnd.random() - .5) * .25
             cx, cy = (rnd.random() - .5) * .14, (rnd.random() - .5) * .14
+            if BROKEN[0]:
+                # polish: each floor slab snapped into tilted, gapped pieces (no single big flat slab), rebar
+                # bristling from the broken edges
+                yaw = rnd.random() * .6; cyw, syw = math.cos(yaw), math.sin(yaw)
+                nx_, ny_ = (2, 2) if i < 2 else (2, 1)
+                for px in range(nx_):
+                    for py in range(ny_):
+                        pw, pd = w / nx_ * (.72 + rnd.random() * .2), d / ny_ * (.72 + rnd.random() * .2)
+                        ox, oy = (px + .5) / nx_ * w - w * .5, (py + .5) / ny_ * d - d * .5
+                        ox *= 1.12; oy *= 1.12
+                        qx, qy = cx + ox * cyw - oy * syw, cy + ox * syw + oy * cyw
+                        dz = (rnd.random() - .3) * .04
+                        rbox(a, (qx, qy, z + dz), (pw, pd, .024), (tilt + (rnd.random() - .5) * .5, roll + (rnd.random() - .5) * .45, yaw + (rnd.random() - .5) * .25), 'conc' if (i + px + py) % 2 == 0 else 'conc_d')
+                        if LOD[0] < 2 and rnd.random() < .7:
+                            ang = math.atan2(-oy, -ox) + (rnd.random() - .5) * .8
+                            ex, ey = qx - ox * .35, qy - oy * .35
+                            L = .04 + rnd.random() * .06
+                            a.beam((ex, ey, z + dz), (ex + math.cos(ang) * L, ey + math.sin(ang) * L, z + dz + (rnd.random() - .2) * .06), .0035, 'rebar', segs=4)
+                continue
             rbox(a, (cx, cy, z), (w, d, .024), (tilt, roll, rnd.random() * .6), 'conc' if i % 2 == 0 else 'conc_d')
             for k in range(2 if LOD[0] == 0 else 0):
                 ang = rnd.random() * math.tau
@@ -635,6 +745,10 @@ KIT = [
     ('RubbleMound_B', lambda: rubble_mound('RubbleMound_B', 9, 'concrete')),
     ('StreetLamp_A', lambda: street_lamp('StreetLamp_A', 61)),
     ('RubbleMound_C', lambda: rubble_mound('RubbleMound_C', 13, 'timber')),
+    # fb/polishfx: the same three ruins as broken masonry heaps (CityRenderer picks them; -perf-off rubble2 the old mounds)
+    ('RubbleMound2_A', lambda: _broken(lambda: rubble_mound('RubbleMound2_A', 5, 'brick'))),
+    ('RubbleMound2_B', lambda: _broken(lambda: rubble_mound('RubbleMound2_B', 9, 'concrete'))),
+    ('RubbleMound2_C', lambda: _broken(lambda: rubble_mound('RubbleMound2_C', 13, 'timber'))),
     ('RubbleField_Concrete', lambda: rubble_field('RubbleField_Concrete', 71, 'concrete')),
     ('RubbleField_Brick', lambda: rubble_field('RubbleField_Brick', 73, 'brick')),
     ('RubbleField_Steel', lambda: rubble_field('RubbleField_Steel', 79, 'steel')),

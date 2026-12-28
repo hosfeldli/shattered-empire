@@ -295,15 +295,15 @@ namespace SE.Runtime.Cities
             Mesh[] meshes ={ MeshKit.Box, MeshKit.Roof, MeshKit.Cylinder, MeshKit.Cone, MeshKit.Skyscraper, MeshKit.Silo,
                 MeshKit.Chimney, MeshKit.Crane, MeshKit.ShipHull, MeshKit.Dome, MeshKit.Car, MilitaryMeshes.CargoTruck,
                 MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Box, MeshKit.Roof,
-                ModelLibrary.Or("RubbleMound_A", MeshKit.CollapsedBlock), MeshKit.Deciduous, satelliteDish, MeshKit.Coil, MeshKit.TankObstacle, MeshKit.StrategicHatch, ModelLibrary.Or("Prop_Sandbag", MeshKit.Sandbag),   // artaudit 2026-12-23: a filled, tied bag (tools/blender/build_sandbag.py)
+                ModelLibrary.Or(PerfFlags.OffRubble2 ? "RubbleMound_A" : "RubbleMound2_A", MeshKit.CollapsedBlock), MeshKit.Deciduous, satelliteDish, MeshKit.Coil, MeshKit.TankObstacle, MeshKit.StrategicHatch, ModelLibrary.Or("Prop_Sandbag", MeshKit.Sandbag),   // artaudit 2026-12-23: a filled, tied bag (tools/blender/build_sandbag.py)
                 AuthoredMesh(Part.BaseTown, MeshKit.Box), AuthoredMesh(Part.BaseBarracks, MeshKit.Box), AuthoredMesh(Part.BaseDepot, MeshKit.Box),
                 AuthoredMesh(Part.BaseMotorWorks, MeshKit.Box), AuthoredMesh(Part.BasePower, MeshKit.Box),
                 AuthoredMesh(Part.DefBarricade, MeshKit.Box), AuthoredMesh(Part.DefGuardPost, MeshKit.Box), AuthoredMesh(Part.DefBunker, MeshKit.Box),
                 AuthoredMesh(Part.DefAtBase, MeshKit.Box), AuthoredMesh(Part.DefAaBase, MeshKit.Box), AuthoredMesh(Part.DefMgBase, MeshKit.Box),
                 AuthoredMesh(Part.DefFort, MeshKit.Box), AuthoredMesh(Part.DefSensor, MeshKit.Box), AuthoredMesh(Part.DefArtilleryBase, MeshKit.Box),
                 AuthoredMesh(Part.DefRepair, MeshKit.Box),
-                ModelLibrary.Or("RubbleMound_B", MeshKit.CollapsedBlock), ModelLibrary.Or("StreetLamp_A", MeshKit.Cylinder), ModelLibrary.Or("Wreck_Light", MeshKit.Box),
-                ModelLibrary.Or("RubbleMound_C", MeshKit.CollapsedBlock) };
+                ModelLibrary.Or(PerfFlags.OffRubble2 ? "RubbleMound_B" : "RubbleMound2_B", MeshKit.CollapsedBlock), ModelLibrary.Or("StreetLamp_A", MeshKit.Cylinder), ModelLibrary.Or("Wreck_Light", MeshKit.Box),
+                ModelLibrary.Or(PerfFlags.OffRubble2 ? "RubbleMound_C" : "RubbleMound2_C", MeshKit.CollapsedBlock) };
             // roads art 2026-12-13: the bridge kit after the town kit (Part.BrStoneBay onward)
             { var kit = BridgeMeshes(); int at = meshes.Length; System.Array.Resize(ref meshes, at + kit.Length); kit.CopyTo(meshes, at); }
             { int at = meshes.Length; System.Array.Resize(ref meshes, at + 1); meshes[at] = MeshKit.Shrub; }   // Part.Shrub (2026-12-19)
