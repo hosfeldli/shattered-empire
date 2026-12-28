@@ -164,7 +164,7 @@ namespace SE.Runtime.UI
                             else if (command == "terrain") { string op = ProtocolDecoder.Str(commander.TargetCommand?["op"]); icon = "terrain_" + op; title = TerrainTitle(op) + " · brush"; cost = ""; terrainChipRadius = -1; }
                             else if (command == "move") { bool attack = ProtocolDecoder.Bool(commander.TargetCommand?["attackMove"]); icon = attack ? "attack_move" : "move"; title = attack ? "Attack-move" : "Move"; }
                             else if (command == "ability") { string key = ProtocolDecoder.Str(commander.TargetCommand?["ability"]); icon = AbilityGlyph(key); title = ProtocolDecoder.Str(Defs?["ABILITIES"]?[key]?["name"], "Use ability"); }
-                            else if (command == "airMission") { string mission = ProtocolDecoder.Str(commander.TargetCommand?["mission"], ""); icon = "airfield"; title = mission.Length > 0 ? char.ToUpperInvariant(mission[0]) + mission.Substring(1) : "Air mission"; }
+                            else if (command == "airMission") { string mission = ProtocolDecoder.Str(commander.TargetCommand?["mission"], ""); icon = mission == "escort" ? "cover" : mission == "attack" ? "focus_fire" : mission == "strike" ? "strike" : "airfield"; title = AirMissionChipTitle(mission); }   // airctl: what to click (Hud.Air.cs)
                             else if (command == "missileLaunch") { icon = "missile_launch"; title = "Strategic missile target"; }
                             else { icon = "target"; title = "Choose a target"; }
                             break;

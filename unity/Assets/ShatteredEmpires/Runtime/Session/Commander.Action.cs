@@ -298,6 +298,7 @@ namespace SE.Runtime.Session
             {
                 cmd["c"] = "capture"; cmd["site"] = s.Id; cmd["queue"] = InputFacade.Shift;
             }
+            else if (AirEscortOrder(mouse, point, time)) return;   // airctl: aircraft only, onto a friendly ground unit: escort it (Commander.AirWing.cs)
             // R14: aircraft right-clicked onto an own airfield or headquarters land there (Commander.Air.cs)
             else if (SpatialBuildingAt(mouse) is BuildingRecord airHome && AirHomeOrder(airHome, cmd, point, time)) return;
             else if (SpatialBuildingAt(mouse) is BuildingRecord home && GarrisonTarget(home) && GarrisonOrder(home, point, time)) return;
@@ -680,6 +681,7 @@ namespace SE.Runtime.Session
                 DrawQueuePreview();  // Shift held: the chain end → cursor connector (Commander.AttackTarget.cs)
             }
             DrawAttackTargets();     // red reticles on ordered attack targets (Commander.AttackTarget.cs)
+            DrawAirOrders(time);     // airctl: selected aircraft's orders at altitude (Commander.AirWing.cs)
             routeLines.DrawImages(images);
         }
 

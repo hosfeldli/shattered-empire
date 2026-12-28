@@ -25,6 +25,7 @@ namespace SE.Runtime.UI
         {
             groupsBar = UiKit.Fx(El("se-groups", root), "se-fx--fade");   // fades; its bottom glides with the panel (SE.uss)
             groupsBar.pickingMode = PickingMode.Ignore;
+            BuildAirWingChip(groupsBar);   // airctl: the air wing chip leads the row (Hud.Air.cs)
         }
 
         void UpdateCommandGroups(float time)
@@ -35,7 +36,8 @@ namespace SE.Runtime.UI
             var list = groupList;
             list.Clear();
             foreach (var entry in commander.GroupSummary()) list.Add(entry);
-            UiKit.SetShown(groupsBar, list.Count > 0);
+            bool airWing = UpdateAirWingChip();   // airctl (Hud.Air.cs)
+            UiKit.SetShown(groupsBar, list.Count > 0 || airWing);
             // the chips sit just above the bottom-right selection panel (or in its place when nothing is selected)
             float cardH = card != null && UiKit.IsShown(card) ? card.resolvedStyle.height : 0f;
             float bottom = float.IsNaN(cardH) || cardH <= 0 ? 16f : 16f + cardH + 8f;
@@ -46,7 +48,7 @@ namespace SE.Runtime.UI
             if (same) return;
             groupSignature = "built";
             groupShown.Clear(); groupShown.AddRange(list);
-            groupsBar.Clear();
+            for (int i = groupsBar.childCount - 1; i >= 0; i--) if (groupsBar[i] != airWingChip) groupsBar.RemoveAt(i);   // the air wing chip stays
             foreach (var (key, count) in list)
             {
                 int k = key;

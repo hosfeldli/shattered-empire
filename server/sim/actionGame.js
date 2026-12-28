@@ -19,7 +19,7 @@ import { actionCombat, bombard, canEngage, damageActionTarget } from './actionCo
 import { burnStep } from './flames.js';   // fb/turrets: burning infantry
 import { slotWire } from './defenceSlots.js';   // fb/turrets: the empty defence slots in the site record
 import { allyBuilder } from './allyBuild.js';   // fb/allybuild: a teammate's base shows its empty slots and walls
-import { airWire, patrolCommand, returnToBase, airAttack, areaPatrol } from './actionAir.js';
+import { airWire, patrolCommand, returnToBase, airAttack, areaPatrol, airEscort } from './actionAir.js';
 import {
   addFacility, advanceBase, armyCapacity, cancelTraining, connectSiteRoads, construct, constructDefense, cancelConstruction, cancelProject, demolish, establish, fortifyBase, headquarters, onRoad, slotTurret,
   missileCommand, openSlots, productionStep, repairFacility, startUpgrade, cancelUpgrade, train, trenchLine, trenchRoadMask, useAbility,
@@ -1219,6 +1219,7 @@ export class ActionGame extends Game {
         // R14 (2026-12-18): {mission:'return', base?} lands at the clicked own airfield / headquarters when it can take them
         if (cmd.mission === 'return') { for (const u of air) returnToBase(this, u, null, Number.isInteger(cmd.base) ? cmd.base : 0); return { returning: air.length }; }
         if (cmd.mission === 'attack') return airAttack(this, civ, air, cmd, p);
+        if (cmd.mission === 'escort') return airEscort(this, civ, air, cmd, p);   // airctl 2026-12-28: cover a friendly ground unit
         if (!p || !['patrol', 'scout', 'strike', 'intercept', 'support'].includes(cmd.mission)) return { error: 'Choose a flight objective.', code: 'no_point' };
         if (cmd.mission === 'patrol') return Number(cmd.radius) > 0 ? areaPatrol(this, civ, group, p, Number(cmd.radius)) : patrolCommand(this, civ, group, { points: [p] });
         let dispatched = 0;

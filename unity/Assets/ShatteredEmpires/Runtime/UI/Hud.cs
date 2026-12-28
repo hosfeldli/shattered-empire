@@ -380,6 +380,7 @@ namespace SE.Runtime.UI
             "{toggle_hud} hides the interface for a clear view of the battle.",
             "Upgrading a base's tier unlocks more building sites and the next units.",
             "Air defence protects against helicopters and Warthogs; aircraft are deadly to armour.",
+            "{select_air} selects every aircraft you own; with ground units selected too it splits them off. Escort sends aircraft to cover a ground unit.",
         };
 
         public void ShowLoading(int stage)

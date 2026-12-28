@@ -41,6 +41,7 @@ namespace SE.Runtime.Session
             if (InputFacade.Action("select_local")) SelectFriendlyUnits(!InputFacade.Ctrl, InputFacade.Shift);
             if (InputFacade.Action("select_production")) SelectOwnBuildings(!InputFacade.Ctrl, InputFacade.Shift);
             if (InputFacade.Action("select_type")) SelectSelectedTypes(!InputFacade.Ctrl, InputFacade.Shift);
+            AirWingKey();   // airctl: J selects the air wing or splits a mixed selection (Commander.AirWing.cs)
         }
 
         readonly HashSet<int> typeScratch = new HashSet<int>();

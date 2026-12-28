@@ -62,6 +62,10 @@ namespace SE.Runtime.UI
             var patrol = OrderButton(strip, "patrol", "air_patrol", "Patrol",
                 "Drag a circle on the map: the aircraft hold that area and attack any enemy that enters it, refuelling and rearming on their own. Click for a default area; Shift-click waypoints for a patrol route.",
                 () => commander.ArmAirPatrol(), null);
+            // airctl 2026-12-28: cover a friendly ground unit wherever it goes (also: right-click it with only aircraft selected)
+            var escort = OrderButton(strip, "cover", null, "Escort",
+                "Click one of your ground units (or an ally's): the aircraft fly over it wherever it goes and attack enemies that come near it, refuelling and rearming on their own. With only aircraft selected, right-clicking a friendly ground unit does the same.",
+                () => commander.ArmAirEscort(), null);
             OrderButton(strip, "withdraw", null, "Return to base",
                 "Fly home to land, refuel and rearm. Right-click one of your airfields or headquarters to land there.",
                 () => commander.AirReturn(0), null);
@@ -74,8 +78,81 @@ namespace SE.Runtime.UI
                 strike.EnableInClassList("selected", armed == "strike");
                 attack.EnableInClassList("selected", armed == "attack");
                 patrol.EnableInClassList("selected", armed == "patrol");
+                escort.EnableInClassList("selected", armed == "escort");
             });
+            // airctl: a selection of aircraft and ground units splits in one click (or the air key, J)
+            if (commander.SelectionMixesAir(out int air, out int ground))
+            {
+                UiKit.El("se-sel-cmds-divider", strip);
+                OrderButton(strip, "jet_fighter", "select_air", $"Aircraft only ({air})",
+                    "Keep only the aircraft of this selection, to give them their own orders. Press the key again to swap to the ground units and back.",
+                    () => commander.SplitSelection(true), null);
+                OrderButton(strip, "tank", null, $"Ground units only ({ground})",
+                    "Keep only the ground units of this selection (Shift + the air key).",
+                    () => commander.SplitSelection(false), null);
+            }
         }
+
+        // ------------------------------------------------------------------ the air wing chip (airctl 2026-12-28)
+        // Bottom right, first in the control-group row: every aircraft you own at a glance and one click away. The count,
+        // then how many are flying and how many are on the ground being serviced or ready; red when some are out of fuel.
+        // Click: select them all (Shift adds; a second click within 0.4 s brings the camera to them). Lit while every one of
+        // them is selected. Hidden while you have none.
+        UnityEngine.UIElements.Button airWingChip;
+        Label airWingCount, airWingState;
+        int airWingShown = -1;
+
+        /// <summary>Builds the chip into the control-group row (Hud.Command.cs).</summary>
+        void BuildAirWingChip(VisualElement row)
+        {
+            airWingChip = UiKit.Chip("jet_fighter", row);
+            airWingChip.AddToClassList("se-group-chip");
+            airWingChip.AddToClassList("se-airwing");
+            airWingChip.focusable = false;
+            airWingCount = UiKit.Text("", "se-group-digit", airWingChip);
+            airWingCount.pickingMode = PickingMode.Ignore;
+            airWingState = UiKit.Text("", "se-airwing-state", airWingChip);
+            airWingState.pickingMode = PickingMode.Ignore;
+            if (KeyCapText("select_air") is string cap) UiKit.Text(cap, "se-sel-keycap", airWingChip).pickingMode = PickingMode.Ignore;
+            airWingChip.clicked += () => commander.SelectAirWing(Input.InputFacade.Shift);
+            UiKit.Hide(airWingChip);
+        }
+
+        /// <summary>Four times a second (Hud.Command.cs): the chip's counts. True while it is shown.</summary>
+        bool UpdateAirWingChip()
+        {
+            if (airWingChip == null) return false;
+            var c = commander.AirWing();
+            bool show = c.Total > 0;
+            UiKit.SetShown(airWingChip, show);
+            if (!show) { airWingShown = -1; return false; }
+            int sig = c.Total | c.Up << 8 | c.Back << 16 | (c.Servicing + c.Ready) << 24;
+            bool all = c.Selected == c.Total;
+            airWingChip.EnableInClassList("selected", all);
+            if (sig == airWingShown) return true;
+            airWingShown = sig;
+            airWingCount.text = c.Total.ToString();
+            string state = c.Up > 0 ? $"{c.Up} up" : "";
+            int down = c.Servicing + c.Ready;
+            if (down > 0) state += (state.Length > 0 ? " · " : "") + $"{down} base";
+            if (c.Back > 0) state += (state.Length > 0 ? " · " : "") + $"{c.Back} back";
+            airWingState.text = state;
+            airWingChip.EnableInClassList("se-alert-warn", c.Back > 0 && c.Up == 0);
+            string key = KeyCapText("select_air");
+            airWingChip.tooltip = $"Air wing · {c.Total} aircraft\n{c.Up} flying · {c.Back} returning · {c.Servicing} refuelling or rearming · {c.Ready} ready on the pad\n"
+                + $"Click{(key != null ? $" or {key}" : "")}: select every aircraft · Shift adds · twice: camera to them";
+            return true;
+        }
+
+        /// <summary>airctl: the tool chip's title while an air order waits for its click (Hud.DefenseBar.cs).</summary>
+        static string AirMissionChipTitle(string mission) => mission switch
+        {
+            "strike" => "Strike · click a point",
+            "attack" => "Attack · click an enemy",
+            "escort" => "Escort · click one of your ground units",
+            "" => "Air mission",
+            _ => char.ToUpperInvariant(mission[0]) + mission.Substring(1),
+        };
 
         /// <summary>The selection card's fuel row (hidden while no aircraft are selected).</summary>
         void AirFuelCardBar()

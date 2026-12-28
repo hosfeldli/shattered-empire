@@ -97,7 +97,7 @@ const IMPACT_BEFORE = .85, IMPACT_AFTER = .6;   // the walk of impacts around th
 const HIT_R = .22;           // impact spread either side of the track
 const STRAFE_TICK = .55;     // share of attack per burst tick on each target under the impacts
 const VID_GAU8 = WEAPON_KEYS.indexOf('gau8');
-const ORBIT_ORDERS = new Set(['patrol', 'intercept', 'scout', 'support', 'orbit', 'route']);
+const ORBIT_ORDERS = new Set(['patrol', 'intercept', 'scout', 'support', 'orbit', 'route', 'escort']);   // escort: airctl 2026-12-28
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const angleDelta = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
