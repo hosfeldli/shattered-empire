@@ -440,10 +440,24 @@ namespace SE.Runtime.Cities
                     // dust: a pale, flat skirt under the heap
                     if (k % 2 == 0) Put(Part.Box, new float3(at.x, y - .002f, at.y), a + Hash(seed, k + 200) * 3f, new float3(.15f, .004f, .12f + WallT[li]), (PerfFlags.OffFxWeak ? new float3(.70f, .67f, .61f) : new float3(.58f, .53f, .45f)) * memory);
                     // the heap itself
+                    bool broken = !PerfFlags.OffRubble2;   // polishfx: a taller heap (the broken masonry model reads), slabs in pieces
                     Put(Hash(seed, k + 300) < .5f ? Part.CollapseB : Part.RubbleC, new float3(at.x, y, at.y), a + Hash(seed, k + 301) * 6.28f,
-                        new float3(.09f + .04f * Hash(seed, k + 302), .028f + .012f * li, .07f + .03f * Hash(seed, k + 303)), RubbleConcrete * memory * (.9f + .1f * Hash(seed, k + 304)));
+                        new float3(.09f + .04f * Hash(seed, k + 302), (.028f + .012f * li) * (broken ? 1.5f : 1f), .07f + .03f * Hash(seed, k + 303)), RubbleConcrete * memory * (.9f + .1f * Hash(seed, k + 304)));
+                    if (broken && Hash(seed, k + 400) < .7f)
+                    {
+                        // two or three smaller broken pieces of the wall's face, each at its own angle, half sunk in the heap
+                        int bits = Hash(seed, k + 406) < .5f ? 2 : 3;
+                        for (int b = 0; b < bits; b++)
+                        {
+                            float hb = Hash(seed, k * 5 + b + 407);
+                            var pa = at + Tan(a) * ((b - (bits - 1) * .5f) * .035f) + Polar(a) * ((hb - .5f) * .04f);
+                            var rot = math.mul(quaternion.RotateY(MapSpace.Yaw(a + (hb - .5f) * 2.4f)), math.mul(quaternion.RotateX((Hash(seed, k * 5 + b + 408) - .5f) * 1.9f), quaternion.RotateZ((Hash(seed, k * 5 + b + 409) - .5f) * 1.4f)));
+                            PutRot(Part.Concrete, new float3(pa.x, y + .004f + .008f * hb, pa.y), rot, new float3(.03f + .025f * hb, .011f + .005f * li, WallH[li] * (.18f + .12f * Hash(seed, k * 5 + b + 410))),
+                                BarrierConcrete * memory * (.8f + .14f * hb));
+                        }
+                    }
                     // a broken slab lying tilted on it
-                    if (Hash(seed, k + 400) < .7f)
+                    else if (!broken && Hash(seed, k + 400) < .7f)
                     {
                         float yaw = a + (Hash(seed, k + 401) - .5f) * 1.6f;
                         var tilt = math.mul(quaternion.RotateY(MapSpace.Yaw(yaw)), math.mul(quaternion.RotateX((Hash(seed, k + 402) - .5f) * 1.2f), quaternion.RotateZ((Hash(seed, k + 403) - .5f) * .9f)));
@@ -487,7 +501,7 @@ namespace SE.Runtime.Cities
                 {
                     // polishfx: the panel snapped into two or three shorter pieces, each settled at its own angle and
                     // propped on the next, instead of one big flat slab lying on the ground
-                    int bits = Hash(seed, k + 720) < .5f ? 2 : 3;
+                    int bits = Hash(seed, k + 720) < .5f ? 3 : 4;
                     float seg = ph / bits;
                     for (int b = 0; b < bits; b++)
                     {
@@ -495,7 +509,7 @@ namespace SE.Runtime.Cities
                         var pa = at + Polar(a) * (outward * seg * b * 1.06f) + Tan(a) * ((hb - .5f) * pw * .5f);
                         if (OverWater(pa)) continue;
                         var rot = math.mul(quaternion.RotateY(MapSpace.Yaw(yaw + (hb - .5f) * .7f)), math.mul(quaternion.RotateX(outward * (1.05f + .5f * Hash(seed, k * 4 + b + 722))), quaternion.RotateZ((Hash(seed, k * 4 + b + 723) - .5f) * .9f)));
-                        PutRot(Part.Concrete, new float3(pa.x, Ground(pa.x, pa.y) - .004f + .01f * b * hb, pa.y), rot, new float3(pw * (.7f + .3f * hb), seg * (.78f + .18f * Hash(seed, k * 4 + b + 724)), WallT[li] * .5f),
+                        PutRot(Part.Concrete, new float3(pa.x, Ground(pa.x, pa.y) - .004f + .01f * b * hb, pa.y), rot, new float3(pw * (.45f + .35f * hb), seg * (.7f + .2f * Hash(seed, k * 4 + b + 724)), WallT[li] * .4f),
                             math.lerp(BarrierConcrete, new float3(.42f, .38f, .33f), .45f + .1f * b) * memory * (.78f + .16f * hb));
                     }
                 }

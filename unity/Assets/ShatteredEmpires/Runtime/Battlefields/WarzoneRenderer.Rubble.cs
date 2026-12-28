@@ -179,6 +179,8 @@ namespace SE.Runtime.Battlefields
             else
             {
                 int field = kind == 5 ? 1 : kind;
+                // fb/polishfx: a breached wall piece's apron is broken concrete with rebar, not the wall model's big flat panels
+                if (kind == 2 && !PerfFlags.OffRubble2) field = 0;
                 // brick reads as weathered brick and plaster, not a pink pillow; timber as charred wood
                 var tint = kind == 5 ? new float3(.62f, .54f, .46f) : kind == 1 ? new float3(.8f, .72f, .66f) : new float3(.95f);
                 // battlefx: brick heaps vary between grey plaster, sooted brick and dull brick, never one pink tone
