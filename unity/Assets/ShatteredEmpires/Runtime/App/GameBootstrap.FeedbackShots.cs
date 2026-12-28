@@ -1078,7 +1078,7 @@ namespace SE.Runtime.App
                     while (Time.realtimeSinceStartup - fw0 < 120f && !(session.Structures.Buildings.TryGetValue(fid, out var csB) && csB.Done)) yield return null;
                     Debug.Log("FB-SHOTS construct finisher done after " + (Time.realtimeSinceStartup - fw0).ToString("0.0") + " s");
                     float fdone = Time.realtimeSinceStartup;
-                    foreach (var (fname, ft) in new[] { ("1_done", .12f), ("2_puff", .6f), ("3_settle", 1.4f), ("4_after", 3.2f) })
+                    foreach (var (fname, ft) in new[] { ("1_done", .12f), ("2_puff", .6f), ("3_settle", 1.4f), ("3b_wake", 1.9f), ("3c_sweep", 2.5f), ("4_after", 3.2f) })   // fb/buildfeel: + the turret waking
                     {
                         while (Time.realtimeSinceStartup - fdone < ft) yield return null;
                         Cam(fat, 2.6f, fyaw, 36f); yield return Shot("cons_finish_" + fname);

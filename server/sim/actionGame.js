@@ -8,6 +8,7 @@ import { bridgesFor } from './bridges.js';
 import { stageRoads } from './devRoadScenario.js';   // roads art 2026-12-13: dev 'roads' sandbox scenario (captures)
 import { stagePolish } from './devPolishScenario.js';   // polish-2 2026-12-13: dev 'polish' / 'polish_<station>' sandbox scenarios (captures)
 import { stageFeedback, stageMire, stageFx, stageMoves, stageClaim, stageReward, stageRef, stageRidge, stageVehicles, stageRuins, stageRazed, stageMapEvents, stageTurrets, stageArt, stageConstruct, stageCountryRoads, stageBridges, stageFlames } from './devFeedbackScenario.js';   // 2026-12-19 perf lane: dev 'fbshots' sandbox scenario (captures)
+import { stageDefences } from './devDefencesScenario.js';   // fb/buildfeel 2026-12-28: every defence for the defence captures (SE_FB_DEFENCES=1)
 import { stageReport } from './devReportScenario.js';   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { stageReadable } from './devReadableScenario.js';   // fb/readable 2026-12-23: a big mixed fight for the unit icon captures   // fb/matchreport 2026-12-22: counter markers and the end-of-match report (captures)
 import { actionDefinitions, ACTION_BUILDINGS, ACTION_UNITS, OUTPOST_TYPES } from './actionDefinitions.js';
@@ -1275,7 +1276,7 @@ export class ActionGame extends Game {
     if (typeof key === 'string' && key.startsWith('fbwalls')) return stageWalls(this, key);   // fb/citywalls 2026-12-23: the city walls captures
     if (key === 'fbally') return stageAlly(this, key);   // fb/allybuild 2026-12-28: a teammate's base helped, your Tier III base without a wall (needs objective 'horde')
     if (typeof key === 'string' && key.startsWith('fbbase')) return stageBaseGround(this, key);   // fb/baseground 2026-12-26: your base at each tier (ground, roads, plots)
-    if (key === 'fbconstruct') return stageConstruct(this);   // fb/construct 2026-12-26: buildings and defences under construction
+    if (key === 'fbconstruct') return process.env.SE_FB_DEFENCES === '1' ? stageDefences(this) : stageConstruct(this);   // fb/construct 2026-12-26: buildings and defences under construction
     if (key === 'fbflames') return stageFlames(this);   // fb/flames 2026-12-26: every fire in one place for the flame captures
     if (key === 'fbart') return stageArt(this);   // artaudit 2026-12-23: every facility, field structure, infantry type and aircraft for the art audit
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)
