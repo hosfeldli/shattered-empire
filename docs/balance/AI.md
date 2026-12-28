@@ -186,3 +186,23 @@ Design notes: docs/balance/ECONOMY_PACING.md; numbers: docs/feedback/2026-12-18/
   earlier) and **churn on every map** (`pacing.CHURN_EVERYWHERE`).
 
 Verification: `tools/pacing-probe.mjs` (income, stocks, spending, eras, first battle, postures, length and how matches end).
+
+## Closing out and fairness (polishai, 2026-12-28)
+Progress and numbers: docs/feedback/2026-12-28/progress/polishai.md.
+- **Catch-up boost fades late** (`actionAIAdaptive.HUMAN.late`, minutes 30-45 of the map's late clock). Kept up all
+  match, it held a beaten AI level with a human 1.3-1.7x ahead until the time cap.
+- **A beaten all-AI side concedes** (`endgame.CONCEDE`): from minute 25, at most 30 % of the strongest hostile side's
+  power and at most half its headquarters, for 3 minutes. Its civs fall at the next victory check (`civ.concede`); the
+  match ends as a `Surrender`. A side with a human seat never concedes.
+- **Decided matches** (`endgame.ENDGAME.crushing/most`): at 3.5x the rival side's power the finishing rules also apply
+  to a rival on up to six bases.
+- **Passive human** (`HUMAN.passive`, `passiveOf`): none of the AI side's structures hit for 5-9 minutes makes the
+  handicap start at 1.05x (was 1.25x), reach its full -50 % (was -35 %) at 1.5x, the ease and the lower level start
+  sooner, and after minute 30 the beats keep holding pushes back (`patient`). A strike ends it at once. All of it fades
+  out with the boost over minutes 30-45, so a turtle that stays beaten is still finished.
+- **AI allies of a human** do not ease off or drop below the start of the band for the lead their human teammate made.
+- **Shown to the player:** the HUD shows the rival AI's boost or handicap beside the clock (`econ.aiScale`), and match
+  notices say when it starts, grows and ends, and why. Telemetry logs an `adapt` row per AI per minute.
+- **Early tank rush** (`actionAIRush.RUSH.spent/counterOdds/finalFrom`): the alert ends as repelled only once the
+  column is out of sight, a counter-attack while armour is massed needs 1.25x the strongest force seen, and before
+  minute 18 an attack on a rival with one known base is an Attacking push (broken off at 1.85x), not a Final Assault.

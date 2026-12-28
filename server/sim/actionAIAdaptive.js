@@ -159,7 +159,8 @@ export const HUMAN = {
   // AI side's structures hit for `quiet` s: 0 at the first, full at the second) the handicap starts sooner and goes deeper
   // (lead.from - from, lead.full - full, lead.max + max), the ease and the lower level start sooner (ease, low: shifts of
   // the two thresholds), and late in the match the beats keep holding pushes back (patient). A strike on the AI side's
-  // structures ends it at once (the handicap then unwinds at boost.up a step, from the deepest in about 100 s)
+  // structures ends it at once (the handicap then unwinds at boost.up a step, from the deepest in about 100 s). All of it
+  // fades out with the boost over `late` (first probe: kept on, a beaten turtle was never finished, 5 of 24 capped)
   passive: { quiet: [300, 540], from: .2, full: .5, max: .15, ease: [.2, .4], low: [.25, .4], up: .1 },
 };
 /** A seat played by a person (or a probe's stand-in for one, actionAIProxy). */
@@ -184,7 +185,8 @@ export function humanRival(game, civ, pw) {
 }
 /** The human-facing level, ease and boost (see HUMAN). `mine`: own side's power, `theirs`: the human side's. */
 export function humanStep(game, a, mine, theirs, band = 1, passive = 0) {
-  const pv = Math.max(0, Math.min(1, passive)), PV = HUMAN.passive;   // polishai: 0 = the old behaviour
+  const fadeK = Math.max(0, Math.min(1, (HUMAN.late[1] - lateClock(game)) / (HUMAN.late[1] - HUMAN.late[0])));
+  const pv = Math.max(0, Math.min(1, passive)) * fadeK, PV = HUMAN.passive;   // polishai: 0 = the old behaviour
   const gap = theirs / Math.max(1, mine);
   // the trend: ln gap over the last HUMAN.window s (a few samples, saved with the plan)
   const hist = (a.gaps ??= []);
@@ -215,7 +217,7 @@ export function humanStep(game, a, mine, theirs, band = 1, passive = 0) {
   // none in a match whose lobby set seat income multipliers: a handicap the players chose is not evened out
   const tuned = game.civs.some((c) => (c.income ?? 1) !== 1);
   // polishai: the boost fades late (HUMAN.late), so whoever leads by then can close the match out
-  const lateK = clamp((HUMAN.late[1] - lateClock(game)) / (HUMAN.late[1] - HUMAN.late[0]));
+  const lateK = fadeK;
   const lFrom = L.from - PV.from * pv, lFull = L.full - PV.full * pv, lMax = L.max + PV.max * pv;
   const B = HUMAN.boost, target = tuned ? 0 : B.max * clamp((projected - B.from) / (B.full - B.from)) * lateK - lMax * clamp((lead - lFrom) / (lFull - lFrom));
   const b = a.boost || 0;
@@ -412,7 +414,7 @@ function breather(game, civ, a, st) {
 }
 
 /** polishai: easing off against a passive human side (HUMAN.passive): late in the match the beats still hold pushes back. */
-export const patient = (civ) => { const a = civ.aiPlan?.adapt; return !!a && (a.passive || 0) >= .5 && (a.ease || 0) >= .3; };
+export const patient = (game, civ) => { const a = civ.aiPlan?.adapt; return !!a && (a.passive || 0) >= .5 && (a.ease || 0) >= .3 && lateClock(game) < HUMAN.late[1]; };
 /** Whether the beat allows the AI to launch a new attack now (defence, counter-pushes and expansion are never held). */
 export function pushAllowed(civ) {
   const a = civ.aiPlan?.adapt;

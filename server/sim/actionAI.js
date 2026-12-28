@@ -1197,7 +1197,7 @@ function plan(game, civ) {
   const opening = adaptiveOpening(game, civ);
   // R20: new attacks only in the push beat (after ADAPT.free, minute 35, the beats no longer hold an attack back)
   // polishai: not while easing off against a passive human (actionAIAdaptive.patient): the beats keep holding pushes back
-  const beatOk = pushAllowed(civ) || lateClock(game) > ADAPT.free && !patient(civ);
+  const beatOk = pushAllowed(civ) || lateClock(game) > ADAPT.free && !patient(game, civ);
   const clock = lateClock(game);   // aimatch: the closing bars run on the map's late-game clock (mapPace)
   const level = aiProfile(civ).skill.level || 0;
   // round 3 (timed push, Hard+): an attack just beaten off at home is answered at once while the attacker is weak, if
