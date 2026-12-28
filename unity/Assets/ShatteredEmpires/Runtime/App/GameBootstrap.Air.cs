@@ -66,7 +66,7 @@ namespace SE.Runtime.App
             var aim = AirAim(e.Target, target);
             if (units != null && e.Shooter > 0 && units.TryAirDefenseMuzzle(session.Units, e.Shooter, out _, out var right))
                 muzzle += right * ((e.Seq & 1) == 0 ? 1f : -1f);
-            float scale = Mathf.Clamp(rts.Distance / 16f, 1f, 2.4f);
+            float scale = Mathf.Clamp(rts.Distance / 11f, 1f, 2.8f);
             var decoy = new float3(target.x, aim.y - .28f * scale, target.z);
             if (math.lengthsq(axis) < 1e-6f)
             {

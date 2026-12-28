@@ -63,7 +63,7 @@ namespace SE.Runtime.Effects
         void AAMissilePop(float3 at, float3 dir, float scale, bool sam)
         {
             float s = (sam ? 1.3f : 1f) * math.min(scale, 2.6f);
-            Emit(at + dir * .01f, float3.zero, .018f * s, .07f * s, .07f, new float3(1f, .95f, .8f), new float3(1f, .55f, .2f), 1f, true, 2.6f);
+            Emit(at + dir * .01f, float3.zero, math.max(.018f * s, PixelWorld(8f)), math.max(.07f * s, PixelWorld(16f)), .07f, new float3(1f, .95f, .8f), new float3(1f, .55f, .2f), 1f, true, 2.6f);
             Emit(at, -dir * .12f * s + new float3(0, .03f, 0), .02f * s, .09f * s, 1.1f + R() * .5f, new float3(.72f, .72f, .7f), new float3(.82f, .82f, .8f), .42f, false, 0, 2f, .02f);
             if (Intensity > .6f)
                 Emit(at - dir * .02f, -dir * .2f * s + RandDir() * .03f, .014f * s, .06f * s, .8f + R() * .3f, new float3(.66f, .66f, .64f), new float3(.78f, .78f, .76f), .3f, false, 0, 2.4f, .015f);
@@ -126,30 +126,16 @@ namespace SE.Runtime.Effects
         void AAMissileTravel(ref AAMissile m, float3 p, float3 heading, float travelled)
         {
             float s = math.min(m.Scale, 2.8f) * (m.Sam ? 1.25f : 1f);
-            missileBodies?.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), Up), new float3(.024f * s), new float4(.9f, .9f, .86f, 0)));
-            // the motor: a white-hot point and a short orange streak (additive, a frame long)
-            Emit(p - heading * .012f * s, float3.zero, .011f * s, 0, .035f, new float3(1f, .97f, .85f), new float3(1f, .62f, .25f), 1f, true, 3f, 0, 0, Streak, -heading * .06f * s);
-            Emit(p - heading * .02f * s, float3.zero, .024f * s, 0, .03f, new float3(1f, .8f, .45f), new float3(1f, .45f, .12f), .45f, true, 1.6f);
-            // the trail: thin, white, laid every so far travelled; sparser at lower quality, off at the lowest
-            if (Intensity < .3f) return;
-            m.Trail += travelled;
-            float spacing = (Intensity >= .9f ? .018f : .03f) * s;
-            int budget = 4;
-            while (m.Trail >= spacing && budget-- > 0)
-            {
-                m.Trail -= spacing;
-                var at = p - heading * (m.Trail + .02f * s);
-                Emit(at, Wind * .06f + new float3(0, .008f, 0), .007f * s, .05f * s, 1.6f + R() * .9f,
-                    new float3(.9f, .9f, .88f), new float3(.74f, .75f, .76f), .38f, false, 0, .9f, .01f);
-            }
-            if (m.Trail > spacing) m.Trail = 0f;
+            missileBodies?.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), Up), new float3(math.max(.036f * s, PixelWorld(4f))), new float4(.9f, .9f, .86f, 0)));
+            // the motor and the trail (TrackedExhaust: a held minimum on screen, the trail density by quality tier)
+            TrackedExhaust(p - heading * .018f * s, heading, travelled, ref m.Trail, s * (m.Sam ? 1.3f : 1f), true, 6f);
         }
 
         /// <summary>A missile bursting on its aircraft: a small proximity flash, a spray of shrapnel and a dark puff.</summary>
         void AAMissileBurst(float3 p, float scale, bool sam)
         {
             float s = math.min(scale, 3f) * (sam ? 1.3f : 1f);
-            Emit(p, float3.zero, .05f * s, .3f * s, .09f, new float3(1f, .95f, .75f), new float3(1f, .55f, .2f), 1f, true, 3f);
+            Emit(p, float3.zero, math.max(.05f * s, PixelWorld(9f)), math.max(.3f * s, PixelWorld(22f)), .09f, new float3(1f, .95f, .75f), new float3(1f, .55f, .2f), 1f, true, 3f);
             for (int k = 0; k < 6; k++)
                 Emit(p, RandDir() * (.9f + R() * .7f) * s, .005f * s, 0, .16f + R() * .12f, new float3(1f, .88f, .55f), new float3(1f, .45f, .12f), 1f, true, 2.2f, 1.4f, -.6f, Streak, default, true);
             Emit(p, Wind * .03f + new float3(0, .01f, 0), .06f * s, .1f * s, 3f + R() * 1.5f, new float3(.14f, .13f, .12f), new float3(.38f, .38f, .4f), .7f, false, 0, .8f, .006f);
@@ -162,6 +148,44 @@ namespace SE.Runtime.Effects
             float s = math.min(scale, 3f);
             Emit(p, float3.zero, .03f * s, .14f * s, .08f, new float3(1f, .96f, .86f), new float3(.9f, .75f, .5f), .8f, true, 2f);
             Emit(p, Wind * .04f, .04f * s, .08f * s, 2.2f + R(), new float3(.7f, .7f, .68f), new float3(.82f, .82f, .8f), .45f, false, 0, .8f, .006f);
+        }
+
+        // ---- easy to track (aircombat, user: "Improve the visuals of AA rockets and heli and jet rockets so they are easier to
+        // track"): every rocket and missile (AA missiles, helicopter rocket pods and ATGMs, the jet's missiles, drone and
+        // shoulder rockets) draws a white-hot exhaust core with a little bloom and a warm white smoke trail that hangs 1-2 s
+        // and fades (thin for rockets, longer and thicker for missiles), each held to a minimum size on screen so they do not
+        // vanish from the command view. Artillery keeps its thin grey thread and fuze glow (EffectsRenderer.Shells), so the two
+        // read apart. Trail density follows the quality tier; the lowest tier still lays a short, sparse trail.
+
+        /// <summary>The world size of <paramref name="px"/> screen pixels at the view distance (a ~40 degree vertical field of view).</summary>
+        float PixelWorld(float px) => px * ViewDistance * .73f / math.max(360f, UnityEngine.Screen.height);
+
+        /// <summary>
+        /// One frame of a tracked rocket or missile at p flying along heading: the exhaust core (at least <paramref name="corePx"/>
+        /// px) and its bloom behind the nozzle, and trail puffs laid every so far travelled (<paramref name="trail"/>: the running
+        /// distance). <paramref name="missile"/>: the longer, thicker trail; <paramref name="scale"/>: the round's own size.
+        /// </summary>
+        void TrackedExhaust(float3 nozzle, float3 heading, float travelled, ref float trail, float scale, bool missile, float corePx = 7f)
+        {
+            float core = math.max(.012f * scale, PixelWorld(corePx));
+            Emit(nozzle, float3.zero, core, 0, .035f, new float3(1f, .98f, .9f), new float3(1f, .7f, .35f), 1f, true, 3.2f, 0, 0, Streak, -heading * math.max(.07f * scale, core * 2.2f));
+            Emit(nozzle - heading * core * .4f, float3.zero, core * 2.6f, 0, .03f, new float3(1f, .82f, .5f), new float3(1f, .5f, .18f), .38f, true, 1.8f);
+            if (travelled <= 0f) return;
+            bool low = Intensity < .3f;
+            float width = math.max((missile ? .016f : .009f) * scale, PixelWorld(missile ? 4.5f : 3.5f));
+            float spacing = width * (low ? 2.4f : Intensity >= .9f ? .9f : 1.4f);
+            float life = (missile ? 1.8f : 1.3f) * (low ? .55f : 1f);
+            trail += travelled;
+            int budget = low ? 2 : 6;
+            while (trail >= spacing && budget-- > 0)
+            {
+                trail -= spacing;
+                var at = nozzle - heading * trail;
+                float g = R() * .04f;
+                Emit(at, Wind * .05f + new float3(0, .006f, 0), width, width * (missile ? 3.2f : 2.4f), life + R() * life * .4f,
+                    new float3(.97f + g * .5f, .95f + g * .5f, .9f + g), new float3(.8f, .81f, .83f), missile ? .6f : .55f, false, 0, .7f, .008f);
+            }
+            if (trail > spacing * 2f) trail = 0f;
         }
 
         // ---- chaff (aircombat): the answer to a radar seeker ------------------------------------------------------------

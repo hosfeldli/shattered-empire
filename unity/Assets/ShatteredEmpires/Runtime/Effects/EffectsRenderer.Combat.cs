@@ -164,7 +164,9 @@ namespace SE.Runtime.Effects
                 {
                     // aircombat: the bomb itself, nose turning down as it falls, and a faint streak of air behind it
                     missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), new float3(0, 1, 0)),
-                        new float3(.034f), new float4(.24f, .26f, .2f, 0)));
+                        new float3(.055f), new float4(.24f, .26f, .2f, 0)));
+                    // (a faint grey streak of displaced air so the falling stick reads against the ground)
+                    Emit(p, float3.zero, .006f, 0, .05f, new float3(.5f, .5f, .5f), new float3(.6f, .6f, .6f), .35f, false, 0, 0, 0, Streak, -heading * .09f);
                     f.Last = p;
                     continue;
                 }
@@ -175,9 +177,20 @@ namespace SE.Runtime.Effects
                     f.Last = p;
                     continue;
                 }
+                if (f.Rocket && !f.Warhead)
+                {
+                    // aircombat ("easier to track"): rockets and air-launched missiles draw a held-size body, a white-hot core with
+                    // bloom and a warm white trail that hangs ~1 s (EffectsRenderer.AAMissiles.TrackedExhaust); shells keep their grey thread
+                    float rb = f.Small ? .026f : .04f;
+                    missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), new float3(0, 1, 0)),
+                        new float3(math.max(rb, PixelWorld(f.Small ? 3f : 4f))), new float4(.93f, .92f, .86f, 0)));   // R48: a shoulder rocket ~0.75 m
+                    TrackedExhaust(p - heading * rb * .5f, heading, math.length(step), ref f.TrailDistance, f.Small ? .7f : 1f, false, f.Small ? 5f : 7f);
+                    f.Last = p;
+                    continue;
+                }
                 if (f.Rocket)
                     missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), new float3(0, 1, 0)),
-                        new float3(f.Warhead ? .44f : f.Small ? .026f : .04f), new float4(.93f, .92f, .86f, 0)));   // R48: a shoulder rocket ~0.75 m
+                        new float3(.44f), new float4(.93f, .92f, .86f, 0)));
                 float size = f.Warhead ? .055f : f.Strategic ? .035f : f.Small ? .007f : f.Rocket ? .016f : .007f;
                 Emit(p, float3.zero, size, 0, .04f, new float3(1, .84f, .5f), new float3(1, .50f, .18f), 1, true,
                     f.Rocket ? 2f : 1f, 0, 0, Streak, -heading * (f.Warhead ? .65f : f.Small ? .045f : f.Rocket ? .12f : .07f));

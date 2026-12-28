@@ -46,11 +46,19 @@ export function stageAirCombat(game) {
   const bomber = put(me, 'bomber', { x: home.x, z: home.z });
   if (bomber) game.command(me.id, { c: 'airMission', mission: 'strike', units: [bomber.id], point: { x: c.x, z: c.z } });
   // the flares range: a mobile air defense on the opposite heading, the jet patrolling over it
-  const f = { x: wrapX(home.x - d.x * 6.5), z: home.z - d.z * 6.5 };
+  // (the first standing spot 5.5-7 out, starting opposite the column and swinging round, so it is on land)
+  let f = null;
+  for (let k = 0; k < 24 && !f; k++) for (const r of [6.5, 5.5, 7]) {
+    const ang = Math.atan2(-d.z, -d.x) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 12;
+    const p = { x: wrapX(home.x + Math.cos(ang) * r), z: home.z + Math.sin(ang) * r };
+    const away = dxBetween(home.x, p.x) * dxBetween(home.x, base.x) + (p.z - home.z) * (base.z - home.z) < 0;   // (off the helicopter's way to the foe base)
+    if (stand(p) && away && Math.hypot(dxBetween(p.x, c.x), p.z - c.z) > 5) { f = p; break; }
+  }
+  f ||= { x: wrapX(home.x - d.x * 6.5), z: home.z - d.z * 6.5 };
   const aa = put(foe, 'air_defense', f);
   if (aa) Object.assign(aa, { mode: 'guard' });
   const jet = put(me, 'jet_fighter', { x: home.x, z: home.z });
-  if (jet) { jet.mods = { ...ALWAYS }; game.command(me.id, { c: 'airMission', mission: 'patrol', units: [jet.id], point: f, radius: 1.6 }); }
+  if (jet) { jet.mods = { ...ALWAYS }; jet.stance = 'holdFire'; game.command(me.id, { c: 'airMission', mission: 'patrol', units: [jet.id], point: f, radius: 1.6 }); }
   // the chaff range: an AA Battery at the other side's base, a helicopter circling over it
   let battery = null;
   const tiles = [];
@@ -67,14 +75,17 @@ export function stageAirCombat(game) {
   }
   const heli = put(me, 'helicopter', { x: home.x, z: home.z });
   if (heli) {
-    heli.mods = { ...ALWAYS };
+    heli.mods = { ...ALWAYS }; heli.stance = 'holdFire';   // (it flies on to the battery instead of fighting the air defense on the way)
     const over = battery || base;
     game.command(me.id, { c: 'airMission', mission: 'patrol', units: [heli.id], point: { x: over.x, z: over.z }, radius: 1.4 });
   }
+  // a second helicopter attacks the column's lead tank: its rockets and ATGMs (the 'easier to track' captures)
+  const striker = column.length ? put(me, 'helicopter', { x: home.x, z: home.z }) : null;
+  if (striker) game.command(me.id, { c: 'attack', target: column[0].id, units: [striker.id] });
   // the column and the launchers stay put and alive; the aircraft too (they are under fire for the whole capture)
   const spots = new Map([...column, aa].filter(Boolean).map((u) => [u.id, { x: u.x, z: u.z }]));
   addDevTask(game, { name: 'fbaircombat', every: 1, phase: 0, budget: 5, deferrable: false, fn: () => {
-    for (const u of [...column, aa, bomber, jet, heli]) {
+    for (const u of [...column, aa, bomber, jet, heli, striker]) {
       if (!u || game.units.get(u.id) !== u) continue;
       u.hp = Math.max(u.hp, u.maxHp * .9);
       const s = spots.get(u.id);
@@ -91,9 +102,9 @@ export function stageAirCombat(game) {
   const pt = (u) => u ? { id: u.id, x: u.x, z: u.z } : null;
   return {
     reply: { t: 'ack', scenario: {
-      name: 'fbaircombat', arena: tileAt(c.x, c.z), A: [bomber, jet, heli].filter(Boolean).map((u) => u.id), B: column.map((u) => u.id),
+      name: 'fbaircombat', arena: tileAt(c.x, c.z), A: [bomber, jet, heli, striker].filter(Boolean).map((u) => u.id), B: column.map((u) => u.id),
       fb: { home: { id: home.id, x: home.x, z: home.z }, column: c, row: { x: -d.z, z: d.x }, bomber: pt(bomber),
-        flares: f, aa: pt(aa), jet: pt(jet), battery: pt(battery), base: { id: base.id, x: base.x, z: base.z }, heli: pt(heli) },
+        flares: f, aa: pt(aa), jet: pt(jet), battery: pt(battery), base: { id: base.id, x: base.x, z: base.z }, heli: pt(heli), striker: pt(striker) },
     } },
   };
 }

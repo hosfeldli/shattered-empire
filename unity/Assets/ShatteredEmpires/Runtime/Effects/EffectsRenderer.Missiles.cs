@@ -76,9 +76,10 @@ namespace SE.Runtime.Effects
         {
             bool strategic = f.Strategic && !f.Interceptor, interceptor = f.Interceptor;
             float body = strategic ? .44f : interceptor ? .055f : .13f;
-            missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), Up), new float3(body), new float4(.93f, .92f, .86f, 0)));
+            // aircombat ("easier to track"): held to a minimum size on screen from the command view
+            missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), Up), new float3(strategic ? body : math.max(body, PixelWorld(5f))), new float4(.93f, .92f, .86f, 0)));
             // the motor: a hot streak and a soft additive glow behind the body
-            float flare = strategic ? .09f : interceptor ? .028f : .04f;
+            float flare = strategic ? .09f : math.max(interceptor ? .028f : .04f, PixelWorld(6f));
             var nozzle = p - heading * body * .5f;
             Emit(nozzle, float3.zero, flare, 0, .045f, new float3(1f, .96f, .82f), new float3(1f, .62f, .26f), 1f, true, 2.6f, 0, 0, Streak, -heading * (strategic ? .9f : interceptor ? .16f : .22f));
             Emit(nozzle, float3.zero, flare * 2.6f, 0, .05f, new float3(1f, .80f, .48f), new float3(1f, .46f, .16f), .55f, true, 1.6f);
@@ -109,8 +110,8 @@ namespace SE.Runtime.Effects
                     Emit(at, Wind * .05f + RandDir() * .01f, .022f, .07f, 2.2f + R(),
                         new float3(.9f, .9f, .9f), new float3(.70f, .72f, .73f), .38f, false, 0, .6f, .015f);
                 else
-                    // a tactical missile (missile battery): a thick white trail that hangs along the arc for a while
-                    Emit(at, Wind * .06f + RandDir() * .015f, .045f, .16f, 4.5f + R() * 1.8f,
+                    // a tactical missile (missile battery, helicopter ATGM): a thick white trail that hangs along the arc for a while
+                    Emit(at, Wind * .06f + RandDir() * .015f, math.max(.045f, PixelWorld(2.6f)), math.max(.16f, PixelWorld(8f)), 4.5f + R() * 1.8f,
                         new float3(.88f + g, .88f + g, .86f + g), new float3(.66f, .68f, .69f), .55f, false, 0, .5f, .015f);
             }
             if (n == 4) f.TrailDistance = 0;   // a hitch: do not try to catch up next frame
