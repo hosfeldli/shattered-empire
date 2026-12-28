@@ -1,3 +1,4 @@
+using SE.Runtime.Cities;
 using SE.Runtime.Rendering;
 using Unity.Mathematics;
 using UnityEngine;
@@ -20,6 +21,32 @@ namespace SE.Runtime.Military
         float[] attitudeHeave = new float[0];
         SE.Core.World.TerrainView attView;   // this unit's view and posture, for the merged LOD (set in PassTwo)
         int attPosture;
+        /// <summary>fb/unitexit: the world, for the road and bridge deck heights under a hull's footprint (set in PassTwo).</summary>
+        SE.Core.World.WorldModel attWorld;
+        /// <summary>A/B captures only: the hull tilt as it was before fb/unitexit (roll the wrong way, terrain only).</summary>
+        public static bool LegacyTilt;
+
+        /// <summary>
+        /// fb/unitexit (2026-12-28, user: "vehicle should pitch and yaw based on the ground they are driving in not just stay
+        /// upright"): the height a hull rests on at map point (x, z): the drawn ground, raised to the road's support height
+        /// (a bridge deck, a ramp onto it, a road graded over a crease) where a road runs, as the unit's own height is
+        /// (UnitRenderer.PassTwo). The terrain under a bridge used to tilt a hull on the deck toward the river bed.
+        /// </summary>
+        bool NearRoad(int tile)
+        {
+            var g = attWorld.Grid;
+            for (int d = 0; d < 6; d++) { int n = g.Nb[tile * 6 + d]; if (n >= 0 && n < attWorld.Road.Length && attWorld.Road[n] != 0) return true; }
+            return false;
+        }
+
+        float HullGround(in SE.Core.World.TerrainView view, float x, float z, bool roads)
+        {
+            float g = view.GroundHeight(x, z);
+            if (!roads || attWorld == null) return g;
+            int t = attWorld.Grid.TileAt(x, z);
+            if (t < 0 || t >= attWorld.Road.Length || attWorld.Road[t] == 0) return g;
+            return Mathf.Max(g, RoadCurve.SupportHeight(attWorld, x, z));
+        }
 
         float[] turretVel = new float[0], turretAt = new float[0];
         int[] turretOwner = new int[0];
@@ -104,8 +131,21 @@ namespace SE.Runtime.Military
         float WheelBump(int slot, float sx, float sz) =>
             (Mathf.PerlinNoise(sx * 5.3f + 7.7f, sz * 5.3f + 2.9f) - .5f) * .016f * Mathf.Clamp01(Mathf.Abs(speed[slot]) / .45f);
 
-        /// <summary>The hull's rotation (Unity space) this frame and its heave (map units, added to the ground height).</summary>
+        /// <summary>fb/unitexit: when set (the capture's cost probe), the time spent in HullAttitude accumulates in TiltTicks.</summary>
+        public static bool CostProbe;
+        public static long TiltTicks, TiltCalls;
+
         quaternion HullAttitude(Kind kind, int slot, float3 p, float scale, float shotAge, SE.Core.World.TerrainView view, bool moving, int posture, out float heave)
+        {
+            if (!CostProbe) return HullAttitudeCore(kind, slot, p, scale, shotAge, view, moving, posture, out heave);
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            var q = HullAttitudeCore(kind, slot, p, scale, shotAge, view, moving, posture, out heave);
+            TiltTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0; TiltCalls++;
+            return q;
+        }
+
+        /// <summary>The hull's rotation (Unity space) this frame and its heave (map units, added to the ground height).</summary>
+        quaternion HullAttitudeCore(Kind kind, int slot, float3 p, float scale, float shotAge, SE.Core.World.TerrainView view, bool moving, int posture, out float heave)
         {
             if (attitudeFrame[slot] == frameNo) { heave = attitudeHeave[slot]; return attitudeRot[slot]; }
             bool fresh = attitudeFrame[slot] < frameNo - 2;   // not drawn for a while: start settled
@@ -115,10 +155,35 @@ namespace SE.Runtime.Military
             bool tracked = kind == Kind.Tank || kind == Kind.AutoTank || kind == Kind.SpGun || kind == Kind.Ifv;
             // the ground under the footprint: nose and tail, left and right track
             float h = scale * .43f, w = scale * (tracked ? .3f : .26f);
-            float f = view.GroundHeight(p.x + sn * h, p.z + cs * h) - view.GroundHeight(p.x - sn * h, p.z - cs * h);
-            float r = view.GroundHeight(p.x + cs * w, p.z - sn * w) - view.GroundHeight(p.x - cs * w, p.z + sn * w);
-            float pitch = Mathf.Clamp(-f / (h * 2), -.3f, .3f);
-            float roll = Mathf.Clamp(r / (w * 2), -.28f, .28f);
+            float pitch, roll;
+            if (LegacyTilt || PerfFlags.OffTilt)
+            {
+                float f = view.GroundHeight(p.x + sn * h, p.z + cs * h) - view.GroundHeight(p.x - sn * h, p.z - cs * h);
+                float r = view.GroundHeight(p.x + cs * w, p.z - sn * w) - view.GroundHeight(p.x - cs * w, p.z + sn * w);
+                pitch = Mathf.Clamp(-f / (h * 2), -.3f, .3f);
+                roll = Mathf.Clamp(r / (w * 2), -.28f, .28f);
+            }
+            else
+            {
+                // fb/unitexit: the best-fit plane through the four corners of the footprint (pitch from the mean rise of the nose
+                // corners over the tail ones, roll from right over left, so one corner on a crease rocks it half as much) on the
+                // ground the hull rests on
+                // (HullGround: bridge decks, ramps and graded roads), in the hull's own frame. The hull's +x (EulerZXY's roll
+                // axis raises it) is the map's (-cos, +sin) of the facing: the old roll read the opposite side, so on a side
+                // slope a vehicle leaned into the hill, the uphill track buried and the downhill one floating (it read as a
+                // hull that ignores the ground). Pitch: positive is nose down. Up to 24 degrees either way.
+                int tile = attWorld != null ? attWorld.Grid.TileAt(p.x, p.z) : -1;
+                bool roads = tile >= 0 && attWorld.Road != null && tile < attWorld.Road.Length && (attWorld.Road[tile] != 0 || NearRoad(tile));
+                // the road's support height only matters where it lifts the hull off the ground (a bridge deck, a raised
+                // ramp): the drawn point already stands on it (p.y), so a graded road on the ground costs no curve lookups
+                if (roads && p.y <= view.GroundHeight(p.x, p.z) + .004f) roads = false;
+                float fx = sn * h, fz = cs * h, rx = -cs * w, rz = sn * w;   // nose and hull-right (+x) offsets
+                float fr = HullGround(view, p.x + fx + rx, p.z + fz + rz, roads), fl = HullGround(view, p.x + fx - rx, p.z + fz - rz, roads);
+                float br = HullGround(view, p.x - fx + rx, p.z - fz + rz, roads), bl = HullGround(view, p.x - fx - rx, p.z - fz - rz, roads);
+                float rise = (fr + fl - br - bl) * .5f, side = (fr + br - fl - bl) * .5f;
+                pitch = Mathf.Clamp(-Mathf.Atan2(rise, h * 2), -.42f, .42f);
+                roll = Mathf.Clamp(Mathf.Atan2(side, w * 2), -.4f, .4f);
+            }
             float dt = frameDt, rideHeave = 0f;
             if (fresh || dt <= 0f)
             {
@@ -136,7 +201,9 @@ namespace SE.Runtime.Military
                 float transfer = a >= 0f ? a * (tracked ? .04f : .055f) : a * (tracked ? .06f : .08f);
                 float targetPitch = pitch - Mathf.Clamp(transfer, -.065f, .05f);
                 float lateral = turnRate[slot] * speed[slot];
-                float targetRoll = roll + Mathf.Clamp(lateral * (tracked ? .1f : .16f), -.07f, .07f);
+                // fb/unitexit: the body rolls toward the outside of the turn. turnRate > 0 turns the nose toward the hull's left
+                // (+x is its right, see above), so the outside is the right: negative roll (the old sign leaned into the turn)
+                float targetRoll = roll + (LegacyTilt || PerfFlags.OffTilt ? 1f : -1f) * Mathf.Clamp(lateral * (tracked ? .1f : .16f), -.07f, .07f);
                 if (!moving) targetPitch += Mathf.Sin(Time.time * 31f + slot) * .0015f;   // idling engine shudder
                 if (posture == 6 && tracked) targetPitch -= .045f;   // hull-down (art round 2): nosed up against the crest, gun over it
                 // fb/polishmove (2026-12-28, jank item 27: "tanks have no suspension bounce"): the map's height field is smooth at
@@ -163,8 +230,8 @@ namespace SE.Runtime.Military
                 if (tracked) treadTurn[slot] = (treadTurn[slot] + turnRate[slot] * dt * .28f * scale) % 1000f;
                 pitchRate[slot] += (stiffness * (targetPitch - suspensionPitch[slot]) - damping * pitchRate[slot]) * sdt;
                 rollRate[slot] += (stiffness * (targetRoll - suspensionRoll[slot]) - damping * rollRate[slot]) * sdt;
-                suspensionPitch[slot] = Mathf.Clamp(suspensionPitch[slot] + pitchRate[slot] * sdt, -.34f, .34f);
-                suspensionRoll[slot] = Mathf.Clamp(suspensionRoll[slot] + rollRate[slot] * sdt, -.32f, .32f);
+                suspensionPitch[slot] = Mathf.Clamp(suspensionPitch[slot] + pitchRate[slot] * sdt, -.46f, .46f);   // fb/unitexit: room for steep ground (was .34)
+                suspensionRoll[slot] = Mathf.Clamp(suspensionRoll[slot] + rollRate[slot] * sdt, -.44f, .44f);
                 // heave: the body follows the ground on its springs (wheeled softer), never more than ~20 cm off it
                 if (float.IsNaN(heaveY[slot]) || Mathf.Abs(heaveY[slot] - p.y) > .05f) { heaveY[slot] = p.y; heaveV[slot] = 0f; }
                 float hk = tracked ? 120f : 80f, hd = tracked ? 17f : 10f;
