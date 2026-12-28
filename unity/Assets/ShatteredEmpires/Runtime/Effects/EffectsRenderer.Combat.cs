@@ -33,6 +33,9 @@ namespace SE.Runtime.Effects
             // fb/jank (2026-12-27): a howitzer shell laid along its gun's bore: Bend is the correction that bends the parabola's
             // start onto the bore (FlightPosition: + Bend t(1-t)^2, nothing at the target)
             public bool Laid;
+            // aircombat (2026-12-28): a bomb from a bomber's stick: a dark finned body that leaves the bay level and falls
+            // nose-down onto its mark (FlightPosition: the height falls as t squared), no tracer glow
+            public bool Bomb;
         }
         readonly Flight[] flights = new Flight[512];
         int flightCount;
@@ -77,6 +80,7 @@ namespace SE.Runtime.Effects
                 Shell = (byte)(weapon == "mortar" ? 1 : weapon == "howitzer" ? (emplacement ? 3 : 2) : 0),
                 Himars = himars, Dir = himars ? (math.lengthsq(launchAxis) > 1e-6f ? math.normalize(launchAxis) : DefaultLaunchAxis(from, to)) : default,
                 Age = himars ? -math.max(0f, delay) : 0f,
+                Bomb = weapon == "bombs" && from.y - to.y > .25f,
             };
             if ((weapon == "howitzer" || weapon == "mortar") && !PerfFlags.OffGunLay) LayAlongBore(ref flights[flightCount - 1], launchAxis);
             else if (weapon == "atgun" && !PerfFlags.OffGunLay) LayAlongBore(ref flights[flightCount - 1], launchAxis, true);   // fb/polishmove: the towed gun's flat round
@@ -156,6 +160,14 @@ namespace SE.Runtime.Effects
                     f.Last = p;
                     continue;
                 }
+                if (f.Bomb)
+                {
+                    // aircombat: the bomb itself, nose turning down as it falls, and a faint streak of air behind it
+                    missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), new float3(0, 1, 0)),
+                        new float3(.034f), new float4(.24f, .26f, .2f, 0)));
+                    f.Last = p;
+                    continue;
+                }
                 if (f.Grenade)
                 {
                     // R48: a hand grenade is a small dark object in a lob, not a glowing tracer
@@ -187,6 +199,7 @@ namespace SE.Runtime.Effects
                 }
                 f.Last = p;
             }
+            UpdateAAMissiles(dt);   // aircombat: the small AA missiles (EffectsRenderer.AAMissiles.cs)
             missileBodies.MarkDirty();
             EndShells();
         }

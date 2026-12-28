@@ -27,6 +27,8 @@ namespace SE.Runtime.Effects
         static float3 FlightPosition(in Flight f, float t)
         {
             if (f.Interceptor) return math.lerp(f.From, f.To, t) + Up * (4 * f.Arc * t * (1 - t));
+            // aircombat: a bomb carries the bomber's speed forward and falls under gravity (height as t squared)
+            if (f.Bomb) { var q = math.lerp(f.From, f.To, t); q.y = f.From.y + (f.To.y - f.From.y) * t * t; return q; }
             // fb/flares: a decoyed missile, a quadratic curve that heads for the aircraft and swings onto the flares
             if (f.Decoy) { float s = 1 - t; return s * s * f.From + 2 * s * t * f.Bend + t * t * f.To; }
             if (f.Strategic)

@@ -57,6 +57,7 @@ import { stageArty } from './devArtyScenario.js';   // fb/jank: the artillery ca
 import { stageUpgrades } from './devUpgradeScenario.js';   // fb/upgrade1: the upgrade captures staging
 import { stageQa } from './devQaScenario.js';   // fb/qamove: the behavioural UI round staging
 import { stageAir } from './devAirScenario.js';   // airctl: the air control capture staging
+import { stageAirCombat } from './devAirCombatScenario.js';   // aircombat: the bombing run and AA missile captures
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
@@ -574,7 +575,7 @@ export class ActionGame extends Game {
     for (const v of options.slice(0, 4)) v.hp = Math.min(v.maxHp, v.hp + budget);
   }
 
-  bombard(u, point) { bombard(this, u, point); }
+  bombard(u, point, bonus = 1, size = 0) { bombard(this, u, point, bonus, size); }   // aircombat: a bomber's stick passes its share and radius
 
   // Nearest friendly airfield (or drone lab / headquarters) to land, refuel and repair at (actionAir.js).
   returnAircraft(u) { return returnToBase(this, u); }
@@ -1282,6 +1283,7 @@ export class ActionGame extends Game {
     if (key === 'fbclaim') return stageClaim(this);   // claimunseen 2026-12-20: a capture order on a never-seen site (fog on)
     if (key === 'fbupgrades') return stageUpgrades(this);   // fb/upgrade1 2026-12-28: upgraded units under fire, the base and barracks wheels
     if (key === 'fbqa') return stageQa(this);   // fb/qamove 2026-12-28: an idle army of 120 and two targets for the UI round (tools/qa-ui-round.ps1)
+    if (key === 'fbaircombat') return stageAirCombat(this);   // aircombat 2026-12-28: a bomber on a column, AA missiles against flares and chaff
     if (key === 'fbair') return stageAir(this);   // airctl 2026-12-28: an air wing over a ground column (the air control captures)
     if (key === 'fbarty') return stageArty(this);   // fb/jank 2026-12-27: a firing line (SP guns, mortar, tank, field gun) on a target group
     if (key === 'fbveh') return stageVehicles(this);   // vehicles 2026-12-22: every vehicle in a row (the realism pass)

@@ -365,9 +365,10 @@ function resolveIntercept(game, p) {
   }
 }
 
-export function bombard(game, shooter, point, bonus = 1) {
+export function bombard(game, shooter, point, bonus = 1, size = 0) {
   const def = ACTION_UNITS[shooter.type];
-  const radius = shooter.type === 'bomber' ? 1.28 : shooter.type === 'oneway_drone' ? .85 : .97;
+  // aircombat (2026-12-28): a bomber's stick passes each bomb's own radius (size; actionFlight STICK), smaller and more of them
+  const radius = size > 0 ? size : shooter.type === 'bomber' ? 1.28 : shooter.type === 'oneway_drone' ? .85 : .97;
   // fb/upgrade1: a bomber's incendiary bombs and a one-way drone's cluster warhead ride on the projectile (actionUnitUpgrades.bombAfter)
   const m = shooter.mods, tag = (p) => { if (p && m) { if (m.napalm) p.napalm = m.napalm; if (m.cluster) p.cluster = m.cluster; } };
   tag(projectile(game, shooter, point, def.weapon, def.atk * 1.75 * bonus, blastRadius(shooter, def.weapon, radius)));
