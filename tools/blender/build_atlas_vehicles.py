@@ -83,8 +83,8 @@ CAMO_TECH = [(.66, .63, .55), (.55, .47, .34), (.30, .27, .22)]
 # air lane 2026-12-23 (helicopter and Warthog redesign): small, faded national markings only (no bands or big panels)
 MK_WARTHOG = [('disc', (.44, .0, .0), .036, .10), ('disc', (-.44, .0, .0), .036, .10),   # wing-top roundels, outboard
               ('box', (.207, -.50, .10), (.03, .05, .04), 0), ('box', (-.207, -.50, .10), (.03, .05, .04), 0)]   # fin flashes
-MK_HELI = [('box', (0, -.66, .31), (.04, .05, .05), 0),               # fin flash
-           ('box', (.15, .02, .17), (.035, .035, .02), 0), ('box', (-.15, .02, .17), (.035, .035, .02), 0)]   # stub-wing tops
+MK_HELI = [('box', (0, -.67, .32), (.05, .06, .06), 0),               # fin flash (aircombat 2026-12-28: the bulkier gunship)
+           ('box', (.225, .03, .18), (.04, .04, .025), 0), ('box', (-.225, .03, .18), (.04, .04, .025), 0)]   # stub-wing tops
 MK_RECON = [('box', (0, .0, .075), (.07, .13, .04), 0)]       # top deck panel (2026-12-13: drones on the atlas)
 MK_STRIKE = [('disc', (.30, -.10, .02), .05, .06), ('disc', (-.30, -.10, .02), .05, .06)]   # wing-top roundels
 MK_BOMBER = [('disc', (.45, -.08, .03), .075, .15), ('disc', (-.45, -.08, .03), .075, .15)]   # wing-top roundels

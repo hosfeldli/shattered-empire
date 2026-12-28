@@ -460,6 +460,7 @@ namespace SE.Runtime.Military
         void AirKit(Kind kind, int slot, float3 pos, quaternion rot, float s, bool close, float phaseA)
         {
             int equipment = kitEquipment;
+            if (close || kitBay) BasicAirKit(kind, MapSpace.W(pos), rot, s, close, (equipment & KitFlares) != 0);   // aircombat
             if (equipment == 0) return;
             int tier = KitTier(equipment);
             float b = close ? 1f : 1.3f;
@@ -472,9 +473,9 @@ namespace SE.Runtime.Military
                         float k = .28f * s;
                         for (int side = -1; side <= 1; side += 2)
                         {
-                            Dispenser(at, rot, k, new float3(side * .075f, .17f, -.46f), b);
-                            if (tier >= 2) Dispenser(at, rot, k, new float3(side * .28f, .10f, -.08f), b);
-                            if (tier >= 3) Dispenser(at, rot, k, new float3(side * .07f, .20f, -.62f), b);
+                            Dispenser(at, rot, k, HeliDispenser * new float3(side, 1, 1), b);
+                            if (tier >= 2) Dispenser(at, rot, k, new float3(side * .31f, .17f, -.06f), b);
+                            if (tier >= 3) Dispenser(at, rot, k, new float3(side * .05f, .225f, -.60f), b);
                         }
                     }
                     if ((equipment & KitAtgm) != 0)
@@ -483,9 +484,9 @@ namespace SE.Runtime.Military
                         float k = .28f * s;
                         for (int side = -1; side <= 1; side += 2)
                         {
-                            KitPart(at, rot, k, new float3(side * .36f, .05f, .02f), new float3(.04f, .03f, .3f), KitDark);
+                            KitPart(at, rot, k, new float3(side * .345f, .15f, .02f), new float3(.04f, .03f, .3f), KitDark);   // aircombat: under the rebuilt wingtips
                             for (int n = 0; n < tier + 1; n++)
-                                KitPart(at, rot, k, new float3(side * (.33f + n * .035f), .0f, .04f), new float3(.03f * b, .03f * b, .26f), KitOlive);
+                                KitPart(at, rot, k, new float3(side * (.33f + n * .035f), .12f, .04f), new float3(.03f * b, .03f * b, .26f), KitOlive);
                         }
                     }
                     break;
@@ -586,6 +587,36 @@ namespace SE.Runtime.Military
                         }
                     }
                     break;
+            }
+        }
+
+        /// <summary>aircombat (2026-12-28): set per drawn aircraft before AddAircraft: a bomber on its run with the bay open.</summary>
+        bool kitBay;
+        /// <summary>The helicopter's basic dispenser (model units, right side; mirrored), on the tail boom's root.</summary>
+        static readonly float3 HeliDispenser = new float3(.062f, .19f, -.46f);
+
+        /// <summary>
+        /// aircombat: what every aircraft carries: a basic flare and chaff dispenser by the tail (close zoom; the Flares kit
+        /// draws its heavier ones instead), and a bomber's bomb-bay doors, hanging open while it is on its run (the server's
+        /// open-bay bit, seen by everyone: the doors are visible), over the dark bay.
+        /// </summary>
+        void BasicAirKit(Kind kind, float3 at, quaternion rot, float s, bool close, bool flaresKit)
+        {
+            if (kind == Kind.Bomber && kitBay)
+            {
+                float k = .64f * s;
+                // build_military.bomber: the bay doors at (0, -.034, -.05) model units, .16 wide and .22 long
+                KitPart(at, rot, k, new float3(0, -.028f, -.05f), new float3(.15f, .004f, .21f), KitDark);
+                for (int side = -1; side <= 1; side += 2)
+                    KitPart(at, rot, k, new float3(side * .077f, -.034f, -.05f), quaternion.RotateZ(side * .3f), new float3(.006f, .07f, .21f), new float4(.28f, .29f, .3f, 0));
+            }
+            if (!close || flaresKit) return;
+            switch (kind)
+            {
+                case Kind.Heli: { float k = .28f * s; for (int side = -1; side <= 1; side += 2) Dispenser(at, rot, k, HeliDispenser * new float3(side, 1, 1), .8f); break; }
+                case Kind.Bomber: { float k = .64f * s; for (int side = -1; side <= 1; side += 2) Dispenser(at, rot, k, new float3(side * .09f, -.03f, -.42f), .8f); break; }
+                case Kind.Jet: { float k = .48f * s; for (int side = -1; side <= 1; side += 2) Dispenser(at, rot, k, new float3(side * .07f, -.06f, -.46f), .8f); break; }
+                case Kind.Fighter: { float k = .48f * s; for (int side = -1; side <= 1; side += 2) Dispenser(at, rot, k, new float3(side * .085f, -.02f, -.42f), .8f); break; }
             }
         }
 

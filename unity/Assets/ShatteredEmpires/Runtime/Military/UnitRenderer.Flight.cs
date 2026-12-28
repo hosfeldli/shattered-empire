@@ -241,7 +241,7 @@ namespace SE.Runtime.Military
             {
                 // helicopter (build_military.helicopter, x side, z up, y forward -> Unity (x, z, y)): the rocket pod's mouth at
                 // (.135, .105, .08), the four-missile rack's tips at (.215, .094, .055)
-                case Kind.Heli: size = .28f; local = missile ? new float3(side * .215f, .094f, .055f) : new float3(side * .135f, .105f, .08f); break;
+                case Kind.Heli: size = .28f; local = missile ? new float3(side * .27f, .111f, .08f) : new float3(side * .175f, .114f, .096f); break;   // aircombat: the rebuilt gunship's rack and pod mouths
                 case Kind.Fighter: size = .48f; local = new float3(side * .33f, -.095f, .12f); break;    // the Warthog's wing stores (x .33)
                 case Kind.Jet: size = .48f; local = new float3(side * .3f, -.05f, .1f); break;
                 case Kind.Bomber: size = .64f; local = new float3(0f, -.06f, .05f); break;

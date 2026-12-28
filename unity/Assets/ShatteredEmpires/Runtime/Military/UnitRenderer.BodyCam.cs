@@ -163,7 +163,7 @@ namespace SE.Runtime.Military
             float3 local; float size;
             switch (kind)
             {
-                case Kind.Heli: size = .28f * s; local = new float3(0f, .12f, .60f); break;          // the gunner's nose sight (aircraft2 model: sensor at .575 forward, .12 up)
+                case Kind.Heli: size = .28f * s; local = new float3(0f, .10f, .61f); break;   // aircombat: the rebuilt nose turret (.59 forward, .096 up)          // the gunner's nose sight (aircraft2 model: sensor at .575 forward, .12 up)
                 case Kind.Fighter: size = .48f * s; local = new float3(0f, .04f, .64f); break;       // the Warthog's nose (aircraft2 model: nose at .57)
                 case Kind.Jet: size = .48f * s; local = new float3(0f, .03f, .78f); break;
                 case Kind.Bomber: size = .64f * s; local = new float3(0f, -.02f, .66f); break;

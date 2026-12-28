@@ -495,9 +495,9 @@ AD_TRACK, AD_AXLES, AD_WHEEL_Z = .207, (-.36, -.15, .16, .37), .104
 AD_ROOF, AD_RING_Y = .345, -.06
 AD_RING = (0, AD_RING_Y, AD_ROOF)
 AD_TRUNNION = (0, .035, .088)
-AD_GUN_X, AD_MUZZLE_Y = .205, .548
+AD_GUN_X, AD_MUZZLE_Y = .205, .318    # aircombat: the launch boxes' centre line and front face (was the guns' muzzles at .548)
 AD_RADAR = (0, -.19, .215)
-AD_REST = math.radians(24)          # the guns' rest elevation (and the merged LODs' pose): raised, so it reads as AA
+AD_REST = math.radians(30)          # the guns' rest elevation (and the merged LODs' pose): raised, so it reads as AA
 
 def _ad_glacis_z(y):
     """Height of the upper glacis (from the roof edge at y .28 down to the nose at y .545)."""
@@ -647,30 +647,25 @@ def air_defense_turret(name):
     save(a, ground_ao=None)
 
 def air_defense_guns(name):
-    """The twin 35 mm autocannons, elevating together about the trunnion axis (origin; barrels along +y): each gun in
-    an armoured housing outside the turret cheek, a long barrel with a fluted base and a multi-baffle muzzle brake, the
-    linkless ammunition feed running into the turret through the trunnion and a case ejection chute under it."""
+    """aircombat 2026-12-28 (user: "All AA should launch small missiles"): the mount's two four-round missile launch boxes
+    (the twin 35 mm guns before), elevating together about the trunnion axis (origin; the boxes along +y): each box outside
+    the turret cheek on an arm from its trunnion stub, ribbed, with a dark front face of four tube mouths and their
+    frangible covers (the muzzle face at AD_MUZZLE_Y, where the missiles leave) and an umbilical into the turret."""
     a = Asset(name)
     for s in (-1, 1):
         x = s * AD_GUN_X
         a.cyl((s * .176, 0, 0), (s, 0, 0), .028, .028, .006, 'dark', segs=12, bevel=0)                        # trunnion stub
-        # The housing: a long armoured box, its nose stepped down to the gun's collar.
-        a.prism([(-.088, -.034), (-.092, .028), (-.064, .046), (.084, .046), (.112, .024), (.112, -.028), (.088, -.046), (-.064, -.046)],
-                'x', x - .031, x + .031, 'paint', bevel=.006)
-        a.box((x, -.008, .049), (.044, .12, .007), 'edge', bevel=.002)                                  # feed cover
-        a.box((x + s * .032, -.006, 0), (.004, .10, .05), 'edge', bevel=.001)                           # outer access panel
-        for y in (-.05, .04): a.box((x + s * .0345, y, 0), (.002, .003, .05), 'dark', bevel=0)
-        a.cyl((x, .112, 0), 'y', .025, .023, .03, 'dark', segs=12)                                       # collar
-        # Barrel: fluted base sleeve, the long tube, a muzzle-velocity sensor and the muzzle brake.
-        a.lathe([(.0185, .142), (.0185, .158), (.021, .162), (.021, .172), (.0185, .176), (.0185, .188), (.021, .192), (.021, .202),
-                 (.0185, .206), (.0185, .215), (.0135, .225), (.012, .495), (.0175, .50), (.0175, .512), (.0195, .514), (.0195, .52),
-                 (.0175, .522), (.0175, .53), (.0195, .532), (.0195, .538), (.0175, .54), (.0175, .548), (.010, .548)], 'y', 'dark', segs=10, center=(x, 0, 0))
-        a.box((x, .475, .019), (.016, .03, .012), 'edge', bevel=.002)
-        # Ammunition feed: a ribbed linkless chute from the housing's inboard rear into the trunnion.
-        pts = [(x - s * .02, -.07, .03), (s * .178, -.062, .034), (s * .168, -.032, .022), (s * .165, -.006, .006)]
-        for p0, p1 in zip(pts, pts[1:]): a.beam(p0, p1, .011, 'dark', segs=6)
-        for p in pts[1:3]: a.cyl(p, (s, 0, 0), .014, .014, .006, 'polymer', segs=6, bevel=0)
-        a.box((x, -.02, -.054), (.028, .034, .022), 'dark', bevel=.002)                                  # case ejection chute
+        a.box((s * .180, .0, 0), (.022, .07, .052), 'dark', bevel=.004)                                    # arm
+        a.box((x, .10, 0), (.074, .42, .094), 'paint', bevel=.008)                                         # the box, y -.11 .. .31
+        for y in (-.06, .06, .18): a.box((x, y, 0), (.080, .012, .100), 'edge', bevel=.002)                 # stiffening ribs
+        a.box((x, .313, 0), (.066, .006, .086), 'dark', bevel=0)                                           # front face
+        for dx in (-.0175, .0175):
+            for dz in (-.0215, .0215):
+                a.cyl((x + dx, .312, dz), 'y', .0145, .0145, .006, 'edge', segs=10, bevel=0)               # tube mouth rim
+                a.cyl((x + dx, .316, dz), 'y', .0115, .0115, .002, 'polymer', segs=10, bevel=0)            # cover
+        a.box((x, -.113, 0), (.068, .006, .088), 'dark', bevel=0)                                          # rear blast cap
+        a.box((x, .10, s * 0 + .050), (.030, .30, .006), 'edge', bevel=.001)                                # top rail
+        a.beam((s * .168, -.04, .028), (x - s * .03, -.07, .044), .008, 'dark', segs=6)                    # umbilical
     save(a, ground_ao=None)
 
 def air_defense_radar(name):
@@ -1201,64 +1196,74 @@ def warthog(name):
 
 
 def helicopter(name):
-    """The attack helicopter (unit 'helicopter'; air lane 2026-12-23 redesign, the old one was a fat round lathe): a
-    slim, slab-sided tandem-cockpit fuselage (the gunner low in front, the pilot raised behind) with the nose sensor
-    turret and the chin gun under it, avionics sponsons along the lower flanks, engine nacelles on the shoulders either
-    side of the mast, stub wings with a rocket pod and a four-missile rack a side, a tapering tail boom to a swept fin
-    with the tail rotor, a tailplane, and fixed main wheels and a tail wheel. The rotor hub (UnitRenderer: model
-    (0, .08, .316)) and the tail rotor ((.052, -.65, .28)) are where the renderer puts them."""
+    """The attack helicopter (unit 'helicopter'). aircombat 2026-12-28 (user: "the helicopter model is way too skinny and
+    small"): the same tandem-cockpit gunship rebuilt with bulk (the 2026-12-23 one was a pencil, .11 wide on 1.29 long):
+    a fuselage ~1.6x wider and ~1.35x deeper with broad slab sides and chines, a heavier nose sensor turret and chin gun,
+    deep avionics sponsons, big engine nacelles either side of a thick mast fairing, a tail boom twice as thick, long stub
+    wings (span .60) with a chunky 19-tube rocket pod inboard, a four-missile rack outboard and wingtip dispensers, a
+    broad fin and tailplane, and stout main and tail wheels. The length is unchanged (nose .59, tail -.735); the rotor
+    hub (UnitRenderer: model (0, .08, .346)) and the tail rotor ((.060, -.665, .295)) are where the renderer puts them.
+    The renderer draws it ~1.75x larger than before (UnitRenderer.AddAircraft), so it reads beside the tanks."""
     a = Asset(name)
-    st = [(.540, .008, .010, .010, 2.0, .100, 0), (.515, .026, .030, .032, 2.2, .104, 0), (.470, .038, .046, .048, 2.6, .110, 0),
-          (.390, .046, .058, .056, 2.9, .118, .3), (.290, .050, .068, .062, 3.0, .128, .4), (.170, .054, .076, .066, 3.1, .138, .4),
-          (.040, .056, .080, .068, 3.1, .145, .3), (-.080, .052, .074, .060, 2.9, .150, .2), (-.190, .042, .060, .046, 2.6, .158, 0),
-          (-.280, .030, .044, .032, 2.4, .168, 0)]
-    rings = [_jet_ring(y, w, zt, zb, n, zc, chn, m=16) for (y, w, zt, zb, n, zc, chn) in st]
-    _loft(a, rings, 'paint', True, False, closed=True)
-    # tail boom: tapering, rising a little to the fin
-    boom = [(-.280, .030, .044, .032, 2.4, .168, 0), (-.400, .024, .030, .024, 2.2, .180, 0), (-.520, .019, .024, .019, 2.0, .192, 0),
-            (-.640, .015, .020, .015, 2.0, .202, 0)]
-    _loft(a, [_jet_ring(y, w, zt, zb, n, zc, chn, m=16) for (y, w, zt, zb, n, zc, chn) in boom], 'paint', False, True, closed=True)
+    st = [(.545, .012, .014, .014, 2.0, .105, 0), (.520, .040, .044, .046, 2.2, .108, 0), (.475, .060, .066, .066, 2.6, .114, 0),
+          (.395, .074, .082, .078, 2.9, .124, .3), (.290, .082, .094, .084, 3.0, .134, .4), (.170, .088, .104, .088, 3.1, .144, .4),
+          (.040, .090, .108, .090, 3.1, .150, .3), (-.080, .084, .100, .082, 2.9, .156, .2), (-.190, .068, .082, .064, 2.6, .164, 0),
+          (-.280, .050, .060, .046, 2.4, .172, 0)]
+    _loft(a, [_jet_ring(y, w, zt, zb, n, zc, chn, m=18) for (y, w, zt, zb, n, zc, chn) in st], 'paint', True, False, closed=True)
+    # tail boom: thick at the root, tapering and rising a little to the fin
+    boom = [(-.280, .050, .060, .046, 2.4, .172, 0), (-.400, .040, .046, .036, 2.3, .184, 0), (-.520, .032, .035, .028, 2.1, .196, 0),
+            (-.660, .026, .028, .022, 2.0, .206, 0)]
+    _loft(a, [_jet_ring(y, w, zt, zb, n, zc, chn, m=18) for (y, w, zt, zb, n, zc, chn) in boom], 'paint', False, True, closed=True)
     # tandem canopy: the gunner's low in front, the pilot's raised behind, framed
-    front = [(.470, .016, .150, .168), (.440, .036, .152, .200), (.390, .044, .156, .214), (.330, .046, .160, .220), (.300, .044, .162, .220)]
-    rear = [(.300, .046, .166, .232), (.250, .050, .168, .248), (.180, .052, .170, .254), (.120, .050, .172, .250), (.090, .040, .174, .236)]
+    front = [(.470, .024, .160, .186), (.440, .052, .168, .226), (.390, .066, .175, .246), (.330, .070, .182, .256), (.300, .068, .186, .256)]
+    rear = [(.300, .070, .196, .272), (.250, .076, .200, .290), (.180, .078, .204, .298), (.120, .074, .208, .292), (.080, .060, .212, .276)]
     canopy_loft(a, front, 'glass'); canopy_loft(a, rear, 'glass')
-    for stn in ((.390, .044, .156, .214), (.300, .047, .160, .233), (.180, .052, .170, .254)):
-        canopy_hoop(a, stn, .008, 'paint')
+    for stn in ((.390, .066, .175, .246), (.300, .071, .186, .273), (.180, .078, .204, .298)):
+        canopy_hoop(a, stn, .010, 'paint')
     # nose sensor turret and the chin gun under the gunner
-    a.lathe([(0, .575), (.026, .565), (.032, .545), (.028, .525)], 'y', 'dark', segs=12, center=(0, 0, .080))
-    a.box((0, .566, .080), (.032, .004, .018), 'optic', bevel=0)
-    a.cyl((0, .380, .058), 'z', .022, .018, .022, 'dark', segs=10)
-    a.cyl((0, .445, .052), 'y', .006, .006, .11, 'dark', segs=6)
-    # engine nacelles on the shoulders, exhausts turned out, the mast fairing to the hub between them
+    a.lathe([(0, .592), (.034, .582), (.042, .556), (.036, .530)], 'y', 'dark', segs=14, center=(0, 0, .096))
+    a.box((0, .585, .096), (.044, .004, .024), 'optic', bevel=0)
+    a.cyl((0, .380, .030), 'z', .032, .026, .030, 'dark', segs=12)
+    a.cyl((0, .395, .040), 'y', .009, .008, .15, 'dark', segs=8)
     for s in (-1, 1):
-        a.lathe([(.020, .060), (.032, .040), (.035, -.040), (.033, -.130), (.026, -.165)], 'y', 'paint', segs=12, center=(s * .062, 0, .222))
-        a.lathe([(.0, .062), (.020, .062)], 'y', 'grille', segs=12, center=(s * .062, 0, .222))
-        a.box((s * .082, -.172, .222), (.020, .030, .030), 'dark', bevel=.004)
-        # avionics sponson along the lower flank
-        a.box((s * .058, .040, .098), (.030, .26, .050), 'paint', bevel=.010, taper=(1, .92))
-        # stub wing: aerofoil, slight anhedral; a rocket pod inboard and a four-missile rack outboard
-        _jet_surface(a, [(s * .055, .070, -.030, .160, .12), (s * .240, .060, -.020, .150, .10)], 'paint', n=3)
-        a.box((s * .135, .020, .135), (.008, .050, .022), 'dark', bevel=0)
-        a.cyl((s * .135, -.050, .105), 'y', .026, .026, .13, 'edge', segs=12)
-        a.lathe([(.0, .080), (.023, .080)], 'y', 'dark', segs=12, center=(s * .135, 0, .105))
-        a.box((s * .215, .025, .132), (.008, .045, .020), 'dark', bevel=0)
-        a.box((s * .215, .010, .113), (.030, .060, .006), 'dark', bevel=0)
-        for dx in (-.009, .009):
-            for dz in (0, -.016):
-                a.cyl((s * .215 + dx, -.030, .102 + dz), 'y', .0065, .0065, .085, 'edge', segs=6)
-        # fixed main gear
-        a.beam((s * .045, .190, .080), (s * .090, .200, .022), .006, 'dark')
-        a.cyl((s * .090 - .010, .200, .022), 'x', .021, .021, .020, 'rubber', segs=12)
-    a.cyl((0, .080, .238), 'z', .040, .026, .062, 'paint', segs=12)      # mast fairing
-    a.cyl((0, .080, .300), 'z', .012, .012, .016, 'dark', segs=10)       # mast to the hub at .316
-    # swept fin, the tail rotor gearbox on its right, the tailplane and the tail wheel
-    a.prism([(-.580, .200), (-.680, .200), (-.715, .380), (-.660, .385)], 'x', -.007, .007, 'paint', bevel=.003)
-    a.cyl((.012, -.650, .280), 'x', .020, .018, .030, 'dark', segs=10)
-    a.prism([(-.580, .192), (-.660, .192), (-.660, .202), (-.580, .202)], 'x', -.120, .120, 'paint', bevel=.002)
-    a.beam((0, -.600, .180), (0, -.610, .135), .005, 'dark')
-    a.cyl((-.006, -.610, .130), 'x', .012, .012, .012, 'rubber', segs=10)
+        # engine nacelles on the shoulders, intakes forward, exhausts turned out
+        a.lathe([(.030, .072), (.046, .050), (.050, -.040), (.048, -.130), (.038, -.178)], 'y', 'paint', segs=14, center=(s * .098, 0, .262))
+        a.lathe([(.0, .074), (.030, .074)], 'y', 'grille', segs=14, center=(s * .098, 0, .262))
+        a.box((s * .126, -.188, .262), (.030, .040, .042), 'dark', bevel=.005)
+        # deep avionics sponson along the lower flank
+        a.box((s * .094, .040, .098), (.048, .30, .072), 'paint', bevel=.014, taper=(1, .9))
+        a.box((s * .119, .060, .110), (.004, .12, .030), 'dark', bevel=0)
+        # stub wing: a thick aerofoil out to .30, with slight anhedral
+        _jet_surface(a, [(s * .085, .090, -.045, .168, .15), (s * .305, .075, -.030, .156, .12)], 'paint', n=3)
+        # inboard: a chunky rocket pod on its pylon (19 tubes: dark face, a ring of tube mouths)
+        a.box((s * .175, .025, .158), (.012, .070, .028), 'dark', bevel=0)
+        a.cyl((s * .175, -.080, .114), 'y', .038, .038, .175, 'edge', segs=14)
+        a.lathe([(.0, .096), (.034, .096)], 'y', 'dark', segs=14, center=(s * .175, 0, .114))
+        a.lathe([(.034, .096), (.039, .090), (.039, -.072), (.034, -.082)], 'y', 'paint', segs=14, center=(s * .175, 0, .114))
+        # outboard: the four-missile rack under its pylon
+        a.box((s * .270, .028, .156), (.010, .060, .026), 'dark', bevel=0)
+        a.box((s * .270, .012, .136), (.044, .085, .008), 'dark', bevel=0)
+        for dx in (-.0115, .0115):
+            for dz in (0, -.022):
+                a.cyl((s * .270 + dx, -.036, .122 + dz), 'y', .0088, .0088, .112, 'edge', segs=8)
+                a.cyl((s * .270 + dx, .076, .122 + dz), 'y', .0088, .002, .012, 'dark', segs=8)
+        # wingtip countermeasure dispenser
+        a.box((s * .309, .020, .156), (.016, .100, .016), 'dark', bevel=.003)
+        # fixed main gear: a stout strut and a fat tyre
+        a.beam((s * .070, .200, .075), (s * .130, .212, .032), .010, 'dark')
+        a.cyl((s * .130 - .013, .212, .032), 'x', .032, .032, .026, 'rubber', segs=14)
+        a.cyl((s * .130 + s * .014 - .004, .212, .032), 'x', .014, .014, .008, 'steel', segs=10)
+    a.cyl((0, .080, .258), 'z', .058, .036, .072, 'paint', segs=14)      # mast fairing
+    a.cyl((0, .080, .328), 'z', .017, .017, .018, 'dark', segs=10)       # mast to the hub at .346
+    # broad swept fin, the tail rotor gearbox on its right, the tailplane and the tail wheel
+    a.prism([(-.585, .205), (-.700, .205), (-.738, .405), (-.672, .410)], 'x', -.011, .011, 'paint', bevel=.004)
+    a.cyl((.011, -.665, .295), 'x', .026, .022, .042, 'dark', segs=12)
+    a.prism([(-.585, .194), (-.680, .194), (-.680, .210), (-.585, .210)], 'x', -.155, .155, 'paint', bevel=.003)
+    for s in (-1, 1):
+        a.prism([(-.640, .180), (-.690, .180), (-.692, .240), (-.655, .236)], 'x', s * .155 - .005, s * .155 + .005, 'paint', bevel=.002)   # end plates
+    a.beam((0, -.600, .175), (0, -.616, .118), .008, 'dark')
+    a.cyl((-.009, -.616, .114), 'x', .018, .018, .018, 'rubber', segs=12)
     save(a)
-
 
 def canopy_section(st, n=9):
     """An arch over the fuselage at station st = (y, half width, base z, top z): a superellipse from side to side."""
@@ -1311,8 +1316,9 @@ def rotor(name):
     """2026-12-13: four aerofoil blades (cambered-thickness section, taper, wash-out twist, a slight droop and a swept,
     light-painted tip) on a hub with blade grips and pitch links (the blades were flat planks)."""
     a = Asset(name)
-    a.cyl((0, 0, 0), 'z', .07, .05, .045, 'dark', segs=16)
-    a.cyl((0, 0, .045), 'z', .03, .02, .02, 'steel', segs=12)
+    # aircombat 2026-12-28: a heavier hub and broader blades for the bulkier gunship
+    a.cyl((0, 0, 0), 'z', .085, .06, .05, 'dark', segs=16)
+    a.cyl((0, 0, .05), 'z', .036, .024, .024, 'steel', segs=12)
     a.cyl((0, 0, -.02), 'z', .055, .055, .012, 'steel', segs=14)           # swashplate
     for k in range(4):
         ang = k * math.pi / 2
@@ -1322,8 +1328,8 @@ def rotor(name):
         a.box(tuple(span * .075 + up * .026), (.05 if abs(c) > .5 else .03, .05 if abs(s) > .5 else .03, .016), 'steel', bevel=.003)
         a.beam(tuple(span * .05 + chordv * .02 - up * .02), tuple(span * .07 + chordv * .022 + up * .02), .004, 'steel')
         rings, tips = [], []
-        for r, ch, tw, sweep in ((.07, .044, .16, 0), (.16, .042, .13, 0), (.32, .039, .09, 0), (.48, .035, .05, 0),
-                                 (.555, .033, .03, .004), (.59, .016, .02, .016)):
+        for r, ch, tw, sweep in ((.08, .058, .16, 0), (.16, .056, .13, 0), (.32, .052, .09, 0), (.48, .047, .05, 0),
+                                 (.555, .044, .03, .005), (.59, .022, .02, .02)):
             ring = []
             for px, pz in aerofoil(ch, .12, 3):
                 # pitch: leading edge up by the wash-out twist; the swept tip trails the chord line
