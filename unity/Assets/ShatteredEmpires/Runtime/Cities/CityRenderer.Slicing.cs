@@ -569,6 +569,7 @@ namespace SE.Runtime.Cities
             float foundation = FoundationRadius(origin, lots);
 
             // fb/baseground: the gravel hardstand and the plaza in the compound's one material scheme (CityRenderer.BaseGround.cs)
+            double q0 = ComposeActiveMs();
             if (Scheme) { var hardstand = BaseHardstandSteps(site, origin, nodes, foundation, tier, team, glow, memory); while (hardstand.MoveNext()) yield return false; }
             else
             {
@@ -591,7 +592,9 @@ namespace SE.Runtime.Cities
             }
             }
 
+            NotePresent(0, ComposeActiveMs() - q0);
             if (ComposeOverBudget) yield return false;
+            double q1 = ComposeActiveMs();
             var occupants = new Dictionary<int, BuildingRecord>();
             foreach (var b in structures.Buildings.Values) if (b.City == site.Id && b.Slot > 0) occupants[b.Slot] = b;
             float hubY = BuildingDatum(origin.x, origin.y, site.Parcels[0].Yaw);
@@ -601,8 +604,10 @@ namespace SE.Runtime.Cities
             System.Array.Sort(order, (a, b) => a.Tier != b.Tier ? a.Tier.CompareTo(b.Tier) : a.Id.CompareTo(b.Id));
             int RankOf(int id) { for (int r = 0; r < order.Length; r++) if (order[r].Id == id) return r; return order.Length; }
             int capacity = site.Capacity > 0 ? site.Capacity : 0;
+            NotePresent(1, ComposeActiveMs() - q1);
             for (int i = 0; i < lots.Length; i++)
             {
+                double q2 = ComposeActiveMs();
                 var lot = lots[i];
                 var center = new float2(lot.X, lot.Z);
                 bool built = occupants.TryGetValue(lot.Id, out var building);
@@ -631,12 +636,15 @@ namespace SE.Runtime.Cities
                 if (built || open) DockingArm(origin, nodes[i], hubY, team, built && building.Done, glow, memory);
                 }
                 // fb/baseclean (2026-12-24, user: "remove the barricades and the fake watch tower"): no tier walls behind the
-                // sockets (barrier blocks, T-wall runs, watch towers): the city wall is the only perimeter
+                // sockets behind the sockets (barrier blocks, T-wall runs, watch towers): the city wall is the only perimeter
+                NotePresent(2, ComposeActiveMs() - q2);
                 if (ComposeOverBudget) yield return false;
             }
 
+            double q3 = ComposeActiveMs();
             YardClutter(site, lots, origin, memory);   // base-art 2026-12-13
             BasePerimeter(site, lots, origin, foundation, tier, team, memory);   // R23: sandbags / barriers / bastion walls by tier
+            NotePresent(3, ComposeActiveMs() - q3);
 
             // tier 3: plaza flags in the team colour
             if (tier >= 3)
@@ -653,5 +661,8 @@ namespace SE.Runtime.Cities
         }
 
         void NoteBaseStage(int k, double ms) { if (ms > BaseStageMsMax[k]) BaseStageMsMax[k] = ms; }
+        /// <summary>fb/lateperf diagnostics: the longest base presentation parts (hardstand total, occupants, one socket, perimeter).</summary>
+        public readonly double[] PresentPartMax = new double[4];
+        void NotePresent(int k, double ms) { if (ms > PresentPartMax[k]) PresentPartMax[k] = ms; }
     }
 }

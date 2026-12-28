@@ -204,7 +204,7 @@ namespace SE.Runtime.App
                 Snaps0 = session.Snapshots, Geo0 = session.GeoMessages, Territory0 = city.TerritoryMs, Districts0 = city.DistrictsMs };
             System.Array.Copy(session.PartMs, s0.Part0, 5); System.Array.Copy(city.ComposeMs, s0.Compose0, 4); System.Array.Copy(city.HexLoopMs, s0.Hex0, 3); System.Array.Copy(warzone.PartMs, s0.Warz0, 3);             s0.WarzRebuilds0 = warzone.Rebuilds; s0.Streets0 = city.StreetsBuilt; s0.StreetsRep0 = city.StreetsReplayed;
             s0.Finish0 = terrain.FinishMsTotal; terrain.FinishMsMax = 0; s0.Chunks0 = terrain.ChunksFinished;
-            s0.Sliced0 = city.ComposeJobsSliced; city.ComposeSliceMsMax = 0; city.ComposeJobFramesMax = 0; System.Array.Clear(city.BaseStageMsMax, 0, city.BaseStageMsMax.Length);
+            s0.Sliced0 = city.ComposeJobsSliced; city.ComposeSliceMsMax = 0; city.ComposeJobFramesMax = 0; System.Array.Clear(city.BaseStageMsMax, 0, city.BaseStageMsMax.Length); System.Array.Clear(city.PresentPartMax, 0, city.PresentPartMax.Length); System.Array.Clear(SE.Runtime.Battlefields.TrenchRenderer.Diag, 0, 8);
             s0.Refills0 = terrain.TreeRefills; s0.Churn0 = terrain.TreeChurn; s0.Regrown0 = terrain.TreesRegrown;
             System.Array.Clear(session.PartMax, 0, 5);
             city.BaseCellComposeMsMax = 0; city.PlainComposeMsMax = 0; city.TerritoryMsMax = 0; city.DistrictsMsMax = 0;
@@ -277,6 +277,8 @@ namespace SE.Runtime.App
                 ["treeRefills"] = terrain.TreeRefills - w.Refills0, ["treeChurn"] = terrain.TreeChurn - w.Churn0, ["treesRegrown"] = terrain.TreesRegrown - w.Regrown0,
             };
             j["works"] = new JArray(warzone.Works.Pending, warzone.Works.GroupsPending, warzone.Works.Vertices, warzone.Works.NodesBuilt, warzone.Works.NodesReplayed, warzone.CellCount, warzone.CellsPending, warzone.InstanceTotal);   // fb/lateperf
+            { var d = SE.Runtime.Battlefields.TrenchRenderer.Diag; var a = new JArray(); foreach (var v in d) a.Add(R(v)); j["worksMs"] = a; }   // build sum/max, node sum/max, join sum/max, details sum/max
+            { var a = new JArray(); foreach (var v in city.PresentPartMax) a.Add(R(v)); j["presentMax"] = a; }   // hardstand, occupants, one socket, perimeter
             j["unitInstances"] = R(w.UnitInstances / f); j["unitsDrawn"] = R(w.UnitsDrawn / f); j["unitsCulled"] = R(w.UnitsCulled / f);
             j["shadowCasters"] = R(w.ShadowCasters / f); j["zoom"] = R(rts.Distance);
             Write(outPath, j, false);
@@ -299,7 +301,8 @@ namespace SE.Runtime.App
             if (l.Count == 0) return new JObject();
             var a = l.ToArray(); System.Array.Sort(a);
             double P(double p) => a[Mathf.Clamp((int)System.Math.Ceiling(p * a.Length) - 1, 0, a.Length - 1)];
-            return new JObject { ["avg"] = R(Sum(l) / l.Count), ["p50"] = R(P(.5)), ["p95"] = R(P(.95)), ["p99"] = R(P(.99)), ["max"] = R(a[a.Length - 1]), ["over33"] = System.Array.FindAll(a, v => v > 33.3).Length };
+            return new JObject { ["avg"] = R(Sum(l) / l.Count), ["p50"] = R(P(.5)), ["p95"] = R(P(.95)), ["p99"] = R(P(.99)), ["max"] = R(a[a.Length - 1]), ["over33"] = System.Array.FindAll(a, v => v > 33.3).Length,
+                ["over50"] = System.Array.FindAll(a, v => v > 50).Length, ["over100"] = System.Array.FindAll(a, v => v > 100).Length };   // fb/lateperf
         }
 
         int BusiestTile()
