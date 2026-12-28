@@ -76,6 +76,30 @@ namespace SE.Runtime.Cities
         public readonly List<float4> StageDust = new List<float4>();
         readonly Dictionary<int, int> stageOf = new Dictionary<int, int>();
 
+        // fb/lateperf2: the staged facility models were decoded on first use (ModelLibrary.Get: load, parse, footprint and
+        // profile, upload), so the first damage stage of each facility type, mid-battle, cost 170-300 ms in one compose step or
+        // patch (soak hitch lines), and its LOD meshes again at draw time. They are now loaded ahead, one model at a time on
+        // a frame with no compose under way that ran under 40 ms, at least four frames apart (-perf-legacy modelwarm: off).
+        int warmNext, warmFrame;
+        public int ModelsWarmed;
+        void PrewarmStaged()
+        {
+            if (PerfFlags.LegacyModelWarm || !ActionRts || Showcase || !world.Ready) return;
+            StagedTables();
+            if (warmNext >= ModelSlots * 3 || composeJob != null || Time.frameCount - warmFrame < 4 || Time.unscaledDeltaTime > .04f) return;
+            while (warmNext < ModelSlots * 3)
+            {
+                int slot = warmNext / 3, lod = warmNext % 3;
+                warmNext++;
+                bool loaded = lod == 0 ? hiLoaded[slot] : lod == 1 ? loLoaded[slot] : lod2Loaded[slot];
+                if (loaded) continue;
+                if (lod > 0 && HiMesh(slot) == null) continue;   // no model at this stage: nor its LODs
+                if (lod == 0) HiMesh(slot); else if (lod == 1) LoMesh(slot); else Lod2Mesh(slot);
+                warmFrame = Time.frameCount; ModelsWarmed++;
+                break;
+            }
+        }
+
         static void StagedTables()
         {
             if (stagedHi != null) return;
