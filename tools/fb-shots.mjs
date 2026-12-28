@@ -136,6 +136,10 @@ for (const biome of biomes) {
   // --scenario=bridges (worldart, 2026-12-23): intact timber and paved river crossings near your base, each close, low and
   // at tactical zoom, two at night ('fbbridges'; group 'bridges')
   if (arg('scenario', '') === 'bridges') args.push('-battle', 'fbbridges');
+  // --scenario=infra (fb/infra, 2026-12-28): each road quality and bridge type, a deep river and a ford, the relief around your
+  // base and the Infrastructure wheel and tool previews ('fbinfra'; group 'infra', about 2 minutes). Run the server with
+  // SE_RELIEF=0 for the relief before the relief pass.
+  if (arg('scenario', '') === 'infra') args.push('-battle', 'fbinfra', '-fb-only', 'infra');
   // --scenario=icons (fb/icons, 2026-12-23): the same fight with --only=icons: zoom stills, still-camera frame sequences of a
   // moving army, a split and a merge, a slow zoom out, the icon-count flicker and the cost per zoom. Before: --perf-off=iconsmooth
   if (arg('scenario', '') === 'icons') args.push('-battle', 'fbreadable');

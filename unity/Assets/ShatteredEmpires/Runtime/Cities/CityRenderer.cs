@@ -585,7 +585,7 @@ namespace SE.Runtime.Cities
         {
             if (cls == 4) return StreetStyle.Rail;
             if (cls == 3) return StreetStyle.Primary;
-            if (cls == 1) return StreetStyle.Rural;
+            if (cls == 1 || cls == 5) return StreetStyle.Rural;   // fb/infra: a gravel road is a country road, metalled pale
             var k = Districts.At(t)?.Kind ?? DistrictKind.None;
             if (k == DistrictKind.Industrial || k == DistrictKind.Energy || k == DistrictKind.Extraction || k == DistrictKind.Port || k == DistrictKind.Air) return StreetStyle.Service;
             if (cls == 1 && !world.IsUrban(t)) return StreetStyle.Rural;
@@ -609,7 +609,8 @@ namespace SE.Runtime.Cities
         float3 StreetColor(int t, int salt, int cls, bool broken)
         {
             var style = StyleOf(t, cls);
-            float3 color = style == StreetStyle.Rural ? new float3(0.42f, 0.36f, 0.27f)
+            float3 color = cls == 5 ? new float3(0.60f, 0.57f, 0.50f)   // fb/infra: crushed-stone gravel
+                : style == StreetStyle.Rural ? new float3(0.42f, 0.36f, 0.27f)
                 : style == StreetStyle.Rail ? new float3(0.36f, 0.33f, 0.3f)
                 : style == StreetStyle.Service ? new float3(0.4f, 0.39f, 0.37f)   // pale concrete service roads
                 : new float3(0.24f, 0.24f, 0.25f);

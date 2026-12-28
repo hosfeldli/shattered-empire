@@ -411,6 +411,23 @@ namespace SE.Runtime.UI
                 case "military": Poly(c, 0.5f, 0.1f, 0.88f, 0.28f, 0.82f, 0.7f, 0.5f, 0.92f, 0.18f, 0.7f, 0.12f, 0.28f); Poly(dark, 0.5f, 0.3f, 0.6f, 0.5f, 0.5f, 0.7f, 0.4f, 0.5f); break;
                 case "defense": Box(c, 0.15f, 0.45f, 0.85f, 0.85f); Box(c, 0.15f, 0.3f, 0.3f, 0.45f); Box(c, 0.42f, 0.3f, 0.58f, 0.45f); Box(c, 0.7f, 0.3f, 0.85f, 0.45f); break;
                 case "road": Poly(c, 0.3f, 0.92f, 0.45f, 0.08f, 0.55f, 0.08f, 0.7f, 0.92f); Line(dark, 0.04f, 0.5f, 0.2f, 0.5f, 0.32f); Line(dark, 0.04f, 0.5f, 0.48f, 0.5f, 0.6f); Line(dark, 0.04f, 0.5f, 0.76f, 0.5f, 0.88f); break;
+                // fb/infra (2026-12-28): the Infrastructure wheel's road qualities and bridge types
+                case "infrastructure":
+                    Poly(c, 0.1f, 0.92f, 0.3f, 0.3f, 0.42f, 0.3f, 0.34f, 0.92f); Poly(c, 0.9f, 0.92f, 0.7f, 0.3f, 0.58f, 0.3f, 0.66f, 0.92f);
+                    Box(c, 0.04f, 0.3f, 0.96f, 0.4f); Line(c, 0.05f, 0.08f, 0.3f, 0.5f, 0.1f, 0.92f, 0.3f); break;
+                case "road_dirt": Poly(c, 0.26f, 0.92f, 0.44f, 0.08f, 0.56f, 0.08f, 0.74f, 0.92f); Line(dark, 0.05f, 0.4f, 0.2f, 0.34f, 0.86f); Line(dark, 0.05f, 0.6f, 0.2f, 0.66f, 0.86f); break;
+                case "road_gravel": Poly(c, 0.28f, 0.92f, 0.44f, 0.08f, 0.56f, 0.08f, 0.72f, 0.92f); Circle(dark, 0.46f, 0.3f, 0.035f); Circle(dark, 0.54f, 0.5f, 0.04f); Circle(dark, 0.44f, 0.66f, 0.045f); Circle(dark, 0.58f, 0.8f, 0.045f); break;
+                case "road_paved": Poly(c, 0.22f, 0.92f, 0.42f, 0.08f, 0.58f, 0.08f, 0.78f, 0.92f); Line(dark, 0.05f, 0.5f, 0.16f, 0.5f, 0.3f); Line(dark, 0.05f, 0.5f, 0.44f, 0.5f, 0.6f); Line(dark, 0.05f, 0.5f, 0.74f, 0.5f, 0.9f); Line(dark, 0.03f, 0.3f, 0.86f, 0.44f, 0.14f); Line(dark, 0.03f, 0.7f, 0.86f, 0.56f, 0.14f); break;
+                case "bridge_foot":
+                    Box(c, 0.06f, 0.44f, 0.94f, 0.52f); Circle(c, 0.24f, 0.66f, 0.1f); Circle(c, 0.5f, 0.66f, 0.1f); Circle(c, 0.76f, 0.66f, 0.1f);
+                    Line(c, 0.03f, 0.1f, 0.3f, 0.9f, 0.3f); Line(c, 0.03f, 0.1f, 0.3f, 0.1f, 0.44f); Line(c, 0.03f, 0.9f, 0.3f, 0.9f, 0.44f); break;
+                case "bridge_trestle":
+                    Box(c, 0.04f, 0.3f, 0.96f, 0.4f);
+                    Line(c, 0.05f, 0.24f, 0.4f, 0.16f, 0.9f); Line(c, 0.05f, 0.24f, 0.4f, 0.32f, 0.9f); Line(c, 0.05f, 0.5f, 0.4f, 0.42f, 0.9f); Line(c, 0.05f, 0.5f, 0.4f, 0.58f, 0.9f);
+                    Line(c, 0.05f, 0.76f, 0.4f, 0.68f, 0.9f); Line(c, 0.05f, 0.76f, 0.4f, 0.84f, 0.9f); break;
+                case "bridge_girder":
+                    Box(c, 0.04f, 0.4f, 0.96f, 0.5f); Box(c, 0.2f, 0.5f, 0.32f, 0.92f); Box(c, 0.68f, 0.5f, 0.8f, 0.92f);
+                    Line(c, 0.04f, 0.06f, 0.4f, 0.26f, 0.14f, 0.5f, 0.4f, 0.74f, 0.14f, 0.94f, 0.4f); Line(c, 0.04f, 0.06f, 0.14f, 0.94f, 0.14f); break;
                 case "trench": Line(c, 0.1f, 0.06f, 0.6f, 0.22f, 0.6f, 0.22f, 0.4f, 0.42f, 0.4f, 0.42f, 0.6f, 0.62f, 0.6f, 0.62f, 0.4f, 0.82f, 0.4f, 0.82f, 0.6f, 0.94f, 0.6f); break;
                 case "research": Circle(c, 0.5f, 0.5f, 0.12f); P.strokeColor = c; P.lineWidth = S(0.05f); P.BeginPath(); P.Arc(V(0.5f, 0.5f), S(0.36f), 0, 360); P.Stroke(); Line(c, 0.05f, 0.5f, 0.06f, 0.5f, 0.2f); break;
                 case "army": Poly(c, 0.12f, 0.2f, 0.88f, 0.2f, 0.88f, 0.55f, 0.5f, 0.88f, 0.12f, 0.55f); Poly(dark, 0.5f, 0.3f, 0.56f, 0.45f, 0.72f, 0.45f, 0.59f, 0.55f, 0.64f, 0.72f, 0.5f, 0.62f, 0.36f, 0.72f, 0.41f, 0.55f, 0.28f, 0.45f, 0.44f, 0.45f); break;

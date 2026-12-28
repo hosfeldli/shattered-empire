@@ -650,6 +650,10 @@ namespace SE.Runtime.UI
                 int p = (g.H - 1 - r) * g.W + q;   // texture rows run bottom-up; north (z = 0) at the top
                 if (w.Known[i] == 0) { px[p] = Unknown; continue; }
                 Color c = Terrain(w, i);
+                // fb/infra (item 2): rivers by crossability: a deep river (vehicles need a bridge) dark blue, a shallow ford
+                // pale cyan, a bridge (a road over a river hex) light stone
+                if (w.IsRiver(i) && !w.IsLake(i))
+                    c = w.Road[i] != 0 ? new Color(0.80f, 0.74f, 0.58f) : w.IsDeepRiver(i) ? new Color(0.06f, 0.13f, 0.34f) : new Color(0.52f, 0.80f, 0.84f);
                 if (w.IsUrban(i)) c = Color.Lerp(c, new Color(0.82f, 0.8f, 0.74f), 0.45f);
                 int owner = w.Owner[i];
                 if (owner >= 0 && territory)

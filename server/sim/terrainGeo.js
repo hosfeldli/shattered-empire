@@ -8,7 +8,7 @@
 //   4 deposit      resource id (RES.*) | river flow bucket<<4
 //   5 flow         flowDir + 1: bits 0-2 river flow direction + 1 (0 = none). Bits 3-7 are always 0: they carried the
 //                  map cover feature until the countryside cover layer was removed (2026-12-13); the layout is unchanged,
-//                  so GEO_VERSION stays 2. Clients read flow as b5 & 7.
+//                  so GEO_VERSION stays 2. Clients read flow as b5 & 7. fb/infra: bit 3 = a deep river (vehicles need a bridge).
 // Fog of war (action matches since 0.8.1: the initial sync also carries every unexplored tile as it was at match
 // start, fogBase.js; the legacy ruleset keeps the rule below): the initial sync carries every explored tile and nothing else; afterwards a tile is
 // re-sent only while the viewer can see it, so land that changes out of sight keeps its last-known
@@ -16,6 +16,7 @@
 import { N, W, H, T } from './constants.js';
 import { RIVER_FLOW } from './world.js';
 import { fogBaseOf } from './fogBase.js';
+import { RIVER_CLASS } from './infrastructure.js';
 
 export const GEO_VERSION = 2;
 export const GEO_CHUNK = 16;
@@ -37,7 +38,9 @@ export function geoBytes(game, i, out, o) {
   const stream = !w.river[i] && !w.lake[i] && t !== T.DEEP && t !== T.SHALLOW && w.flow[i] > RIVER_FLOW * 0.3 && w.flowDir[i] >= 0 ? 128 : 0;
   out[o + 3] = w.river[i] | (w.lake[i] << 1) | (w.soil[i] << 2) | (game.ruins.has(i) ? 8 : 0) | (w.drought[i] > 0 ? 16 : 0) | (w.ash[i] > 0 ? 32 : 0) | (w.lava[i] > 0 || t === T.LAVA ? 64 : 0) | stream;
   out[o + 4] = (w.res[i] & 15) | (fb << 4);
-  out[o + 5] = w.flowDir[i] + 1;
+  // fb/infra (item 2): bit 3 marks a deep river (flow >= RIVER_CLASS.deepFlow: vehicles need a bridge), so the client draws
+  // the same river classes the navigation uses; bits 4-7 stay 0
+  out[o + 5] = (w.flowDir[i] + 1) | (w.river[i] && !w.lake[i] && w.flow[i] >= RIVER_CLASS.deepFlow ? 8 : 0);
 }
 
 // per-viewer record of what has been sent (the client's last-known terrain)

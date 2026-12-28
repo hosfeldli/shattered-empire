@@ -81,15 +81,16 @@ namespace SE.Runtime.UI
             wheel.SubjectDetail = () => "Defenses and improvements · your land or neutral ground";
         }
 
-        /// <summary>The Terrain wheel (T or the dock's Terrain button): pay engineers to reshape ground in your territory.</summary>
+        /// <summary>The Infrastructure wheel (T or the dock's Infrastructure button, fb/infra 2026-12-28): road qualities and
+        /// bridge types on the inner ring, the earthworks brush (raise, lower, flatten, smooth) on the outer arc.</summary>
         public void OpenTerrainWheel(bool keyboard = false)
         {
             if (wheel == null || session.Spectator || !session.ActionRts) return;
             if (commander.Current != Commander.Mode.Select) commander.Cancel();
             CloseWheel();
             wheelKind = "terrain";
-            wheel.Open("Terrain", "terrain", TerrainWheelItems(), DockAnchor, null, null, keyboard);
-            wheel.SubjectDetail = () => ProtocolDecoder.Str(Defs?["RULESET"]?["terrain"]?["desc"], "Reshape the ground in your territory");
+            wheel.Open("Infrastructure", "infrastructure", TerrainWheelItems(), DockAnchor, null, EarthworkItems(), keyboard);
+            wheel.SubjectDetail = () => "Roads, bridges and earthworks · your land or neutral ground";
         }
 
         public void ToggleBuildWheel(bool keyboard = false) { if (BuildWheelOpen) CloseWheel(); else OpenBuildWheel(keyboard); }
@@ -513,7 +514,7 @@ namespace SE.Runtime.UI
                         if (!first)
                         {
                             if (wheelKind == "build") wheel.ReplaceRoot(BuildWheelItems(), BuildWheelSupport());
-                            else wheel.ReplaceRoot(TerrainWheelItems());
+                            else wheel.ReplaceRoot(TerrainWheelItems(), EarthworkItems());
                         }
                     }
                 }
@@ -1946,7 +1947,8 @@ namespace SE.Runtime.UI
         // 2026-11-20 (Ticket 3): the New Base option is gone; the artillery emplacement takes its segment
         // fb/nooutpost (2026-12-24, user: "remove the outpost from the game and replace its spot with field repair"): the
         // Outpost's segment is the Field Repair (repair_point), which leaves the outer arc
-        static readonly string[] BuildWheelOrder = { "trench", "road", "guard_post", "bunker", "turret", "aa_battery", "repair_point", "artillery_post" };
+        // fb/infra (2026-12-28): roads and bridges moved to the Infrastructure wheel (T)
+        static readonly string[] BuildWheelOrder = { "trench", "guard_post", "bunker", "turret", "aa_battery", "repair_point", "artillery_post" };
         /// <summary>Support emplacements on the outer arc (any other field building the server adds joins them).</summary>
         static readonly string[] BuildWheelExtras = { "sensor_post" };   // artaudit 2026-12-23: barbed wire removed
 
@@ -1975,7 +1977,7 @@ namespace SE.Runtime.UI
         }
 
         // read-only cost tokens for the two tools without a definition (shared: never mutate them)
-        static readonly JObject TrenchCost = new JObject { ["materials"] = 35 }, RoadCost = new JObject { ["materials"] = 15 };
+        static readonly JObject TrenchCost = new JObject { ["materials"] = 35 };
 
         RadialItem BuildItem(string key, bool newBase)
         {
@@ -1985,13 +1987,6 @@ namespace SE.Runtime.UI
                     Id = "build:trench", Icon = "trench", Title = "Trench", Cost = TrenchCost,
                     Detail = () => "Drag a line across your territory and release to dig. 35 Materials per segment; infantry inside gain cover.",
                     Click = _ => { CloseWheel(); commander.BeginTrench(); },
-                };
-            if (key == "road")
-                return new RadialItem
-                {
-                    Id = "build:road", Icon = "road", Title = "Road", Cost = RoadCost,
-                    Detail = () => "Drag a route through your territory and release to build. 15 Materials per link, 40 per bridge link: a road over a river lays its bridge (matches start without bridges).",
-                    Click = _ => { CloseWheel(); commander.BeginRoad(); },
                 };
             var d = Defs?["BUILDINGS"]?[key];
             int tier = ProtocolDecoder.Int(d?["tier"], 1);
@@ -2022,10 +2017,65 @@ namespace SE.Runtime.UI
             };
         }
 
-        // ------------------------------------------------------------------ Terrain wheel (T)
+        // ------------------------------------------------------------------ Infrastructure wheel (T)
         static readonly string[] TerrainOps = { "raise", "lower", "flatten", "smooth" };
+        static readonly string[] InfraQualityOrder = { "dirt", "gravel", "paved" }, InfraBridgeOrder = { "foot", "trestle", "girder" };
 
+        static string CarriesText(JToken carries)
+        {
+            if (!(carries is JArray a)) return "";
+            bool w = false, t = false;
+            foreach (var c in a) { string s = (string)c; if (s == "wheeled") w = true; else if (s == "tracked") t = true; }
+            return t ? "Carries every unit" : w ? "Carries infantry and wheeled vehicles" : "Carries infantry only";
+        }
+
+        /// <summary>Inner ring: three road qualities, then three bridge types (from RULESET.infrastructure).</summary>
         List<RadialItem> TerrainWheelItems()
+        {
+            var infra = Defs?["RULESET"]?["infrastructure"];
+            var list = new List<RadialItem>();
+            foreach (string key in InfraQualityOrder)
+            {
+                string k = key;
+                JToken e = null;
+                if (infra?["qualities"] is JArray qs) foreach (var q in qs) if (ProtocolDecoder.Str(q["key"]) == k) e = q;
+                string name = ProtocolDecoder.Str(e?["name"], k == "dirt" ? "Dirt track" : k == "gravel" ? "Gravel road" : "Paved road");
+                string detail = ProtocolDecoder.Str(e?["desc"], "") + $" Speed ×{ProtocolDecoder.Float(e?["speed"], 1):0.0#} · click two points (auto-routes on easy grades) or drag a route · Enter builds · Shift chains.";
+                int cost = ProtocolDecoder.Int(e?["cost"], 15);
+                list.Add(new RadialItem
+                {
+                    Id = "infra:road:" + k, Icon = "road_" + k, Title = name,
+                    Cost = new JObject { ["materials"] = cost },
+                    Detail = () => detail,
+                    Enabled = () => Defs?["RULESET"]?["infrastructure"] != null || k == "paved",
+                    Reason = () => "Per link · your land or neutral ground · crossings use the bridge type last chosen",
+                    Click = _ => { CloseWheel(); commander.BeginInfrastructure("road:" + k); },
+                });
+            }
+            foreach (string key in InfraBridgeOrder)
+            {
+                string k = key;
+                JToken e = null;
+                if (infra?["bridges"] is JArray bs) foreach (var b in bs) if (ProtocolDecoder.Str(b["key"]) == k) e = b;
+                string name = ProtocolDecoder.Str(e?["name"], k == "foot" ? "Pontoon footbridge" : k == "trestle" ? "Timber trestle" : "Steel girder bridge");
+                string carries = CarriesText(e?["carries"]);
+                string detail = ProtocolDecoder.Str(e?["desc"], "") + $" {carries} · {ProtocolDecoder.Int(e?["hp"], 100)} HP · click a river to span it, or drag bank to bank.";
+                int cost = ProtocolDecoder.Int(e?["cost"], 40);
+                list.Add(new RadialItem
+                {
+                    Id = "infra:bridge:" + k, Icon = "bridge_" + k, Title = name,
+                    Cost = new JObject { ["materials"] = cost },
+                    Detail = () => detail,
+                    Enabled = () => Defs?["RULESET"]?["infrastructure"] != null,
+                    Reason = () => Defs?["RULESET"]?["infrastructure"] == null ? "Bridge types are not available on this server" : "Per span segment · " + carries,
+                    Click = _ => { CloseWheel(); commander.BeginInfrastructure("bridge:" + k); },
+                });
+            }
+            return list;
+        }
+
+        /// <summary>Outer arc: the earthworks brush (the former Terrain wheel).</summary>
+        List<RadialItem> EarthworkItems()
         {
             var works = Defs?["RULESET"]?["terrain"];
             var ops = works?["ops"] is JArray serverOps && serverOps.Count > 0 ? serverOps.Select(o => (string)o).ToArray() : TerrainOps;

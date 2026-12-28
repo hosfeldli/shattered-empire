@@ -32,7 +32,7 @@ namespace SE.Runtime.UI
             if (text.StartsWith("repeat")) return "Repeat production\nContinue recruiting this unit when resources and command capacity permit. Disable it to stop future recruitment.";
             if (text == "details") return "Unit details\nInspect roles, counters, health, equipment, abilities and available commands.";
             if (text.StartsWith("trench")) return "Draw a trench\nDrag across clear visible terrain and release. Infantry ordered into a completed trench line deploy inside it. Defenders gain directional protection.";
-            if (text.StartsWith("road")) return "Build a road\nDrag a route across clear visible terrain and release. Roads connect bases and improve vehicle travel.";
+            if (text.StartsWith("road")) return "Build a road\nInfrastructure (T): pick dirt, gravel or paved, then click two points or drag a route. Roads connect bases and speed travel.";
             if (text.StartsWith("quit")) return "Quit\nClose Shattered Empires. Hosted match state remains on the server for rejoining.";
             if (text.StartsWith("cancel")) return "Cancel\nCancel the current placement or selection tool. Escape also cancels.";
             if (text.StartsWith("repair")) return "Repair\nSpend Materials to restore this structure. Nearby idle engineers improve repair and construction progress.";

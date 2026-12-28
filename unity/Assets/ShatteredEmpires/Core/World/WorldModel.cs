@@ -394,6 +394,11 @@ namespace SE.Core.World
         // geo byte 5 (GEO_VERSION 2): low 3 bits river flow dir + 1 (0 = none); the high bits are 0 (they carried the map
         // cover features, removed 2026-12-13)
         public int FlowDir(int i) => (Geo[i * GeoStride + 5] & 7) - 1;
+        /// <summary>
+        /// fb/infra: a deep river (geo byte 5 bit 3, server RIVER_CLASS.deepFlow): vehicles need a bridge that carries them,
+        /// infantry swim it slowly. Any other river hex is a shallow ford every unit crosses.
+        /// </summary>
+        public bool IsDeepRiver(int i) => (GeoFlags[i] & 1) != 0 && (Geo[i * GeoStride + 5] & 8) != 0;
         public bool IsLake(int i) => (GeoFlags[i] & 2) != 0;
         public bool IsRiver(int i) => (GeoFlags[i] & 1) != 0;
         public bool IsSea(int i) => Biome[i] <= 1 && (GeoFlags[i] & 2) == 0;
@@ -606,6 +611,9 @@ namespace SE.Core.World
         public int RoadClass(int i, int d) => (Road[i] >> (d * 4)) & 7;
         /// <summary>Whether the road on edge d of hex i is destroyed (condition 0).</summary>
         public bool RoadBroken(int i, int d) => ((Road[i] >> (d * 4)) & 8) != 0;
+        /// <summary>fb/infra: the bridge type of hex i's bridge edges (server roads.js packTile bits 24-25): 1 pontoon
+        /// footbridge, 2 timber trestle, 3 steel girder, 0 an automatic road's bridge (drawn as before).</summary>
+        public int BridgeKind(int i) => (Road[i] >> 24) & 3;
 
         // roads art 2026-12-13: bridge condition for the bridge art. The tile records carry only 'destroyed' (RoadBroken);
         // the econ snapshot's `bridges` list ([a, b, type, cond] per visible bridge edge) says which are damaged (cond

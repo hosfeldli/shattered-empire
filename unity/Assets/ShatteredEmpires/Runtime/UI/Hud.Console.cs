@@ -93,11 +93,11 @@ namespace SE.Runtime.UI
 
             if (Map != null) Map.UnderAttack = OnUnderAttack;
 
-            // bottom centre: Build · B and Terrain · T
+            // bottom centre: Build · B and Infrastructure · T (fb/infra 2026-12-28: was Terrain)
             dock = UiKit.Fx(El("se-dock", root), "se-fx--cup");   // rises into place (centred by translate -50%)
             dock.pickingMode = PickingMode.Ignore;
             dockBuild = DockButton("build", null, () => { if (DockBuildPressed != null) DockBuildPressed(); else ToggleBuildWheel(false); });
-            dockTerrain = DockButton(null, "hex", () => { if (DockTerrainPressed != null) DockTerrainPressed(); else ToggleTerrainWheel(false); });
+            dockTerrain = DockButton("infrastructure", null, () => { if (DockTerrainPressed != null) DockTerrainPressed(); else ToggleTerrainWheel(false); });
             // the wheels (G) keep clear of everything docked
             RegisterWheelKeepOut(console); RegisterWheelKeepOut(dock); RegisterWheelKeepOut(card);
 
@@ -172,9 +172,9 @@ namespace SE.Runtime.UI
             if (action)
             {
                 SetDockLabel(dockBuild, "Build · " + HudKey("build", "B"));
-                SetDockLabel(dockTerrain, "Terrain · " + HudKey("terrain", "T"));
-                dockBuild.tooltip = "Build\nDefenses, roads, trenches and Field Repair. Defenses, roads and trenches can also go on neutral ground.";
-                dockTerrain.tooltip = "Terrain (" + HudKey("terrain", "T") + ")\nPick raise, lower, flatten or smooth, then drag across your own territory like a brush (" + HudKey("brush_smaller", "[") + " " + HudKey("brush_larger", "]") + " or Ctrl + wheel: size). The cost grows with the hexes painted.";
+                SetDockLabel(dockTerrain, "Infrastructure · " + HudKey("terrain", "T"));
+                dockBuild.tooltip = "Build\nDefenses, trenches and Field Repair. Defenses and trenches can also go on neutral ground.";
+                dockTerrain.tooltip = "Infrastructure (" + HudKey("terrain", "T") + ")\nRoads (dirt, gravel, paved) and bridges (footbridge, timber trestle, steel girder) with a live preview, plus the earthworks brush (raise, lower, flatten, smooth) on the outer arc.";
                 zoomButton.tooltip = "Local view (" + HudKey("minimap_zoom", "Z") + ")\nCycle the minimap: whole map, the area around the camera, then a closer view.";
                 idleButton.tooltip = "Idle units (" + HudKey("idle_units", "F1") + ")\nSelects every idle unit and jumps to one; again for the next. Ctrl+" + HudKey("idle_units", "F1") + " selects without moving the camera.";
                 productionButton.tooltip = "All production (" + HudKey("select_production", "E") + ")\nSelect every production building: units queued from the wheel are spread across all of them.";

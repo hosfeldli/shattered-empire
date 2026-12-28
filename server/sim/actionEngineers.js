@@ -622,7 +622,7 @@ export const ROAD_ROUTE_MAX = 120;
  * queued), or { error, code } with code 'points' | 'route' | 'length' | 'funds' | 'projects' | a roadBuild refusal
  * code ('territory', 'foundation', 'blocked', 'hidden', 'hostile', 'built').
  */
-export function roadRouteBetween(game, civ, from, to, { preview = false } = {}) {
+export function roadRouteBetween(game, civ, from, to, { preview = false, quality, bridge } = {}) {
   const point = (p) => (typeof p === 'number' ? (p >= 0 && p < N ? centerOf(p) : null) : p && Number.isFinite(p.x) && Number.isFinite(p.z) ? { x: p.x, z: p.z } : null);
   const a = point(from), b = point(to);
   const ta = a ? tileAt(a.x, a.z) : -1, tb = b ? tileAt(b.x, b.z) : -1;
@@ -632,7 +632,7 @@ export function roadRouteBetween(game, civ, from, to, { preview = false } = {}) 
   if (!route) return { error: 'No suitable road or bridge route connects those locations.', code: 'route' };
   if (route.length - 1 > ROAD_ROUTE_MAX) return { error: `That road would be ${route.length - 1} segments: build it in sections of at most ${ROAD_ROUTE_MAX}.`, code: 'length' };
   // the planned tiles as a stroke: each step is one hex edge, so roadBuild lays exactly this route
-  const r = roadBuild(game, civ, route.map(centerOf), preview);
+  const r = roadBuild(game, civ, route.map(centerOf), preview, { quality, bridge, snap: false });   // fb/infra: quality and bridge type
   const w = game.world;
   if (preview) {
     const road = r.reply?.road;

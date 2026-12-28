@@ -518,7 +518,10 @@ namespace SE.Runtime.UI
                 var sb = new System.Text.StringBuilder();
                 string terrain = TerrainName(w.Terrain[t], w.Biome[t]);
                 sb.Append(terrain);
-                if (w.IsRiver(t)) sb.Append(" · river");
+                if (w.IsRiver(t)) sb.Append(w.IsDeepRiver(t) ? " · deep river" : " · shallow river (ford)");
+                // fb/infra (item 2): who crosses (server RIVER_CLASS; a bridge's type decides on its road)
+                if (session.ActionRts && w.IsRiver(t) && !w.IsLake(t))
+                    sb.Append('\n').Append(w.IsDeepRiver(t) ? "Vehicles need a bridge · infantry swim it slowly" : "Every unit fords it · vehicles slowly");
                 if ((w.GeoFlags[t] & 128) != 0) sb.Append(" · stream");
                 // HILLS_MOUNTAINS (2026-11-19): mountains and peaks are walls for every ground unit (actionNavigation.isMountain);
                 // infantry climb hills at RULESET.mobility.hillPace (0.7) and units on hills see farther
@@ -536,7 +539,10 @@ namespace SE.Runtime.UI
                 if (w.Resource[t] != 0) sb.Append('\n').Append("Resource: ").Append(ResourceName(w.Resource[t]));
                 int roads = 0, best = 0;
                 for (int d = 0; d < 6; d++) { int c = w.RoadClass(t, d); if (c != 0) { roads++; best = Math.Max(best, c); } }
-                if (roads > 0) sb.Append('\n').Append(best switch { 1 => "Dirt road", 2 => "Paved road", 3 => "Highway", _ => "Railway" }).Append(roads >= 3 ? " junction" : "");
+                if (roads > 0) sb.Append('\n').Append(best switch { 1 => "Dirt track", 2 => "Paved road", 3 => "Highway", 5 => "Gravel road", _ => "Railway" }).Append(roads >= 3 ? " junction" : "");
+                // fb/infra: a bridge says what it carries
+                if (roads > 0 && w.IsRiver(t) && !w.IsLake(t))
+                    sb.Append('\n').Append(w.BridgeKind(t) switch { 1 => "Pontoon footbridge · infantry only", 2 => "Timber trestle · infantry and wheeled vehicles", _ => "Girder bridge · every unit" });
                 if (w.IsUrban(t)) sb.Append('\n').Append("Developed district");
                 tileInfo.text = sb.ToString();
             }

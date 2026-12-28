@@ -219,7 +219,7 @@ namespace SE.Runtime.Cities
             bool country = !world.IsUrban(tile) && style != StreetStyle.Service;
             var road = StreetColor(tile, -1, cls, false);
             // roads art 2026-12-13: a country junction is drawn in the road bands' own shading (SERoads.hlsl, disc flag)
-            var kind = style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt;
+            var kind = style == StreetStyle.Rural ? (cls == 5 ? SurfaceKind.Rock : SurfaceKind.Soil) : SurfaceKind.Asphalt;   // fb/infra: gravel is crushed stone
             if (!OverWater(at))
             {
                 if (country) GroundDisc(at, radius * 2f, deck, -.003f, VergeColor(style), RoadSurface(kind, RoadVerge | RoadDisc), !PerfFlags.OffRoadFix);
@@ -257,7 +257,7 @@ namespace SE.Runtime.Cities
             bool country = !world.IsUrban(tile) && style != StreetStyle.Rail && style != StreetStyle.Service;
             var curb = new float3(.59f, .60f, .57f);
             var pavement = new float3(.62f, .62f, .58f);
-            var kind = style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt;
+            var kind = style == StreetStyle.Rural ? (cls == 5 ? SurfaceKind.Rock : SurfaceKind.Soil) : SurfaceKind.Asphalt;   // fb/infra: gravel is crushed stone
             bool anySpan = false;
             for (int step = 0; step <= samples; step++)
                 bridgePoint[step] = RoadCurve.Bezier(start, control, end, step / (float)samples, out _);
@@ -273,6 +273,8 @@ namespace SE.Runtime.Cities
                 if (!bridgeSpan[step] && bridgeSpan[step - 1] && bridgeSpan[step + 1]) bridgeSpan[step] = true;
             bool kit = anySpan && BridgeKit;
             bool damaged = kit && world.BridgeDamaged(tile, na);
+            // fb/infra: a pontoon footbridge draws its own plank walk at the waterline (CityRenderer.Bridges PontoonStructure)
+            bool pontoon = kit && (world.BridgeKind(tile) == 1 || world.BridgeKind(tile) == 0 && na >= 0 && world.BridgeKind(na) == 1);
             for (int step = 0; step < samples; step++)
             {
                 float u0 = step / (float)samples, u1 = (step + 1) / (float)samples;
@@ -308,6 +310,7 @@ namespace SE.Runtime.Cities
                             style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Concrete);
                     }
                 }
+                if (span && kit && pontoon) continue;
                 if (span && kit)
                 {
                     // the deck: planks on a timber bridge, asphalt on the others; the structure is the kit's
@@ -318,7 +321,7 @@ namespace SE.Runtime.Cities
                 }
                 RoadStrip(a, b, sa, sb, -half, half, deck, 0, road,
                     country ? RoadSurface(kind, ruin) : style == StreetStyle.Rural ? SurfaceKind.Soil : SurfaceKind.Asphalt, country && !PerfFlags.OffRoadFix ? Across(half * 2f) : 1);
-                if (!span && !country && style == StreetStyle.Rural)
+                if (!span && !country && style == StreetStyle.Rural && cls != 5)
                     for (int side = -1; side <= 1; side += 2)   // wheel ruts worn into the track
                         RoadStrip(a, b, sa, sb, side * half * .56f - half * .12f, side * half * .56f + half * .12f, deck, .0008f, road * .74f, SurfaceKind.Soil);
                 // inside a junction mouth the kerbs, pavements and painted lines give way to the crossing street

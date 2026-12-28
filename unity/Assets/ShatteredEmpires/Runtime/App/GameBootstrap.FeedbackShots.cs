@@ -74,7 +74,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair" && battleKey != "fbaircombat") return false;
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbinfra" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair" && battleKey != "fbaircombat") return false;
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -118,7 +118,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "aircombat" ? "fbaircombat" : group == "airctl" ? "fbair" : group == "upgrades" ? "fbupgrades" : group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : "fbshots";
+            string RunOf(string group) => group == "aircombat" ? "fbaircombat" : group == "airctl" ? "fbair" : group == "upgrades" ? "fbupgrades" : group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : group == "infra" ? "fbinfra" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1771,6 +1771,79 @@ namespace SE.Runtime.App
                 }
                 fbDayTime = -1f;
                 rts.PitchOverride = -1f;
+            }
+
+            // fb/infra (2026-12-28): the 'fbinfra' staging (--scenario=infra; group 'infra'): the relief around your base low and at
+            // operational zoom, a deep river and a ford close and at tactical zoom, each bridge type and road quality, then the
+            // Infrastructure wheel and the tool's road and bridge previews (interface included). Names infra_*.
+            if (Want("infra"))
+            {
+                var ih = P(fbStage?["home"]);
+                Cam(ih, 9f, 30f, 14f); yield return Settle(4f); Cam(ih, 9f, 30f, 14f); yield return Shot("infra_relief_low_a");
+                Cam(ih, 14f, 210f, 18f); yield return Settle(2f); yield return Shot("infra_relief_low_b");
+                Cam(ih, 30f, 120f); yield return Settle(2f); yield return Shot("infra_relief_operational");
+                rts.PitchOverride = -1f;
+                foreach (var cls in new[] { "deep", "ford" })
+                {
+                    if (!(fbStage?[cls] is JObject rp)) { Debug.Log("FB-SHOTS no " + cls + " river"); continue; }
+                    var rv = P(rp);
+                    Cam(rv, 2.6f, 30f, 32f); yield return Settle(2f); Cam(rv, 2.6f, 30f, 32f); yield return Shot("infra_river_" + cls + "_close");
+                    Cam(rv, 7f, 30f); yield return Wait(1f); yield return Shot("infra_river_" + cls + "_tactical");
+                }
+                rts.PitchOverride = -1f;
+                if (fbStage?["bridges"] is JArray ibr)
+                    for (int k = 0; k < ibr.Count; k++)
+                    {
+                        var bp = P(ibr[k]);
+                        string bn = "infra_bridge_" + (string)ibr[k]["kind"] + (ibr[k]["main"] != null ? "_main" : "");
+                        float by = 35f + k * 23f;
+                        Cam(bp, 2.4f, by, 30f); yield return Settle(1.5f); Cam(bp, 2.4f, by, 30f); yield return Shot(bn + "_close");
+                        Cam(bp, 1.7f, by + 95f, 12f); yield return Wait(.8f); yield return Shot(bn + "_low");
+                        Cam(bp, 6f, by); yield return Wait(.8f); yield return Shot(bn + "_tactical");
+                    }
+                rts.PitchOverride = -1f;
+                if (fbStage?["roads"] is JArray irs)
+                    foreach (var rq in irs) { var rp2 = P(rq); Cam(rp2, 2.2f, 40f, 34f); yield return Settle(1.2f); Cam(rp2, 2.2f, 40f, 34f); yield return Shot("infra_road_" + (string)rq["q"]); }
+                rts.PitchOverride = -1f;
+                if (commander != null && hud != null)
+                {
+                    UnitRenderer.CaptureHideRings = false;
+                    Cam(ih, 10f, 30f); yield return Settle(1f);
+                    hud.OpenTerrainWheel(); yield return Wait(.6f);
+                    hud.FbHover("infra:bridge:trestle"); yield return Wait(.8f); yield return WindowShot("infra_ui_wheel");
+                    hud.FbClose(); yield return Wait(.3f);
+                    IEnumerator Drive(float s) { for (float until = Time.realtimeSinceStartup + s; Time.realtimeSinceStartup < until;) { commander.Update(Time.unscaledTime, false); yield return null; } }
+                    if (fbStage?["preview"] is JObject pv)
+                    {
+                        var pa = P(pv["from"]); var pb = P(pv["to"]);
+                        foreach (var q in new[] { "gravel", "dirt", "paved" })
+                        {
+                            Cam((pa + pb) * .5f, Mathf.Max(9f, (pa - pb).magnitude * 1.25f), 30f, 52f); yield return Settle(1f);
+                            commander.BeginInfrastructure("road:" + q); commander.FbInfraAnchor(pa);
+                            var sp = rts.ToScreen(new Vector3(pb.x, session.World.GroundHeight(pb.x, pb.z), pb.z));
+                            global::SE.Runtime.Input.InputFacade.FbMouse = new Vector2(sp.x, sp.y);
+                            yield return Drive(2.5f);
+                            yield return WindowShot("infra_ui_road_" + q);
+                            commander.Cancel(); global::SE.Runtime.Input.InputFacade.FbMouse = null; yield return Wait(.3f);
+                        }
+                    }
+                    if (fbStage?["deep"] is JObject dp)
+                    {
+                        var dv = P(dp);
+                        foreach (var kind in new[] { "trestle", "foot", "girder" })
+                        {
+                            Cam(dv, 5f, 30f, 50f); yield return Settle(1f);
+                            commander.BeginInfrastructure("bridge:" + kind);
+                            var sp = rts.ToScreen(new Vector3(dv.x, session.World.GroundHeight(dv.x, dv.z), dv.z));
+                            global::SE.Runtime.Input.InputFacade.FbMouse = new Vector2(sp.x, sp.y);
+                            yield return Drive(2.5f);
+                            yield return WindowShot("infra_ui_bridge_" + kind);
+                            commander.Cancel(); global::SE.Runtime.Input.InputFacade.FbMouse = null; yield return Wait(.3f);
+                        }
+                    }
+                    rts.PitchOverride = -1f;
+                    UnitRenderer.CaptureHideRings = true;
+                }
             }
 
             if (Want("readable"))

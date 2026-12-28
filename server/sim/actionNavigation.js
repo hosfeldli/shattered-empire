@@ -5,7 +5,8 @@ import { MinHeap } from './world.js';
 import { RUBBLE } from './battlefield.js';   // fb/rubble: rubble is a route price, never a wall
 import { readFileSync } from 'node:fs';
 import { wallDepth } from './wallShape.js';   // fb/citywalls: wall pieces are arcs
-import { staticBlocks, staticObstacles } from './staticObstacles.js';   // fb/citywalls: large rocks and settlement centres
+import { staticBlocks, staticObstacles } from './staticObstacles.js';
+import { RIVER_CLASS, ROAD_LEVEL_COST, edgeLevel } from './infrastructure.js';   // fb/infra: road qualities, bridge types, river classes   // fb/citywalls: large rocks and settlement centres
 import { gateBlocks, nearestOpening, sideKey, walledAt, wallBlocksShot, wallEdgeBlocked, wallIndex } from './cityWalls.js';   // fb/citywalls2: walls in the graph
 
 // Building walls as drawn by the client (exported from CityRenderer.ExportJson):
@@ -442,9 +443,11 @@ export const HEAVY_GROUND = { move: 'tracked', radius: .22 };
 // band (cut, worn below 50, sound); the ring-road and dense-forest tables by identity and content.
 const GROUND_ARRAYS = ['terr', 'lake', 'river', 'flowDir', 'flow', 'road', 'elev'];
 const roadBand = (e) => (e.cond <= 0 ? 0 : e.cond < 50 ? 1 : 2);
+// fb/infra: the print's type slot also carries the bridge kind (type < 8), so a bridge rebuilt as another kind invalidates
+const printType = (e) => e.type + (e.bridge | 0) * 8;
 function groundPrint(nav) {
   const w = nav.world, edges = [];
-  for (const [k, e] of nav.roads.edges) edges.push(k, e.type, roadBand(e));
+  for (const [k, e] of nav.roads.edges) edges.push(k, printType(e), roadBand(e));
   const print = { ring: nav.game.ringRoads, dense: w.dense ? w.dense.slice() : null, edges };
   for (const name of GROUND_ARRAYS) print[name] = w[name].slice();
   return print;
@@ -454,7 +457,7 @@ function sameGround(nav, p) {
   if (p.ring !== nav.game.ringRoads || !!p.dense !== !!w.dense || nav.roads.edges.size * 3 !== p.edges.length) return false;
   if (p.dense) for (let i = 0; i < p.dense.length; i++) if (p.dense[i] !== w.dense[i]) return false;
   let i = 0;
-  for (const [k, e] of nav.roads.edges) { if (p.edges[i] !== k || p.edges[i + 1] !== e.type || p.edges[i + 2] !== roadBand(e)) return false; i += 3; }
+  for (const [k, e] of nav.roads.edges) { if (p.edges[i] !== k || p.edges[i + 1] !== printType(e) || p.edges[i + 2] !== roadBand(e)) return false; i += 3; }
   for (const name of GROUND_ARRAYS) {
     const a = p[name], b = w[name];
     if (a.length !== b.length) return false;
@@ -496,7 +499,8 @@ function roadDiff(nav, p) {
   }
   for (const [k, was] of before) { note(k, was > 0); changed = true; }
   // a type change with the same band: compare types as well
-  for (let i = 0; i < p.edges.length; i += 3) { const e = nav.roads.edges.get(p.edges[i]); if (e && e.type !== p.edges[i + 1]) { note(p.edges[i], false); changed = true; } }
+  // (fb/infra: a changed bridge kind may carry fewer classes: counted as a cut, so the regions are rebuilt)
+  for (let i = 0; i < p.edges.length; i += 3) { const e = nav.roads.edges.get(p.edges[i]); if (e && printType(e) !== p.edges[i + 1]) { note(p.edges[i], (p.edges[i + 1] >> 3) !== (e.bridge | 0)); changed = true; } }
   if (!changed || tiles.size > GROUND_DIFF_MAX) return null;
   return { tiles: [...tiles], edges };
 }
@@ -529,7 +533,7 @@ function terrainDiff(nav, p) {
   for (const [k, e] of nav.roads.edges) {
     const was = before.get(k), band = roadBand(e);
     before.delete(k);
-    if (was === undefined || was !== e.type * 4 + band) note(k, was !== undefined && (was & 3) > 0 && band === 0);
+    if (was === undefined || was !== printType(e) * 4 + band) note(k, was !== undefined && (was & 3) > 0 && band === 0);
   }
   for (const [k, was] of before) note(k, (was & 3) > 0);
   if (!tiles.size || tiles.size > GROUND_DIFF_MAX) return null;
@@ -549,7 +553,7 @@ function groundDiff(nav, p, extra) {
   const endTiles = (k) => { out.push(Math.floor(k / N), k % N); };
   for (const [k, e] of nav.roads.edges) {
     const was = before.get(k);
-    if (was !== e.type * 4 + roadBand(e)) endTiles(k);
+    if (was !== printType(e) * 4 + roadBand(e)) endTiles(k);
     before.delete(k);
     if (out.length > GROUND_DIFF_MAX) return null;
   }
@@ -987,7 +991,7 @@ export class ActionNavigation {
     if (!v) {
       const w = this.world;
       let only = isWater(w.terr[t]) || !!w.lake[t] || !Number.isFinite(TERRAIN_COST[def.move]?.[w.terr[t]] ?? Infinity);
-      if (!only && w.river[t] && w.flow[t] >= 94 && def.move !== 'infantry') only = true;
+      if (!only && w.river[t] && w.flow[t] >= RIVER_CLASS.deepFlow && def.move !== 'infantry') only = true;
       if (!only && this.gradientOf(t) > (MAX_GRADIENT[def.move] ?? .5) && !(def.move === 'infantry' && w.river[t])) only = true;
       // dense forest (actionMap.markDenseForest): infantry enter it only along a road
       if (!only && def.move === 'infantry' && w.dense?.[t] && w.terr[t] === T.FOREST) only = true;
@@ -1102,7 +1106,7 @@ export class ActionNavigation {
     if (def.air) return true;
     if (!this.roadOnly(t, def) && !this.roadOnly(n, def)) return true;
     const e = this.roadEdge(t, n);
-    return !!e && e.type !== 4;
+    return !!e && edgeLevel(this.world, t, n, e, def.move) > 0;   // fb/infra: a bridge carries only the classes its type allows
   }
 
   /**
@@ -1259,6 +1263,12 @@ export class ActionNavigation {
   }
 
   /** Steepest visual gradient from each tile to a land neighbour (lazily rebuilt after terrain changes). */
+  /** fb/infra: the grade of the step a -> b (height change over the hex spacing; positive uphill). */
+  gradeBetween(a, b) {
+    const e = this.world.elev;
+    return (visualHeight(e[b]) - visualHeight(e[a])) / HEX_SPACING;
+  }
+
   gradientOf(t) {
     if (!this.gradient) {
       const elev = this.world.elev, g = new Float32Array(N);
@@ -1509,7 +1519,7 @@ export class ActionNavigation {
       const ring = this.ringAt(t);
       if (ring) for (let i = 0; i < ring.length; i++) {
         const edge = ring[i];
-        if (segmentDistanceSq(x, z, edge.a.x, edge.a.z, edge.b.x, edge.b.z) < .15 ** 2) return 2;
+        if (segmentDistanceSq(x, z, edge.a.x, edge.a.z, edge.b.x, edge.b.z) < .15 ** 2) return 3;
       }
     }
     if (!this.world.road[t]) return 0;
@@ -1525,10 +1535,12 @@ export class ActionNavigation {
       const sq = segmentDistanceSq(x, z, ax, az, bx, bz);
       if (sq > reach) continue;
       const edge = this.roads.usable(t, next);
-      // Any road over a river or water is a bridge every vehicle may use (tracked included, 2026-11-16).
-      if (!edge || edge.type === 4) continue;
-      const r = bridgeOnly ? .38 : edge.type >= 2 ? .31 : .24;
-      if (sq <= r * r) best = Math.max(best, edge.cond < 50 ? 1 : edge.type);
+      // fb/infra: the edge's speed level for this class (1 dirt or damaged, 2 gravel, 3 paved; a bridge carries only the
+      // classes its type allows: a footbridge infantry, a trestle infantry and wheeled, a girder everything)
+      const level = edgeLevel(this.world, t, next, edge, def.move);
+      if (!level) continue;
+      const r = bridgeOnly ? .38 : level >= 2 ? .31 : .24;
+      if (sq <= r * r && level > best) best = level;
     }
     return best;
   }
@@ -1579,7 +1591,7 @@ export class ActionNavigation {
     // graph (roadOnly) has it. Before, only the drawn channel was impassable: a vehicle nudged onto the dry part of a
     // river hex beside a bridge stood on a tile the coarse search could neither leave nor enter, so its route failed
     // and it halted at the bridge end (or its order slot there was refused).
-    const wide = !!w.river[t] && w.flow[t] >= 94 && def.move !== 'infantry';
+    const wide = !!w.river[t] && w.flow[t] >= RIVER_CLASS.deepFlow && def.move !== 'infantry';
     const river = wide || this.riverAt(t, x, z);
     const road = this.roadAt(t, x, z, def, river);
     // §30 (2026-11-18): ordinary infantry cannot pass dense forest (world.dense, actionMap.markDenseForest) off a
@@ -1597,9 +1609,10 @@ export class ActionNavigation {
     if (!road) base *= 1 + Math.max(0, gradient - limit * .45) * 1.6;
     if (river && !road) {
       if (wide) return Infinity;
-      base *= def.move === 'infantry' ? 1.34 : 2.35;
+      // fb/infra (item 2): a shallow river is a ford every unit crosses at a modest cost; infantry swim a deep river slowly
+      base *= def.move === 'infantry' ? (w.flow[t] >= RIVER_CLASS.deepFlow ? RIVER_CLASS.swim : RIVER_CLASS.ford.infantry) : RIVER_CLASS.ford[def.move] ?? 1.6;
     }
-    return road ? Math.min(base, road === 1 ? .84 : .66) : base;
+    return road ? Math.min(base, ROAD_LEVEL_COST[road]) : base;
   }
 
   obstacleAt(t, x, z, radius, ignore = 0, ignoreTarget = 0, sight = false, skipOwner = NO_OWNER) {
@@ -1863,6 +1876,9 @@ export class ActionNavigation {
         if (!Number.isFinite(weight) && buildingRoads && this.world.river[n] && !this.world.lake[n] && !isWater(this.world.terr[n])) weight = 2.6;
         if (!Number.isFinite(weight)) continue;
         if (buildingRoads) {
+          // fb/infra: a new road keeps to good grades (it runs along the contour or up a valley side rather than straight
+          // up a slope): a fresh edge steeper than a gentle grade costs more, the steeper the dearer
+          if (!this.roadEdge(t, n)) { const g = Math.abs(this.gradeBetween(t, n)); if (g > .1) weight *= 1 + (g - .1) * 5; }
           // A new road joins the existing network instead of shadowing it: following a built edge is
           // cheap, a chord between two tiles that already carry roads (a triangle or a doubled lane at
           // a junction) is dear, and so is a fresh edge running right beside an existing road.
