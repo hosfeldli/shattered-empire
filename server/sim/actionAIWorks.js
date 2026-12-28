@@ -316,12 +316,16 @@ function shortage(list, present) {
   return null;
 }
 
-/** Field structures of this civ within r of a point (done or under construction). */
-const fieldNear = (game, civ, point, r, test = armed) => {
+/** Field structures of this civ within r of a point (done or under construction). fb/allybuild (2026-12-28): its
+ *  teammates' too (a human teammate's defences in its territory count towards its cover; allyBuild.js). */
+export const fieldNear = (game, civ, point, r, test = armed) => {
   const out = [];
   for (const b of ownStructures(game, civ)) if (b.hp > 0 && test(b) && distance(b, point) < r) out.push(b);
+  for (const id of teamOf(game, civ)) for (const b of game.buildings.values()) if (b.owner === id && b.hp > 0 && test(b) && distance(b, point) < r) out.push(b);
   return out;
 };
+/** The human teammates of an AI (the players who may build in its territory, allyBuild.allyBuilder). */
+const teamOf = (game, civ) => { const ids = []; for (const c of game.civs) if (c.id !== civ.id && c.human && !c.horde && game.allied(c.id, civ.id)) ids.push(c.id); return ids; };
 // 0.8.1: a trench entry has a tile, not x / z (the old distance(f, point) was NaN, so every line counted as clear ground and
 // the AI re-dug beside its own lines)
 const trenchNear = (game, civ, point, r) => { let n = 0; for (const f of ownWorks(game, civ)) if (distance(centerOf(f.tile), point) < r) n++; return n; };

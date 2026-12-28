@@ -465,7 +465,6 @@ namespace SE.Runtime.UI
         List<RadialItem> PerimeterItems(int siteId, int fromBuilding = 0, int fromSlot = 0)
         {
             var list = new List<RadialItem>();
-            if (fromSlot <= 0 && fromBuilding <= 0 && IsAllyBase(siteId)) return AllyBaseItems(siteId);   // fb/allybuild: a teammate's base (Hud.AllyBase.cs)
             // fixall (2026-12-27, the user: "When I click on a turret just show that one"): a slot or a turret clicked in the
             // world offers only itself. The base's other slots and turrets are a click away on the ground; the centre turret,
             // gate turrets and walls are on the base wheel.

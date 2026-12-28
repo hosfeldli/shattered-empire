@@ -202,7 +202,7 @@ export const PLACEMENT_REASONS = {
   hidden: 'Scout the construction site so it is currently visible.',
   territory: 'Build only on your own or a teammate\'s territory or neutral ground, never in a rival\'s territory.',
   // fb/allybuild: on a teammate's ground a structure keeps out of the ally's way (allyClear)
-  ally: 'Keep clear of your ally\'s wall line, defence slots and roads.',
+  ally: 'Teammates\' bases are theirs alone: build outside the wall line, clear of its defence slots and roads.',
   base: 'Too close to a base or outpost: keep its command zone and approaches clear.',
   pad: 'Keep clear of the base\'s building pads.',
   trench: 'A trench already runs here.',
@@ -340,7 +340,7 @@ export function constructDefense(game, civ, type, point, preview = false, yaw = 
 const round3 = (v) => Math.round(v * 1000) / 1000;
 const SNAPPED_TEXT = { road: 'kept off the road', slope: 'moved to level ground', blocked: 'moved to clear ground', water: 'moved out of the water',
   trench: 'moved off the trench', pad: 'kept clear of the building pads', forest: 'moved out of the dense forest', mountain: 'moved off the mountain',
-  ally: 'kept clear of your ally\'s wall line, slots and roads' };
+  ally: 'moved outside your ally\'s base' };
 
 /** Why a build-wheel structure (not a New Base) cannot stand at `point` (a refusal with code), or null. */
 export function siteRefusal(game, civ, def, type, point, yaw, pending) {
@@ -384,19 +384,19 @@ export function siteRefusal(game, civ, def, type, point, yaw, pending) {
 
 /**
  * fb/allybuild: whether a structure of radius r at `point`, on ground teammate `owner` holds, would stand in the ally's
- * way: on the wall line of one of the ally's bases (the ring its City perimeter lays, a band either side), on one of its
- * empty defence slots, or on a road the ally is building (its pending road projects; built roads are refused for every
- * defence already). Its pads and hubs are kept clear by the common rules (siteRefusal 'base', 'pad').
+ * way: inside one of the ally's bases (the city ring out to its wall line and a band beyond it: the user, "don't let
+ * friends build in your base"), on one of its defence slots, or on a road the ally is building (its pending road
+ * projects; built roads are refused for every defence already). Outside its bases the ally's land is open to it.
  */
 const ALLY_WALL_BAND = .5, ALLY_SLOT_CLEAR = .45, ALLY_SITE_REACH = 6;
 export function allyClear(game, owner, point, r) {
   for (const s of game.sites) {
-    if (!s.slots || s.owner !== owner || !s.hq) continue;
+    if (!s.slots || s.owner !== owner) continue;
     const d = distance(s, point);
     if (d > ALLY_SITE_REACH) continue;
-    if (Math.abs(d - wallRadius(s)) < r + ALLY_WALL_BAND) return true;
+    if (d < wallRadius(s) + r + ALLY_WALL_BAND) return true;
     const p = s.defSlots?.p || [];
-    for (let i = 0; i < p.length; i++) if (p[i] && distance({ x: p[i][0], z: p[i][1] }, point) < r + ALLY_SLOT_CLEAR && !slotPiece(game, s, i + 1)) return true;
+    for (let i = 0; i < p.length; i++) if (p[i] && distance({ x: p[i][0], z: p[i][1] }, point) < r + ALLY_SLOT_CLEAR) return true;
   }
   const reach = (r + PLACEMENT.roadClear) ** 2;
   for (const p of game.roadProjects || []) {
@@ -494,7 +494,6 @@ export function advanceBase(game, civ, site) {
  */
 export function fortifyBase(game, civ, site) {
   const hq = headquarters(game, site);
-  if (site?.slots && site.owner !== civ.id && allyBuilder(game, civ, site.owner)) return allyWalls(game, civ, site, hq);   // fb/allybuild
   if (!site?.slots || site.owner !== civ.id || !hq?.done) return { error: 'Select an operational headquarters.' };
   if (hq.project) return { error: 'Finish the current headquarters project first.' };
   const missing = GATE_SLOTS.filter((slot) => !slotPiece(game, site, slot));
@@ -516,28 +515,6 @@ export function fortifyBase(game, civ, site) {
   if (wall.pieces) wallWork(game, civ, site, { duration: CITY_DEFENSES.time });
   hq.project = { kind: 'perimeter', total: CITY_DEFENSES.time, left: CITY_DEFENSES.time };
   return { placed: plans.length, skipped: missing.length - plans.length, walls: wall.pieces };
-}
-
-/**
- * fb/allybuild: command baseDefenses { site } at a teammate's base: the builder pays for the ally's city wall (the whole
- * ring when it has none, else its breaches), at the price the owner would pay. The pieces are the base owner's (the ring
- * is one structure bound to its headquarters: gates open to the owner's side, it falls with the headquarters). No
- * headquarters project: the ally's own projects are never held up. The gate turrets go up one slot at a time
- * (perimeterTurret), owned by whoever builds them.
- */
-function allyWalls(game, civ, site, hq) {
-  if (!hq?.done) return { error: 'Your ally\'s base has no operational headquarters.', code: 'hq' };
-  const owner = game.civs[site.owner];
-  const wall = wallWork(game, owner, site, { preview: true });
-  if (!wall.pieces) return wallBreaches(game, site) ? { error: 'Hostile troops stand in the breaches: drive them off before mending the wall.', code: 'contested' }
-    : { error: 'Your ally\'s walls stand. Build turrets on its empty defence slots instead.', code: 'complete' };
-  const error = affordable(civ, wall.cost); if (error) return error;
-  const what = site.wall ? 'mending the walls' : 'building the city wall';
-  pay(civ, wall.cost);
-  wallWork(game, owner, site, { duration: CITY_DEFENSES.time });
-  game.notify(owner.id, `${civ.name} is ${what} of ${site.name}.`, { kind: 'building', tile: site.tile });
-  game.notify(civ.id, `${site.name}: ${what} of your ally's base (${wall.pieces} piece${wall.pieces === 1 ? '' : 's'}).`, { kind: 'building', tile: site.tile });
-  return { placed: 0, skipped: 0, walls: wall.pieces, ally: site.owner };
 }
 
 /** The gate turrets (slots 5, 6) a base lacks: what a City perimeter rebuild would lay besides the breaches (the AI's price). */
@@ -569,8 +546,6 @@ export function slotTurret(game, civ, siteId, slot) {
   const t = addFacility(game, civ, site, 'city_turret', tileAt(point.x, point.z), { point, duration: PERIMETER_POST.time });
   t.perimeterSlot = slot;
   game.notify(civ.id, `${site.name}: a perimeter turret is going up on defence slot ${slot}.`, { kind: 'building', tile: t.tile });
-  // fb/allybuild: at a teammate's base the owner hears who is building on its slot
-  if (site.owner !== civ.id) game.notify(site.owner, `${civ.name} is building a turret on defence slot ${slot} of ${site.name}.`, { kind: 'building', tile: t.tile, quiet: true });
   return { id: t.id };
 }
 
@@ -908,6 +883,8 @@ export function trenchLine(game, civ, points, reverse, preview, { anywhere = fal
       if (walls.has(p.tile)) { code = 'blocked'; blockedBy ??= walls.get(p.tile); }
       else if (!game.nav.canStand(p.x, p.z, LIGHT_GROUND)) code = 'ground';
       else if (game.sites.some((s) => distance(s, p) < s.radius + .25 || s.slots && s.parcels.some((lot) => distance(lot, p) < .75))) code = 'base';
+      // fb/allybuild: on a teammate's ground, never inside its base
+      else if (game.world.owner[p.tile] >= 0 && game.world.owner[p.tile] !== civ.id && allyClear(game, game.world.owner[p.tile], p, .2)) code = 'ally';
       else if (game.hasEnemyAt({ ...p, radius: .75 }, civ.id)) code = 'contested';
     }
     if (code) { skipped.push({ tile: p.tile, x: p.x, z: p.z, why: code }); why[code] = (why[code] || 0) + 1; }
@@ -921,8 +898,9 @@ export function trenchLine(game, civ, points, reverse, preview, { anywhere = fal
       : code === 'blocked' ? `The trench line runs through ${blockedBy}: draw it around the structure.`
       : code === 'hidden' ? 'Scout the trench line so its ground is currently visible.'
       : code === 'contested' ? 'The trench line is contested by enemy troops.'
+      : code === 'ally' ? 'Trenches stay outside your teammates\' bases: draw the line beyond the wall line.'
       : 'Choose visible, clear ground outside protected city sites.';
-    const refusal = { error, ...((code === 'territory' || code === 'blocked') && { code }) };
+    const refusal = { error, ...((code === 'territory' || code === 'blocked' || code === 'ally') && { code }) };
     // a preview still carries the skipped hexes so the client can draw them red under the refusal
     return preview ? { ...refusal, reply: { t: 'ack', ...refusal, trench: { positions: [], skipped, cost, crossings, outside } } } : refusal;
   }

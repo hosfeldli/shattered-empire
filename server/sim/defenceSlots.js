@@ -19,7 +19,6 @@
 import { ACTION_BUILDINGS, PERIMETER_POST, TIERS } from './actionDefinitions.js';
 import { LIGHT_GROUND, distance, dxBetween, tileAt, wrapX } from './actionNavigation.js';
 import { wallRadius } from './cityWalls.js';
-import { allyBuilder } from './allyBuild.js';   // fb/allybuild
 
 export const DEFENCE_SLOTS = 6;
 export const GATE_SLOTS = [5, 6];             // the City perimeter purchase's turrets
@@ -36,9 +35,9 @@ export function slotBearing(hq, slot) {
 /** The base tier a slot needs: the gate slots any base, the others PERIMETER_POST.tier. */
 export const slotTier = (slot) => GATE_SLOTS.includes(slot) ? 1 : PERIMETER_POST.tier;
 
-/** The piece standing on a slot of a base (its owner's, or fb/allybuild a teammate's who built it there), or null. */
+/** The piece standing on a slot of a base (its owner's), or null. */
 export function slotPiece(game, site, slot) {
-  for (const b of game.buildings.values()) if (b.site === site.id && b.perimeterSlot === slot && (b.owner === site.owner || site.owner >= 0 && game.allied(b.owner, site.owner))) return b;
+  for (const b of game.buildings.values()) if (b.site === site.id && b.perimeterSlot === slot && b.owner === site.owner) return b;
   return null;
 }
 
@@ -108,8 +107,7 @@ export function defenceSlots(game, site, hq, onRoad) {
 
 /** Why a turret cannot go up on slot `slot` of `site` now (null: it can). Shared by the command, the AI and the tests. */
 export function slotBlock(game, civ, site, slot, hq, onRoad) {
-  // fb/allybuild: a teammate's base too (the turret is the builder's; an AI keeps to its own bases)
-  if (!site?.slots || site.owner !== civ.id && !allyBuilder(game, civ, site.owner)) return { error: 'Select a defence slot at one of your bases (or a teammate\'s).' };
+  if (!site?.slots || site.owner !== civ.id) return { error: 'Select a defence slot at one of your bases.' };
   if (!hq?.done) return { error: 'This base has no operational headquarters.', code: 'hq' };
   if (!Number.isInteger(slot) || slot < 1 || slot > DEFENCE_SLOTS) return { error: 'There is no such defence slot.', code: 'slot' };
   const piece = slotPiece(game, site, slot);

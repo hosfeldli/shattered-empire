@@ -28,67 +28,70 @@ Branch `fb/allybuild` (from feature/unity-client 0511a9a1).
 ring and pays the wall only, then raises to level 3; four seeds × four start bases at Tier III all lay closed walls
 with gates; trench + rubble on the line, Tier I wall persisting through tier-ups and mending).
 
-## A2 — Teammates build defences in each other's territory — DONE
+## A2 — Teammates build defences in each other's territory (outside their bases), and they count towards your cover — DONE
+
+User follow-up (2026-12-28): "Don't let friends build in your base, it should count towards your cover."
 
 **Rules (server/sim/allyBuild.js has the full comment):**
-- Who: a **human** player, in a teammate's (same team, `game.allied`) territory or at a teammate's defence slots.
-  AI players never build in an ally's land or slots, so an AI can never take a slot its human teammate wants (R54,
-  "allied AIs don't target sites their human teammate owns", untouched).
-- What: every build-wheel defence (`def.defense`) and neutral infrastructure, trenches, turrets on the ally's empty
-  defence slots, and paying for the ally's city wall (City perimeter entry on the ally's base).
-- Ownership/cost: the **builder owns, pays (own resources, list price — a teammate's land counts as inside the ring
-  of influence, no ×3 surcharge) and its engineers build** field structures/trenches. Slot turrets are the builder's
-  (it picks the upgrade path). Exception: an ally-funded **city wall belongs to the base owner** (the ring is one
-  structure bound to the owner's HQ, gates open for the owner); it uses no HQ project, so the ally's own projects
-  are never held up. A teammate's gate turret counts for the owner's perimeter (they don't pay for it again).
-- Limits: building never claims or steals the ally's hexes; structures keep clear of the ally's pads and command
-  zone (existing rules), its built roads (existing), its **pending road projects, its wall line (band around the
-  wall radius) and its empty defence slots** (new refusal code `ally`, snapped like the other ground refusals).
-  Rivals are refused as before.
-- Both players are notified (slot turret, wall work).
-
-**Snapshot/UI:** the ally's base now sends `dslots` (team slot mask) and `wallBreaches` to its teammates (existing
-fields, more viewers; no protocol bump). Client: selecting an ally's operational base opens a small separate wheel
-"Ally's base · name" (`Hud.AllyBase.cs`) with "Your ally's city wall" (cost shown) and a turret for each empty
-slot; clicking an ally's defence slot ring opens that slot's turret; placement ghost/snap/errors treat teammate land
-as buildable for defences (no surcharge highlight there), and the new `ally` refusal text.
-
-**Not done (proposals):** territory owner dismantling a teammate's structure on its land; teammates' AA counting
-for base air cover (`baseAirCover` still owner-only); AI helping a human ally's defences; the influence-ring edge
-drawn on the client still ignores teammate land (cosmetic).
+- Who: a **human** player, on a teammate's (same team, `game.allied`) territory. AI players never build on an ally's
+  land (R54, allied AIs not targeting sites their human teammate owns, untouched).
+- What: build-wheel defences (watchtowers, bunkers, anti-armour emplacements, AA batteries, artillery emplacements,
+  …), neutral infrastructure (radar, field repair) and trench lines.
+- Where: on the teammate's land **outside its bases**. Inside a base — the city ring out to the wall line plus a 0.5
+  band beyond it — on its defence slots and on roads it is building, nothing goes up: refusal code `ally` (snapped
+  outward like other ground refusals when a clear spot is near), trench hexes refused with code `ally`.
+  A base's defence slots, its city wall and its projects are the owner's alone (perimeterTurret / baseDefenses are
+  owner-only, as before this lane).
+- Ownership/cost: the builder owns, pays (own resources, list price — a teammate's land counts as inside the ring of
+  influence, no ×3 surcharge) and its engineers build. Building never claims or steals the ally's hexes.
+- Cover — the teammate's defences count for the base owner (measures changed):
+  1. **Base air cover** (`actionUnitUpgrades.baseAirCover` → `cityAA` → `actionAir.cityHasAA`, the headquarters'
+     flak, and the site wire's `aa` flag via `airCoverWire`): a finished AA Battery of the base owner **or a teammate**
+     within `BASE_AA_REACH` = 6 of the base centre (the wall line is 3–3.6 out) now gives the base its anti-aircraft
+     umbrella, like an anti-air perimeter turret. Note: this also counts the owner's own AA Batteries beside the base
+     (before, only an AA perimeter turret or the centre turret's fuze did).
+  2. **AI defence quotas** (`actionAIWorks.fieldNear`, used by defendBase/axis spots/AA and artillery checks/threat
+     spots): an AI counts its human teammates' field defences near its bases as its own, so it doesn't double them up.
+  3. Already team-wide, unchanged: trench cover for a teammate's troops in your trench (fieldworks.trenchCover, earlier
+     commit), field repair (`repairAround` is `allied`), missile interception (any non-hostile interceptor), wall gates
+     (closed only to hostile units).
+- Selecting a teammate's base opens nothing (as before this lane); the server sends teammates no `dslots`/`wallBreaches`.
 
 ## Files
 New: `server/sim/allyBuild.js`, `server/sim/devAllyScenario.js` (dev staging `fbally`),
-`test/ally-build-2026-12-28.test.js`, `unity/Assets/ShatteredEmpires/Runtime/UI/Hud.AllyBase.cs` (+ .meta).
-Edited (shared marked *): `server/sim/actionBases.js`, `server/sim/defenceSlots.js`, `server/sim/actionGame.js`*,
-`server/sim/fieldworks.js`, `Hud.Base.cs`*, `Hud.BaseMenu.cs`*, `Hud.TurretChoice.cs`*, `Commander.Rings.cs`,
-`Commander.Markers.cs`, `GameBootstrap.FeedbackShots.cs`*, `tools/fb-shots.mjs`.
+`test/ally-build-2026-12-28.test.js`.
+Edited (shared marked *): `server/sim/actionBases.js`, `server/sim/actionGame.js`* (stageScenario line, airCoverWire
+index), `server/sim/actionUnitUpgrades.js` (baseAirCover, coversBase), `server/sim/actionAIWorks.js` (fieldNear),
+`server/sim/fieldworks.js`, `Hud.Base.cs`*, `Hud.BaseMenu.cs`*, `Commander.Rings.cs`, `Commander.Markers.cs`,
+`InputFacade.cs`* (`FbMouse` capture override), `GameBootstrap.FeedbackShots.cs`*, `tools/fb-shots.mjs`.
 
 ## Merge notes
-- **upgrade1** (owns the base perimeter bar/upgrades layout): expect conflicts in `Hud.BaseMenu.cs` (one line in
-  `BaseLayout`: `PerimeterWorkDue(site) ? PerimeterItem(site) : null` — keep the condition wherever the perimeter
-  entry ends up; one line at the top of `PerimeterItems` routing an ally's base to `AllyBaseItems`), `Hud.Base.cs`
-  (`PerimeterItem` cost adds `WallWorkCost`; `ComputeSubjectKey`/AutoOpen `ally:` subject), `Hud.TurretChoice.cs`
-  (`GateTurretsMissing` counts teammates' turrets). If upgrade1 rewrites the perimeter bar, the A1 rule is: the
-  wall-building entry must show whenever the wall is missing or breached, regardless of how many turrets stand.
-- `actionGame.js`: `siteWire` (ally dslots/wallBreaches) and one line in `stageScenario` (`fbally`).
+- **upgrade1** (base wheel rework): `Hud.BaseMenu.cs` one line in `BaseLayout`:
+  `PerimeterWorkDue(site) ? PerimeterItem(site) : null` — keep that condition wherever the perimeter entry ends up (A1:
+  the wall entry must show whenever the wall is missing or breached, however many turrets stand). `Hud.Base.cs`:
+  `PerimeterItem` cost adds `WallWorkCost(site)` (defined just above `PerimeterProject`, with the `FbOpenBase` capture
+  hook). No other Hud edits remain (the ally's-base wheel, Hud.AllyBase.cs, is gone).
+- `actionUnitUpgrades.baseAirCover`: one extra line in its loop (`coversBase`); if upgrade1 changes the perimeter AA
+  level rule, keep the `coversBase` check.
+- `actionGame.js`: `wireIx` collects `aaField`, `airCoverWire` checks it; one `stageScenario` line (`fbally`).
+- `InputFacade.cs`: `FbMouse` (null except in capture runs) prefixed to both `MousePosition` definitions.
 - `GameBootstrap.FeedbackShots.cs`: one `Want("allybuild")` block, `RunOf` prefix, `fbally` in the stage list.
 
 ## Play Mode checks
 1. Fill all six defence slots of a Tier II/III base with turrets one by one, no perimeter: the base wheel still shows
    City perimeter with the wall's price; buying it lays the wall.
-2. 2v2 or horde co-op with a human teammate: build a bunker/turret/trench in the teammate's territory (list price,
-   yours); try the teammate's wall line or an empty slot spot (refused/snapped "In your ally's way").
-3. Select the teammate's base: "Ally's base" wheel; build a turret on its empty slot; pay for its wall. The teammate
-   sees the turret on its slot and the wall as its own.
-4. A rival's territory is still refused.
+2. 2v2 or horde co-op with a human teammate: build a bunker / AA Battery / trench on the teammate's land outside its
+   wall (list price, yours). Try inside its wall or on its wall line: refused ("Inside your ally's base") or moved out.
+3. Select the teammate's base: no wheel opens; its empty slots are not drawn for you.
+4. Your AA Battery within ~6 of a teammate's base: its headquarters fires flak at aircraft (base shows AA cover).
+5. A rival's territory is still refused.
 
 ## Release notes
 ### Gameplay
-- Teammates can now build defences in each other's territory: bunkers, turrets, trenches and other defences, turrets on an ally's empty defence slots, and the ally's city wall. You pay and own what you build; a wall you fund is your ally's.
-- Defences you build on a teammate's land keep clear of its wall line, empty defence slots and the roads it is building, and never take its territory.
-### Interface
-- Select a teammate's base to open the Ally's base wheel: build turrets on its empty defence slots or pay for its city wall.
+- Teammates can build defences in each other's territory outside their bases: bunkers, turrets, AA batteries, trenches and more. You pay the normal price and own what you build. Inside a teammate's walls, everything stays theirs.
+- A finished AA Battery beside a base (yours or a teammate's) now gives that base its anti-aircraft cover: its headquarters fires flak at aircraft.
+### AI
+- AI teammates count the defences you build near their bases and build fewer duplicates there.
 ### Fixes
 - Fixed bases with all six defence slots filled by turrets (e.g. at Tier III) offering no way to build their city wall. City perimeter now shows whenever the wall is missing or breached.
 - City perimeter now shows the wall's price when only the wall is left to build (it read 0).
