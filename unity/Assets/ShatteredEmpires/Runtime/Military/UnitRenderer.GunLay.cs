@@ -17,6 +17,11 @@ namespace SE.Runtime.Military
     /// - each drawn tracked gun (SP gun, tanks) records its muzzle tip and bore axis (map space), and
     ///   GameBootstrap.WeaponMuzzle fires from there; the shell starts along the bore (EffectsRenderer.Projectile, Laid).
     /// -perf-off gunlay restores the fixed lay, the old muzzle offsets and the old arcs.
+    /// fb/polishmove (2026-12-28, "towed field guns and mortars have no barrel lay"): the towed field gun's tube, breech and
+    /// recuperators are split from its carriage (MilitaryMeshes.FieldGunTube) and elevate about its trunnion to the flat
+    /// anti-tank round's launch angle (<see cref="FieldGunLay"/>); it records its muzzle like the tracked guns. The mortar's
+    /// tube is too small to lay apart from its bipod (.09 scale), so it keeps its fixed ~62 deg; its bomb now leaves the muzzle
+    /// along that tube (<see cref="TryMortarMuzzle"/>, EffectsRenderer.Projectile) instead of from the squad's centre.
     /// </summary>
     public sealed partial class UnitRenderer
     {
@@ -86,6 +91,63 @@ namespace SE.Runtime.Military
             gunAxis[slot] = MapSpace.ToMap(axis);
             gunTipFrame[slot] = frameNo;
             if (kind != Kind.SpGun) gunLayOwner[slot] = ids[slot];   // (the SP gun's owner is kept by GunLay)
+        }
+
+        /// <summary>Whether the towed field gun is drawn as carriage and tube (its authored model split; not -perf-off gunlay).</summary>
+        static bool FieldGunSplit => MilitaryMeshes.FieldGunTube != null && !PerfFlags.OffGunLay;
+        /// <summary>The field gun's elevation drive (rad/s, ~17 deg/s: a hand-cranked drive).</summary>
+        const float FieldGunLayRate = .3f;
+
+        /// <summary>
+        /// The towed gun lays onto what it aims at: the height difference over the range plus the flat round's small
+        /// superelevation (its flight's .03 apex: 4 x .03 over the range), at a hand drive's rate; with nothing to aim at it
+        /// settles back to its travel lay (the model's baked ~6 deg). Kept in gunElev as the change from the baked lay.
+        /// </summary>
+        void FieldGunLay(int s, float aimDy, float aimRange, float dt)
+        {
+            EnsureGunLay(s);
+            float want = aimRange > .05f ? Mathf.Clamp(Mathf.Atan2(aimDy + .12f, aimRange), -.1f, .3f) - MilitaryMeshes.FieldGunBakedLay : 0f;
+            gunElev[s] = Mathf.MoveTowards(gunElev[s], want, FieldGunLayRate * Mathf.Max(dt, 0f));
+        }
+
+        /// <summary>The towed gun's carriage and its tube laid about the trunnion (Unity space, as the whole model was drawn),
+        /// and its muzzle tip and bore recorded for <see cref="TryGunMuzzle"/>.</summary>
+        void FieldGunParts(int slot, float3 at, quaternion rot, float scale, float4 paint)
+        {
+            float elev = MilitaryMeshes.FieldGunBakedLay + gunElev[slot];
+            var lay = quaternion.RotateX(-gunElev[slot]);   // up positive (RotateX turns +z down)
+            var tubeRot = math.mul(rot, lay);
+            float3 trunnion = (float3)MilitaryMeshes.FieldGunTrunnion * scale;
+            var pivot = at + math.rotate(rot, trunnion);
+            details[(int)Detail.FieldGunCarriage].Add(InstanceData.TRS(at, rot, new float3(scale), paint));
+            details[(int)Detail.FieldGunTube].Add(InstanceData.TRS(pivot - math.rotate(tubeRot, trunnion), tubeRot, new float3(scale), paint));
+            EnsureGunLay(slot);
+            math.sincos(elev, out float se, out float ce);
+            var axis = math.rotate(rot, new float3(0, se, ce));
+            gunTip[slot] = MapSpace.ToMap(pivot + axis * (MilitaryMeshes.FieldGunMuzzle * scale));
+            gunAxis[slot] = MapSpace.ToMap(axis);
+            gunTipFrame[slot] = frameNo;
+            gunLayOwner[slot] = ids[slot];
+        }
+
+        /// <summary>The mortar tube's muzzle (model units, Unity axes; build_support.py mortar: the tube at ~62 deg up the
+        /// facing) and its bore, and the tube's drawn scale.</summary>
+        static readonly float3 MortarTip = new float3(0, .581f, .207f), MortarBore = new float3(0, .883f, .469f);
+        const float MortarTubeScale = .09f;
+
+        /// <summary>
+        /// A mortar team's muzzle as its tube stands set up (deployed): the offset from the ground under the tube (the squad's
+        /// point) and the bore axis, map space. False while it is not set up, so the caller keeps its own estimate.
+        /// </summary>
+        public bool TryMortarMuzzle(UnitStore store, int id, out float3 offset, out float3 axis)
+        {
+            offset = default; axis = default;
+            if (PerfFlags.OffGunLay || !store.SlotOf.TryGetValue(id, out int s) || s >= ids.Length || ids[s] != id || s >= kindOf.Length
+                || kindOf[s] != Kind.Mortar || s >= deployState.Length || deployState[s] < .9f) return false;
+            var turn = quaternion.RotateY(MapSpace.Yaw(yaw[s]));
+            offset = MapSpace.ToMap(math.rotate(turn, MortarTip * MortarTubeScale));
+            axis = MapSpace.ToMap(math.rotate(turn, MortarBore));
+            return true;
         }
 
         /// <summary>

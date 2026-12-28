@@ -151,6 +151,32 @@ namespace SE.Runtime.CameraControl
         Vector3 jumpTarget;
         bool jumping;
 
+        // fb/polishmove (2026-12-28, jank item 15: following an aircraft lagged far behind it, juddered, and framed the ground
+        // under it): the follow was a first-order ease (lag = speed / 4, so a jet sat well off screen centre, and every
+        // uneven frame or snapshot showed as a lurch). It now tracks with the target's own velocity fed forward (estimated
+        // from the followed point, smoothed so frame-to-frame noise does not shake the view) and eases out only the
+        // remaining error, so a steady flight is held centred with no lag; and a followed aircraft's drawn height (the y of
+        // the follow point, Commander.FollowPoint) lifts the focus to it, so the view orbits the aircraft, not the ground.
+        Vector3 followPrev, followVel;
+        bool followHas;
+        float followLift, followLiftWant;
+
+        void FollowStep(Vector3 gp, float dx, float dz, float dt)
+        {
+            if (dt <= 1e-5f) return;
+            if (followHas)
+            {
+                var v = new Vector3(world.Grid.DxWrap(followPrev.x, gp.x) / dt, 0, (gp.z - followPrev.z) / dt);
+                // a jump of the followed point (a new selection, a respawn) is not a velocity
+                if (v.sqrMagnitude < 40f * 40f) followVel = Vector3.Lerp(followVel, v, 1f - Mathf.Exp(-dt * 6f));
+                else followVel = Vector3.zero;
+            }
+            followPrev = gp; followHas = true;
+            followLiftWant = Mathf.Max(0f, gp.y);
+            float k = 1f - Mathf.Exp(-dt * 5f);
+            Focus += followVel * dt + new Vector3(dx * k, 0, dz * k);
+        }
+
         void Remember()
         {
             if (history.Count > 0 && (history[history.Count - 1].focus - Focus).sqrMagnitude < 4f) return;
@@ -219,10 +245,15 @@ namespace SE.Runtime.CameraControl
                 if (goal is Vector3 gp && world != null && world.Ready)
                 {
                     float dx = world.Grid.DxWrap(Focus.x, gp.x), dz = gp.z - Focus.z;
-                    float k = 1f - Mathf.Exp(-dt * (jumping ? 6f : 4f));
-                    Focus += new Vector3(dx * k, 0, dz * k);
-                    if (jumping && dx * dx + dz * dz < 0.01f) jumping = false;
+                    if (jumping)
+                    {
+                        float k = 1f - Mathf.Exp(-dt * 6f);
+                        Focus += new Vector3(dx * k, 0, dz * k);
+                        if (dx * dx + dz * dz < 0.01f) jumping = false;
+                    }
+                    else FollowStep(gp, dx, dz, dt);
                 }
+                else followHas = false;
                 float scroll = PointerOverUi || (BrushScroll && (InputFacade.Ctrl || InputFacade.Alt)) ? 0 : InputFacade.Scroll;
                 if (Mathf.Abs(scroll) > 0.01f)
                 {
@@ -238,6 +269,8 @@ namespace SE.Runtime.CameraControl
             }
             // a small map is never zoomed out past its own edges (final pass: the square ocean slab and the grey
             // void around it showed at 120+ on the sandbox island); jumps and scripted zooms obey the same cap
+            if (FollowTarget == null) { followHas = false; followVel = Vector3.zero; }
+            followLift = Mathf.Lerp(followLift, FollowTarget != null ? followLiftWant : 0f, 1f - Mathf.Exp(-Mathf.Min(dt, .1f) * 3f));
             if (Telephoto) TargetDistance = Mathf.Min(TargetDistance, ZoomOutLimit);
             Distance = Mathf.Lerp(Distance, TargetDistance, 1f - Mathf.Exp(-dt * 9f));
             if (Cam.orthographic) Cam.orthographicSize = Distance * .36f;
@@ -258,7 +291,7 @@ namespace SE.Runtime.CameraControl
                 bool onMap = Focus.z >= 0 && Focus.z <= g.Depth && (g.Wrap || (Focus.x >= 0 && Focus.x <= g.Period));
                 float y = onMap ? world.GroundHeight(Focus.x, Focus.z) : 0f;
                 // battle feel (2026-12-12): eased by time, not per frame (a per-frame 0.2 bobbed the view with the frame rate)
-                Focus.y = Mathf.Lerp(Focus.y, Mathf.Max(0, y), 1f - Mathf.Exp(-Mathf.Min(Time.unscaledDeltaTime, .1f) * 10f));
+                Focus.y = Mathf.Lerp(Focus.y, Mathf.Max(0, y) + followLift, 1f - Mathf.Exp(-Mathf.Min(Time.unscaledDeltaTime, .1f) * 10f));
             }
             // look north (+z in Unity space) and down; yaw turns the view
             var look = Quaternion.Euler(Pitch, Yaw, 0);

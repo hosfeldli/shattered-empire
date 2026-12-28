@@ -54,9 +54,16 @@ namespace SE.Runtime.App
             // x1.1: (.17 + 1.10) x .235 x 1.1; the autonomous tank (.17 + .92) x .235 x 1.1 x 1.12
             // fb/jank (2026-12-27): the SP gun and the tanks fire from their barrel tips as drawn (traversed, elevated, on the hull's
             // tilt; UnitRenderer.GunLay.cs), along the bore; the fixed offsets below are the fallback when the gun was not drawn
-            if ((type == "sp_artillery" || type == "tank" || type == "autonomous_tank") && units != null
+            // fb/polishmove (2026-12-28): the towed field gun too (its tube elevates apart from the carriage), and the mortar
+            // team's bomb leaves its tube's muzzle along the tube once the tube is set up
+            if ((type == "sp_artillery" || type == "tank" || type == "autonomous_tank" || type == "field_gun") && units != null
                 && units.TryGunMuzzle(session.Units, id, out var gunTip, out var bore)
                 && math.lengthsq(gunTip.xz - source.xz) < 1f) { lastBore = bore; return gunTip; }
+            if (type == "mortar_team" && units != null && units.TryMortarMuzzle(session.Units, id, out var mortarTip, out var mortarBore))
+            {
+                lastBore = mortarBore;
+                return new float3(source.x + mortarTip.x, session.World.GroundHeight(source.x, source.z) + mortarTip.y, source.z + mortarTip.z);
+            }
             if (type == "tank") return source + dir * .33f + new float3(0, .045f, 0);
             if (type == "autonomous_tank") return source + dir * .315f + new float3(0, .04f, 0);
             float length = infantry ? .035f : type.Contains("tank") || type == "sp_artillery" ? .30f : type == "exo_infantry" ? .2f : .12f;

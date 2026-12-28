@@ -75,6 +75,9 @@ namespace SE.Runtime.Audio
             if (!Shots.ContainsKey("weld")) Shots["weld"] = new[] { AudioSynth.Weld(0), AudioSynth.Weld(1), AudioSynth.Weld(2) };
             Shot("drone_launch", "drone_launch_01");
             if (!Shots.ContainsKey("drone_launch")) Shots["drone_launch"] = new[] { AudioSynth.DroneLaunch(0), AudioSynth.DroneLaunch(1) };
+            // fb/polishmove (jank 29): the men's cheer when their side takes a site: a recording if one is added, otherwise synthesized (AudioSynth.Cheer.cs)
+            Shot("cheer", "cheer_01", "cheer_02");
+            if (!Shots.ContainsKey("cheer")) Shots["cheer"] = new[] { AudioSynth.Cheer(0), AudioSynth.Cheer(1) };
             Shot("pickup", "pickup_01"); Shot("energy", "energy_01");
             Shot("siren", "siren_01"); Shot("distant_blast", "distant_blast");
             Shot("collapse", "debris_01", "debris_02", "rumble_02");

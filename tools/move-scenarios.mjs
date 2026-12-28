@@ -19,7 +19,7 @@ import fs from 'node:fs';
 
 const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => { const [k, v] = a.slice(2).split('='); return [k, v ?? true]; }));
 const SIM = flags.sim ? pathToFileURL(String(flags.sim).replace(/[\\/]?$/, '/')).href : new URL('../server/sim/', import.meta.url).href;
-const [listArg = 'open,court,breach,assault,river,rubble'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const [listArg = 'open,angled,court,breach,assault,river,rubble'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const MAPS = String(flags.maps || 'hollow_vale,mill_crossing,citadel_hill,saltcliff').split(',');
 let MAP = MAPS[0];
 const SEEDS = String(flags.seeds || flags.seed || '1').split(',').map(Number);
@@ -84,6 +84,7 @@ function walls(g, civ, site, breachToward) {
   for (const b of g.buildings.values()) if (b.site === site.id && (b.perimeterSlot || b.wr !== undefined)) { b.done = true; b.progress = 1; b.hp = b.maxHp; b.state = 'operational'; }
   if (hq) hq.project = null;
   g.wallsVer = (g.wallsVer || 0) + 1;
+  if (!breachToward) { g.nav.invalidate(); return null; }   // fb/polishmove: a shut ring (gatefall)
   // the wall piece (not a gate) facing breachToward is destroyed: the breach
   const pieces = [...g.buildings.values()].filter((b) => b.site === site.id && b.type === 'city_wall');
   let best = null, bd = Infinity;
@@ -99,6 +100,15 @@ const SCEN = {
     const h = home(g, 0), d = openDir(g, h, 5, 19);
     const units = spawnBlock(g, g.civs[0], at(h, d, 6), d, 24);
     return { units, goal: at(h, d, 19), cmd: {} };
+  },
+  // fb/polishmove: the same group standing as a skewed column (its block turned 65° off the line of travel) and sent at
+  // an angle: the rank sort alone gave crossing slot lines here (the order-line tangle)
+  angled(g) {
+    const h = home(g, 0), d = openDir(g, h, 3, 19);
+    if (!d) return null;
+    const a = 1.13, k = { x: d.x * Math.cos(a) - d.z * Math.sin(a), z: d.x * Math.sin(a) + d.z * Math.cos(a) };
+    const units = spawnBlock(g, g.civs[0], at(h, d, 6), k, 24);
+    return { units, goal: at(h, d, 17, 3), cmd: {} };
   },
   court(g) {
     const h = home(g, 0); buildCourt(g, g.civs[0], h);
@@ -124,6 +134,23 @@ const SCEN = {
     const units = spawnBlock(g, g.civs[0], at(h, d, 6.6), { x: -d.x, z: -d.z }, 30);
     for (const u of units) u.stance = 'aggressive';
     return { units, goal: at(h, d, -.8), cmd: { attackMove: true }, ring: { x: h.x, z: h.z, r: wallR(g, h) - .25 } };
+  },
+  // fb/polishmove (user: tanks stopped short of the city when the gate fell on the tick they were ordered through it): a
+  // shut hostile ring; a vehicle group is ordered to the court inside, and the gate nearest it falls in that same tick
+  gatefall(g) {
+    const foe = g.civs[1], h = home(g, 1); buildCourt(g, foe, h);
+    const d = openDir(g, h, 4.4, 9) || { x: 1, z: 0 };
+    walls(g, foe, h, null);
+    for (const b of [...g.buildings.values()]) if (b.owner === foe.id && b.perimeterSlot) { b.hp = 0; g.loseBuilding(b); }
+    for (const b of g.buildings.values()) if (b.owner === foe.id) b.hp = b.maxHp = 1e7;
+    g.nav.invalidate();
+    const front = at(h, d, wallR(g, h));
+    const gates = [...g.buildings.values()].filter((b) => b.site === h.id && b.type === 'city_gate');
+    gates.sort((p, q) => Math.hypot(dxBetween(p.x, front.x), p.z - front.z) - Math.hypot(dxBetween(q.x, front.x), q.z - front.z));
+    if (!gates.length) return null;
+    const gate = gates[0], gd = Math.hypot(dxBetween(h.x, gate.x), gate.z - h.z), gdir = { x: dxBetween(h.x, gate.x) / gd, z: (gate.z - h.z) / gd };
+    const units = spawnBlock(g, g.civs[0], at(h, gdir, gd + 3.2), { x: -gdir.x, z: -gdir.z }, 12, ['tank', 'armored_car', 'mech_infantry', 'tank']);
+    return { units, goal: at(h, gdir, -.8), cmd: {}, ring: { x: h.x, z: h.z, r: wallR(g, h) - .25 }, after(g) { gate.hp = 0; g.loseBuilding(gate); } };
   },
   river(g) {
     // a bridge (a road hex on a river hex) nearest our base, with dry standable ground 3.5 out on both banks
@@ -186,6 +213,7 @@ function measure(name) {
   const units = s.units.filter((u) => g.units.has(u.id));
   const ids = units.map((u) => u.id);
   const reply = g.command(0, { c: 'move', units: ids, point: s.goal, ...s.cmd });
+  if (s.after) s.after(g);
   const goals = new Map(), start = new Map(), planned = new Map();
   for (const u of units) { goals.set(u.id, u.goal ? { x: u.goal.x, z: u.goal.z } : null); start.set(u.id, { x: u.x, z: u.z }); }
   if (flags.dbg) console.error(name, 'convoy', units.map((u) => u.convoy + ':' + (u.convoySpeed || 0).toFixed(2) + ':' + u.mode).slice(0, 6).join(' '), 'goal', JSON.stringify(s.goal), 'reply', JSON.stringify(reply));
@@ -239,7 +267,7 @@ function measure(name) {
     overlap += tickOverlap; maxOverlapTick = Math.max(maxOverlapTick, tickOverlap);
     if (t90 == null && arrived.size >= Math.ceil(ids.length * .9)) t90 = k / 10;
     if (s.ring && tIn90 == null && live.filter((u) => Math.hypot(dxBetween(u.x, s.ring.x), u.z - s.ring.z) < s.ring.r).length >= Math.ceil(ids.length * .9)) tIn90 = k / 10;
-    if (s.ring && tIn90 != null && name === 'assault' && k / 10 > tIn90 + 10) break;
+    if (s.ring && tIn90 != null && (name === 'assault' || name === 'gatefall') && k / 10 > tIn90 + 10) break;
     if (tAll == null && arrived.size >= ids.length) { tAll = k / 10; break; }
   }
   // planned path turning: radians of heading change per unit of path length
@@ -252,12 +280,25 @@ function measure(name) {
   for (const id of ids) { const st = start.get(id), gl = goals.get(id); if (!gl || !arrived.has(id)) continue; const sl = Math.hypot(dxBetween(st.x, gl.x), gl.z - st.z); if (sl > 1) ratios.push(trav.get(id) / sl); }
   ratios.sort((a, b) => a - b);
   if (flags.slots) for (const id of ids) { const a = start.get(id), b = goals.get(id); const u0 = units.find((u) => u.id === id); console.error(id, u0.type.padEnd(13), 'start', a.x.toFixed(2), a.z.toFixed(2), 'slot', b ? b.x.toFixed(2) + ' ' + b.z.toFixed(2) : '-'); }
+  if (flags.dump) fs.writeFileSync(String(flags.dump).replace("%", name + "_" + MAP), JSON.stringify({ units: ids.map((id) => ({ id, type: units.find((u) => u.id === id).type, start: start.get(id), goal: goals.get(id), path: planned.get(id) || null })) }));
   // slot crossings: member pairs whose straight lines from start to their own slot cross (a poor slot assignment)
   let slotCross = 0;
   const segs = ids.map((id) => [start.get(id), goals.get(id)]).filter((s) => s[1]);
   const ang = (s, t) => { const ax = dxBetween(s[0].x, s[1].x), az = s[1].z - s[0].z, bx = dxBetween(t[0].x, t[1].x), bz = t[1].z - t[0].z; return Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz)); };
   const cr = (a, b, c, d) => { const o = (p, q, r) => Math.sign(dxBetween(p.x, q.x) * (r.z - p.z) - (q.z - p.z) * dxBetween(p.x, r.x)); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
   for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) if (cr(segs[i][0], segs[i][1], segs[j][0], segs[j][1]) && ang(segs[i], segs[j]) > .35) slotCross++;
+  // fb/polishmove: every crossing pair of slot lines (any angle), and planned routes that cross each other (pairs of
+  // members whose drawn order lines, the first 18 route points, properly intersect: the ribbon tangle)
+  let slotCrossAll = 0, pathCross = 0, pathCrossSharp = 0;
+  for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) if (cr(segs[i][0], segs[i][1], segs[j][0], segs[j][1])) slotCrossAll++;
+  const routes = [...planned.values()].map((p) => p.slice(0, 19));
+  for (let i = 0; i < routes.length; i++) for (let j = i + 1; j < routes.length; j++) {
+    const A = routes[i], B = routes[j];
+    let hit = false, sharp = false;
+    for (let x = 1; x < A.length && !sharp; x++) for (let y = 1; y < B.length; y++) if (cr(A[x - 1], A[x], B[y - 1], B[y])) { hit = true; if (ang([A[x - 1], A[x]], [B[y - 1], B[y]]) > .35) { sharp = true; break; } }
+    if (hit) pathCross++;
+    if (sharp) pathCrossSharp++;
+  }
   const st = g.navStats?.stuck || {}, sum = (m) => [...m.values()].reduce((a, b) => a + b, 0);
   if (flags.trace && s.ring) for (const u of units) { const t = u.target && (g.units.get(u.target) || g.buildings.get(u.target)); console.error(u.id, u.type.padEnd(13), 'ring', (Math.hypot(dxBetween(u.x, s.ring.x), u.z - s.ring.z) - s.ring.r).toFixed(2), 'mode', u.mode, 'tgt', t ? t.type : '-', 'att', u.attack || '-', 'goal', !!u.goal, 'resume', !!u.tacticalResume, 'press', u.pressedUntil ?? '-', 'v', Math.hypot(u.vx, u.vz).toFixed(2), 'blk', u.blocked); }
   if (flags.trace && !s.ring) for (const u of units) {
@@ -270,7 +311,7 @@ function measure(name) {
     pathRatio: ratios.length ? +ratios[Math.floor(ratios.length / 2)].toFixed(3) : null,
     pathRatioP90: ratios.length ? +ratios[Math.floor(ratios.length * .9)].toFixed(3) : null,
     osc: sum(osc), stopStart: sum(stopStart), overlap, maxOverlapTick,
-    slotCross,
+    slotCross, slotCrossAll, pathCross, pathCrossSharp,
     planTurn: plen ? +(turn / plen).toFixed(3) : 0, planPoints: [...planned.values()].reduce((a, p) => a + p.length, 0),
     pushPast: st.pushPast || 0, ghost: st.ghost || 0, gaveUp: st.gaveUp || 0, wreckPass: st.wreckPass || 0,
     ...(WHY && { why: { ...WHYS } }),
@@ -279,7 +320,7 @@ function measure(name) {
   };
 }
 
-const out = [], KEYS = ['tIn90', 't90', 'tAll', 'open', 'pathRatio', 'pathRatioP90', 'osc', 'stopStart', 'overlap', 'maxOverlapTick', 'slotCross', 'planTurn', 'pushPast', 'ghost', 'gaveUp', 'msTick'];
+const out = [], KEYS = ['tIn90', 't90', 'tAll', 'open', 'pathRatio', 'pathRatioP90', 'osc', 'stopStart', 'overlap', 'maxOverlapTick', 'slotCross', 'slotCrossAll', 'pathCross', 'pathCrossSharp', 'planTurn', 'pushPast', 'ghost', 'gaveUp', 'msTick'];
 for (const name of listArg.split(',')) {
   const runs = [];
   for (const mp of MAPS) for (const sd of SEEDS) {

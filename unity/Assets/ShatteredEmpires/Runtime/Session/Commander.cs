@@ -494,10 +494,30 @@ namespace SE.Runtime.Session
             return new Vector3(sx / n, 0, sz / n);
         }
 
+        /// <summary>
+        /// fb/polishmove: the point the camera follows: the selection's drawn centre (an aircraft where it flies, a squad at
+        /// its smoothed point), with y the mean drawn height when every selected unit is airborne (RtsCamera lifts its focus
+        /// to it), else 0.
+        /// </summary>
+        public Vector3? FollowPoint()
+        {
+            var g = session.World.Grid;
+            float sx = 0, sz = 0, alt = 0, refX = 0; int n = 0; bool allAir = true;
+            foreach (var id in units.Selected)
+            {
+                if (!units.TryGetDrawnPoint(session.Units, id, out var p, out float a)) continue;
+                if (n == 0) refX = p.x;
+                sx += refX + g.DxWrap(refX, p.x); sz += p.y; alt += a; n++;
+                if (a < .05f) allAir = false;
+            }
+            if (n == 0) return null;
+            return new Vector3(sx / n, allAir ? alt / n : 0f, sz / n);
+        }
+
         void ToggleFollow(float time)
         {
             if (cam.Following) { cam.FollowTarget = null; Say("Stopped following", true, time); return; }
-            cam.FollowTarget = SelectionCentre;
+            cam.FollowTarget = FollowPoint;
             Say("Following the selection · move the camera to stop", true, time);
         }
 

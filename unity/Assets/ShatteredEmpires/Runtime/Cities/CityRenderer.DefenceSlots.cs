@@ -110,11 +110,12 @@ namespace SE.Runtime.Cities
             slotRings.Clear(); slotIcons.Clear();
             // a slot is about a turret's pad across; from far out it grows so it still reads at tactical zoom
             float size = math.max(.95f, distance * .012f);
+            bool ghost = DrawTurretGhost(size);
             bool pointer = PointerFrame >= Time.frameCount - 1;
             int focusSite = SlotFocusSite, focus = SlotFocus, emphasis = SlotEmphasis;
             float dt = math.min(.1f, math.max(0f, time - slotFadeTime));
             slotFadeTime = time;
-            if (focus == 0) { System.Array.Clear(SlotFade, 0, SlotFade.Length); slotRings.Upload(); slotIcons.Upload(); SyncSlotClearings(time); return; }
+            if (focus == 0) { System.Array.Clear(SlotFade, 0, SlotFade.Length); slotRings.Upload(); slotIcons.Upload(); SyncSlotClearings(time); return; }   // (the ghost, drawn above, still shows)
             // the clicked slot is gone (a turret is going up on it): its base's slots show in full instead
             if (focus > 0 && !HasSlot(focusSite, focus)) { emphasis = focusSite; focus = -1; }
             foreach (var s in objectiveByTile.Values)
@@ -127,6 +128,7 @@ namespace SE.Runtime.Cities
                 {
                     int slot = (int)d[i], state = (int)d[i + 4];
                     if (focus > 0 && slot != focus) continue;
+                    if (ghost && s.Id == PendingSite && slot == PendingSlot) continue;   // drawn as the predicted site
                     float x = d[i + 1], z = d[i + 2], yaw = d[i + 3];
                     bool hover = s.Id == HoverSlotSite && slot == HoverSlot;
                     float near = 0f;
@@ -158,6 +160,61 @@ namespace SE.Runtime.Cities
             }
             slotRings.Upload(); slotIcons.Upload();
             SyncSlotClearings(time);
+        }
+
+        /// <summary>
+        /// fb/polishmove (2026-12-28, jank item: about 15 frames passed between the one-click turret order and its build site
+        /// appearing: a server tick, the snapshot and its decode): the client predicts the site. The Hud calls
+        /// <see cref="PredictTurret"/> as it sends perimeterTurret; from the next frame the slot is drawn as a site going up (a
+        /// stamp ring closing onto the pad, the outline solid and warm, the symbol lit) until the turret's own record arrives
+        /// at that spot, the server refuses (<see cref="CancelTurretPrediction"/>) or 4 s pass. Two instances in the slot
+        /// batches, no allocation.
+        /// </summary>
+        public static int PendingSite = -1, PendingSlot = -1;
+        static float pendingAt = -10f, pendingX, pendingZ, pendingYaw;
+        static bool pendingPlaced;
+
+        public static void PredictTurret(int site, int slot)
+        {
+            PendingSite = site; PendingSlot = slot; pendingAt = Time.unscaledTime; pendingPlaced = false;
+        }
+
+        public static void CancelTurretPrediction(int site, int slot)
+        {
+            if (site == PendingSite && slot == PendingSlot) { PendingSite = PendingSlot = -1; pendingPlaced = false; }
+        }
+
+        bool DrawTurretGhost(float size)
+        {
+            if (PendingSite < 0) return false;
+            float age = Time.unscaledTime - pendingAt;
+            if (age > 4f) { PendingSite = PendingSlot = -1; pendingPlaced = false; return false; }
+            if (!pendingPlaced)
+            {
+                // the slot's spot and facing, read once from the site's empty slots (it leaves them once the server accepts)
+                foreach (var s in objectiveByTile.Values)
+                {
+                    if (s.Id != PendingSite || s.DefenceSlots == null) continue;
+                    var d = s.DefenceSlots;
+                    for (int i = 0; i + 4 < d.Length; i += 5)
+                        if ((int)d[i] == PendingSlot) { pendingX = d[i + 1]; pendingZ = d[i + 2]; pendingYaw = d[i + 3]; pendingPlaced = true; }
+                }
+                if (!pendingPlaced) { PendingSite = PendingSlot = -1; return false; }
+            }
+            // the real site has arrived: the prediction hands over to it
+            foreach (var b in structures.Buildings.Values)
+            {
+                if (b.Type != "city_turret" || !b.HasPosition) continue;
+                float bx = world.Grid.DxWrap(pendingX, b.X), bz = b.Z - pendingZ;
+                if (bx * bx + bz * bz < .16f) { PendingSite = PendingSlot = -1; pendingPlaced = false; return false; }
+            }
+            var p = MapSpace.W(new float3(pendingX, world.GroundHeight(pendingX, pendingZ) + .026f, pendingZ));
+            float stamp = math.saturate(age / .22f), k = size * math.lerp(1.7f, 1f, stamp * (2f - stamp));
+            float pulse = .85f + .15f * math.sin(age * 9f);
+            var warm = new float4(1f, .86f, .52f, 1f);
+            slotRings.Add(InstanceData.TRS(p, 0f, new float3(k, 1, k), new float4(warm.xyz, (1f - stamp) * .9f + stamp * .95f * pulse)));
+            slotIcons.Add(InstanceData.TRS(p, MapSpace.Yaw(pendingYaw), new float3(size * .62f, 1, size * .62f), new float4(warm.xyz, 1f)));
+            return true;
         }
 
         readonly float[] SlotFade = new float[1024];

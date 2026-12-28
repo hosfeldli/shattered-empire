@@ -200,18 +200,24 @@ test('worker: spectator deltas, resync, reconnect and pace', { timeout: 60000 },
     assert.equal((await until(msgs, (m) => m.rid === 7)).resync, true);
     const whole = await until(msgs, (m) => m.t === 's' && m.econ);
     assert.ok(Array.isArray(whole.buildings) && Array.isArray(whole.sites), 'buildings and sites whole after the resync');
-    // a reconnect: a fresh encoder, a full set again
+    // a reconnect: a fresh encoder, a full set again. A delta the old encoder sent before the worker read the welcome can
+    // still arrive after msgs was cleared, so the full set is the first snapshot after the new welcome (the worker sends
+    // the welcome and then the full set in the same flush)
     msgs.length = 0;
     worker.postMessage({ t: 'obsWelcome', caps: CAPS, shared: CAPS });
-    const again = await until(msgs, (m) => m.t === 's');
+    const rewelcome = await until(msgs, (m) => m.t === 'welcome');
+    const again = await until(msgs, (m, i) => i > msgs.indexOf(rewelcome) && m.t === 's');
     assert.equal(again.d, undefined);
     assert.ok(again.units.length > 0);
     // an old spectator joins: whole snapshots for everyone
     msgs.length = 0;
     worker.postMessage({ t: 'obsWelcome', caps: ['action-rts', 'ring-cities-v1'], shared: ['action-rts', 'ring-cities-v1'] });
-    await until(msgs, (m) => m.t === 's');
-    await new Promise((r) => setTimeout(r, 800));
-    const snaps = msgs.filter((m) => m.t === 's');
+    const oldWelcome = await until(msgs, (m) => m.t === 'welcome');
+    // the snapshots after its welcome (deltas sent before it are no fault): the first three, however long a loaded
+    // machine takes to send them (an 800 ms window could hold fewer)
+    const after = () => msgs.slice(msgs.indexOf(oldWelcome) + 1).filter((m) => m.t === 's');
+    await until(msgs, () => after().length >= 3);
+    const snaps = after();
     assert.ok(snaps.length >= 3 && snaps.every((m) => m.d === undefined && m.sv === undefined && m.sd === undefined), 'no deltas for an old client');
     // speed: a cheap match accepts 8x; the ack carries the speed
     worker.postMessage({ t: 'obsCmd', rid: 9, cmd: { c: 'speed', speed: 8 } });

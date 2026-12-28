@@ -278,6 +278,18 @@ function settleRoute(game, u) {
   if (u.routeWait != null) game.nav.unqueue(u);
 }
 
+// fb/polishmove (gate fell on the order's tick): a resumed goal with no route (a formation slot inside a court, on a
+// building) halted the unit where it stood, so a group battering a gate stopped short of the city when it fell. It
+// takes the best way that exists instead, as startOrder does (nav.fallback); a ring still shut to it: the gate in the way.
+function resumeFallback(game, u, goal) {
+  const def = ACTION_UNITS[u.type], fb = game.nav.fallback(u, goal, def);
+  if (fb.reason === 'walls' && fb.gate && def.weapon && !def.defensiveOnly && game.buildings.get(fb.gate)?.hp > 0) {
+    u.goal = null; u.attack = fb.gate; u.mode = 'assault'; u.tacticalResume = { goal }; u.tacticalUntil = game.time + 120;
+    return [];
+  }
+  return fb.path || [];
+}
+
 export function stopUnit(game, u, advance = false) {
   if (PATH_DIAG.on && u.goal) PATH_DIAG.stop?.(game, u, advance);
   if (u.goal && game.nav?.orderGoals?.delete(u.goal) && advance) {
@@ -304,7 +316,7 @@ export function stopUnit(game, u, advance = false) {
       u.goal = resume.goal;
       const path = budgetRoute(game, u, u, resume.goal, ACTION_UNITS[u.type]);
       // Pass 6: deferred, the unit heads straight for its goal until the route comes (stallCheck, u.replanWant)
-      if (path === DEFERRED) { u.path = [resume.goal]; u.replanWant = 1; } else u.path = path || [];
+      if (path === DEFERRED) { u.path = [resume.goal]; u.replanWant = 1; } else u.path = path || resumeFallback(game, u, resume.goal);
     }
     return;
   }
@@ -381,6 +393,35 @@ function shareLead(ctx, from, path) {
   else if (leads.length >= SHARE.leads) leads.shift();
   leads.push(from.id);
 }
+// fb/polishmove (2026-12-28, the order-line tangle): a member joining a leader's route converged onto the leader's own
+// line and fanned out to its slot at the end, so the group's routes crossed one another (move-scenarios pathCross). It
+// now first tries a lane beside the leader: each of the leader's waypoints shifted by the member's offset from the
+// leader, eased from its offset at the start to its slot's offset from the leader's slot along the way (slots assigned
+// without crossings: uncrossSlots), every leg line-tested for this body. A lane that does not fit (a gate, a breach, a
+// bridge) falls back to the join below, where converging is right. Short leader routes only (SHARE_LANE waypoints).
+const SHARE_LANE = 24;
+function laneRoute(nav, L, P, from, to, d) {
+  const last = P.length - 1;
+  if (last < 1 || last > SHARE_LANE) return null;
+  let total = 0, px = L.x, pz = L.z;
+  for (let k = 0; k <= last; k++) { total += hyp(dxBetween(px, P[k].x), P[k].z - pz); px = P[k].x; pz = P[k].z; }
+  if (total < .05) return null;
+  const end = P[last], o0x = dxBetween(L.x, from.x), o0z = from.z - L.z, o1x = dxBetween(end.x, to.x), o1z = to.z - end.z;
+  if (!nav.canStand(to.x, to.z, d)) return null;
+  const path = [];
+  let run = 0, prev = from;
+  px = L.x; pz = L.z;
+  for (let k = 0; k < last; k++) {
+    run += hyp(dxBetween(px, P[k].x), P[k].z - pz); px = P[k].x; pz = P[k].z;
+    const t = run / total, q = { x: wrapX(P[k].x + o0x + (o1x - o0x) * t), z: P[k].z + o0z + (o1z - o0z) * t };
+    if (!nav.canStand(q.x, q.z, d) || !nav.line(prev, q, d)) return null;
+    path.push(q); prev = q;
+  }
+  if (!nav.line(prev, to, d)) return null;
+  path.push(to);
+  if (P.soft) path.soft = true;
+  return path;
+}
 function shareRoute(game, from, to, d, ctx) {
   const leads = ctx.leads;
   if (!leads?.length) return null;
@@ -392,6 +433,8 @@ function shareRoute(game, from, to, d, ctx) {
     if (LD.air || LD.move !== d.move || last < 1) continue;
     const sx = dxBetween(L.x, from.x), sz = from.z - L.z, gx = dxBetween(L.goal.x, to.x), gz = to.z - L.goal.z;
     if (sx * sx + sz * sz > SHARE.start * SHARE.start || gx * gx + gz * gz > SHARE.goal * SHARE.goal) continue;
+    const lane = laneRoute(nav, L, P, from, to, d);
+    if (lane) { st.routeLane = (st.routeLane || 0) + 1; return lane; }
     let j = -1;
     for (let k = Math.min(SHARE.join, last) - 1; k >= 0; k--) if (nav.line(from, P[k], d)) { j = k; break; }
     if (j < 0) continue;
@@ -451,8 +494,13 @@ function routeSlot(game, u, p, reserved, opts, routing) {
     if (ring && game.hostile(ring.owner, u.owner)) {
       const o = nearestOpening(game, ring.site, u.owner, u, ACTION_UNITS[u.type]);
       if (o?.kind === 'shut') {
-        const pick = candidate(game, u, o.outer, reserved, 1.55, u, false, routing);
-        if (pick) { pick.gate = o.gate.id; pick.goal = { x: p.x, z: p.z }; return pick; }
+        // fb/polishmove: a crowd at the gate widens the search (members left with no order stood at home), and the goal
+        // kept to resume is standing ground near the slot (a raw slot on a court building had no route once the gate fell)
+        const pick = candidate(game, u, o.outer, reserved, 1.55, u, false, routing) || candidate(game, u, o.outer, reserved, 3.1, u, false, routing);
+        if (pick) { pick.gate = o.gate.id; pick.goal = game.nav.nearest(p, ACTION_UNITS[u.type], 1.55) || { x: p.x, z: p.z }; return pick; }
+        // no way to the gate's front either: the member still takes the order (startOrder: the best way there, or the
+        // gate in the way) instead of standing at home with none, so it goes on in when the ring opens (wallOpenedStep)
+        return { slot: game.nav.nearest(p, ACTION_UNITS[u.type], 1.55) || { x: p.x, z: p.z }, path: null };
       }
     }
   }
@@ -510,6 +558,46 @@ export function groupRouteStep(game, span = 1) {
       game.nav.activeFlows.clear();
     } finally { game.nav.endBatch(); }
     if (!job.rest.length) jobs.shift();
+  }
+}
+
+// fb/polishmove (2026-12-28, user: tanks stopped short of the city when the gate fell on the tick they were ordered
+// through it): an order planned while a ring was shut keeps the plan it got: members battering another gate of the
+// ring (routeSlot, gateRefused) went on battering it, and members whose route stopped short of a goal inside the ring
+// (nav.fallback) halted at the wall. When a wall piece or gate is removed (ActionGame.removeBuilding sets
+// game.wallOpened) the next motion pass re-plans the orders it concerns: a member battering a piece of that ring with a
+// goal to resume takes the new way in at once when there is one (at most WALL_REPLAN routes; the rest keep battering
+// and resume as before when their gate falls), and a member whose goal or route end lies within the ring's reach asks
+// for a whole new route through the routing budget (u.replanWant 3, stallCheck; its old route kept if none is found).
+// One scan of the units per opening, a rare event.
+const WALL_REPLAN = 48;
+export function wallOpenedStep(game) {
+  const o = game.wallOpened;
+  game.wallOpened = undefined;
+  const reach = o.r + 3, reach2 = reach * reach;
+  let routes = 0;
+  for (const u of game.units.values()) {
+    if (u.hp <= 0 || u.inside) continue;
+    const def = ACTION_UNITS[u.type];
+    if (def.air) continue;
+    if (u.attack && u.tacticalResume?.goal && !u.goal) {
+      const b = game.buildings.get(u.attack);
+      if (!b || b.wr === undefined || b.id === o.piece || hyp(dxBetween(b.wcx, o.x), b.wcz - o.z) > .5) continue;
+      if (routes >= WALL_REPLAN) continue;
+      routes++;
+      const goal = u.tacticalResume.goal, path = game.nav.route(u, goal, def);
+      if (!path?.length) continue;
+      u.attack = null; u.tacticalResume = null; u.tacticalUntil = 0;
+      u.goal = goal; u.path = path; u.blocked = 0; u.navVer = game.nav.terrainVersion; u.wallAt = 0;
+      continue;
+    }
+    if (!u.goal || u.replanWant) continue;
+    const end = u.path.length ? u.path[u.path.length - 1] : u;
+    const gx = dxBetween(o.x, u.goal.x), gz = u.goal.z - o.z, ex = dxBetween(o.x, end.x), ez = end.z - o.z;
+    if (gx * gx + gz * gz > reach2 && ex * ex + ez * ez > reach2) continue;
+    // a route that already ends at its goal inside the ring's reach was planned with the way open: kept
+    if (u.path.length && distance(end, u.goal) < .5 && gx * gx + gz * gz > o.r * o.r) continue;
+    u.replanWant = 3;
   }
 }
 
@@ -572,6 +660,31 @@ export function standPoint(game, point, ground) {
   return nav.nearest(point, big, GOAL_SNAP, same) || (same && nav.nearest(point, big, GOAL_SNAP)) || point;
 }
 
+// fb/polishmove (2026-12-28, trailer s10_storm3: group order lines crossed in a tangle): the rank sort above keeps a
+// block's arrangement only while the group stands as a block; a column, a blob or a line at an angle to the move left
+// members heading for slots across each other. Pairwise exchange (2-opt) on the straight-line distances from member to
+// slot: two members whose lines to their slots cross always swap for a shorter total (triangle inequality), so passes
+// until nothing improves leave no crossing pair. Bounded passes, deterministic, O(n^2) a pass, no allocation. The slot
+// order (front row first, routed first) is kept: only which member takes which slot changes.
+const UNCROSS_PASSES = 6;
+export function uncrossSlots(units, pts) {
+  const n = units.length;
+  if (n < 2) return 0;
+  const d = (u, p) => hyp(dxBetween(u.x, p.x), p.z - u.z);
+  let swaps = 0;
+  for (let pass = 0; pass < UNCROSS_PASSES; pass++) {
+    let changed = false;
+    for (let i = 0; i < n - 1; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const a = units[i], b = units[j], pa = pts[i], pb = pts[j];
+        if (d(a, pb) + d(b, pa) < d(a, pa) + d(b, pb) - 1e-6) { units[i] = b; units[j] = a; changed = true; swaps++; }
+      }
+    }
+    if (!changed) break;
+  }
+  return swaps;
+}
+
 export function moveGroup(game, group, point, opts = {}) {
   if (!group.length) return { error: 'Select units to give an order.' };
   game.nav.beginBatch();
@@ -615,10 +728,15 @@ function moveGroupBatched(game, group, point, opts) {
   if (spent.tick !== game.tickN) { spent.tick = game.tickN; spent.n = 0; }
   const defer = Array.isArray(game.groupJobs) && (ground.length > GROUP_ROUTE.now || ai) ? [] : null, slots = defer ? [] : null;
   if (slots) { const add = reserved.add.bind(reserved); reserved.add = (o) => { slots.push([o.x, o.z, o.radius]); add(o); }; }
+  const pts = new Array(ground.length);
   for (let i = 0; i < ground.length; i++) {
-    const u = ground[i], row = Math.floor(i / cols), width = Math.min(cols, ground.length - row * cols);
+    const row = Math.floor(i / cols), width = Math.min(cols, ground.length - row * cols);
     const side = (i % cols - (width - 1) * .5) * spacing, forward = ((rows - 1) * .5 - row) * spacing;
-    const p = { x: point.x + sideX * side + fx * forward, z: point.z + sideZ * side + fz * forward };
+    pts[i] = { x: point.x + sideX * side + fx * forward, z: point.z + sideZ * side + fz * forward };
+  }
+  uncrossSlots(ground, pts);   // fb/polishmove
+  for (let i = 0; i < ground.length; i++) {
+    const u = ground[i], p = pts[i];
     // Pass 6: an AI's order also queues its further members once the tick's routing budget is spent (one placed first)
     if (defer && (placed && i >= GROUP_ROUTE.now || ai && spent.n >= GROUP_ROUTE.aiTick || ai && placed && game.nav.budgetLeft() <= 0)) { defer.push([u.id, p.x, p.z]); continue; }
     spent.n++;
@@ -890,6 +1008,7 @@ function unitMotion0(game, span) {
   let convoySwept = false;
   game.nav.beginTraffic(game.units);
   groupRouteStep(game, span);   // Pass 3: queued members of large group orders
+  if (game.wallOpened) wallOpenedStep(game);   // fb/polishmove
   // Scale Phase 3: per-tick motion counters (navStats: motionIdle / Skip / Steps / Side / Blocked), for the scale bench
   let nIdle = 0, nSkip = 0, nSteps = 0, nSide = 0, nBlocked = 0;
   const wix0 = game.wallsVer ? wallIndex(game) : null, wix = wix0?.any ? wix0 : null;   // fb/citywalls: gates (steerGround)
@@ -1547,6 +1666,12 @@ function stallCheck(game, u, def) {
   // Pass 6: a route deferred by the routing budget (1: the way back after a chase, 2: a stuck-ladder replan)
   if (u.replanWant && game.nav.mayRoute(u)) {
     if (u.replanWant === 2) replan(game, u, def, stuckStats(game), false);
+    else if (u.replanWant === 3) {
+      // fb/polishmove: a wall or gate near its goal opened (wallOpenedStep): the whole way again, kept only if found
+      u.replanWant = 0;
+      const route = game.nav.route(u, u.goal, def);
+      if (route?.length) { u.path = route; u.navVer = game.nav.terrainVersion; u.blocked = 0; u.wallAt = 0; }
+    }
     else {
       u.replanWant = 0;
       u.path = game.nav.route(u, u.goal, def) || []; u.navVer = game.nav.terrainVersion;

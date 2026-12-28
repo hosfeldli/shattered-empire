@@ -89,6 +89,21 @@ namespace SE.Runtime.Military
             gunElev[s] = Mathf.MoveTowards(gunElev[s], want, .19f * Mathf.Max(dt, 0f));
         }
 
+        /// <summary>fb/polishmove: the rough-ground ride under a moving vehicle at p: pitch, roll and heave bumps in -.5 .. .5
+        /// scaled by its speed (0 standing). Fixed fields over the map, so two hulls on the same track ride the same bumps.</summary>
+        float RideBump(int slot, float3 p, out float roll, out float heave)
+        {
+            float amt = Mathf.Clamp01(Mathf.Abs(speed[slot]) / .45f);
+            if (amt <= .01f) { roll = heave = 0f; return 0f; }
+            roll = (Mathf.PerlinNoise(p.z * 2.9f + 11.3f, p.x * 2.9f + 5.1f) - .5f) * amt;
+            heave = (Mathf.PerlinNoise(p.x * 3.7f + 23.9f, p.z * 3.7f + 17.2f) - .5f) * amt;
+            return (Mathf.PerlinNoise(p.x * 2.3f + 3.7f, p.z * 2.3f + 41.1f) - .5f) * amt;
+        }
+
+        /// <summary>fb/polishmove: one road wheel's own travel over the rough ground (map units at scale 1), for the close model.</summary>
+        float WheelBump(int slot, float sx, float sz) =>
+            (Mathf.PerlinNoise(sx * 5.3f + 7.7f, sz * 5.3f + 2.9f) - .5f) * .016f * Mathf.Clamp01(Mathf.Abs(speed[slot]) / .45f);
+
         /// <summary>The hull's rotation (Unity space) this frame and its heave (map units, added to the ground height).</summary>
         quaternion HullAttitude(Kind kind, int slot, float3 p, float scale, float shotAge, SE.Core.World.TerrainView view, bool moving, int posture, out float heave)
         {
@@ -104,7 +119,7 @@ namespace SE.Runtime.Military
             float r = view.GroundHeight(p.x + cs * w, p.z - sn * w) - view.GroundHeight(p.x - cs * w, p.z + sn * w);
             float pitch = Mathf.Clamp(-f / (h * 2), -.3f, .3f);
             float roll = Mathf.Clamp(r / (w * 2), -.28f, .28f);
-            float dt = frameDt;
+            float dt = frameDt, rideHeave = 0f;
             if (fresh || dt <= 0f)
             {
                 if (fresh) { suspensionPitch[slot] = pitch; suspensionRoll[slot] = roll; pitchRate[slot] = rollRate[slot] = 0f; lastSpeed[slot] = speed[slot]; accelSmooth[slot] = 0f; heaveY[slot] = p.y; heaveV[slot] = 0f; }
@@ -124,6 +139,15 @@ namespace SE.Runtime.Military
                 float targetRoll = roll + Mathf.Clamp(lateral * (tracked ? .1f : .16f), -.07f, .07f);
                 if (!moving) targetPitch += Mathf.Sin(Time.time * 31f + slot) * .0015f;   // idling engine shudder
                 if (posture == 6 && tracked) targetPitch -= .045f;   // hull-down (art round 2): nosed up against the crest, gun over it
+                // fb/polishmove (2026-12-28, jank item 27: "tanks have no suspension bounce"): the map's height field is smooth at
+                // a hull's length, so on the move nothing excited the springs. A ride over rough ground now does: two noise
+                // fields over the map (bumps about half a hull apart) push pitch and roll, and a third the heave, scaled with
+                // speed. The bumps pass at about the springs' own frequency at road pace, so the hull visibly rides and
+                // rocks; wheeled hulls ride softer. Three Perlin samples a vehicle, no allocation.
+                float ride = RideBump(slot, p, out float bumpRoll, out float bumpHeave);
+                targetPitch += ride * (tracked ? .05f : .07f);
+                targetRoll += bumpRoll * (tracked ? .035f : .05f);
+                rideHeave = bumpHeave * (tracked ? .006f : .008f) * scale;
                 float stiffness = tracked ? 55f : 70f, damping = tracked ? 11f : 7f;
                 if (shotAge >= 0f && shotAge < .1f && Time.time - kickedAt[slot] > .4f && kind != Kind.Buggy && kind != Kind.Truck)
                 {
@@ -144,10 +168,10 @@ namespace SE.Runtime.Military
                 // heave: the body follows the ground on its springs (wheeled softer), never more than ~20 cm off it
                 if (float.IsNaN(heaveY[slot]) || Mathf.Abs(heaveY[slot] - p.y) > .05f) { heaveY[slot] = p.y; heaveV[slot] = 0f; }
                 float hk = tracked ? 120f : 80f, hd = tracked ? 17f : 10f;
-                heaveV[slot] += (hk * (p.y - heaveY[slot]) - hd * heaveV[slot]) * sdt;
+                heaveV[slot] += (hk * (p.y + rideHeave - heaveY[slot]) - hd * heaveV[slot]) * sdt;
                 heaveY[slot] += heaveV[slot] * sdt;
             }
-            heave = float.IsNaN(heaveY[slot]) ? 0f : Mathf.Clamp(heaveY[slot] - p.y, -.004f, .008f);
+            heave = float.IsNaN(heaveY[slot]) ? 0f : Mathf.Clamp(heaveY[slot] - p.y, -.008f, .012f);   // fb/polishmove: room for the ride (was -.004 .. .008)
             var rot = quaternion.EulerZXY(suspensionPitch[slot], MapSpace.Yaw(facing), suspensionRoll[slot]);
             attitudeRot[slot] = rot; attitudeHeave[slot] = heave;
             return rot;

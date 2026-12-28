@@ -67,7 +67,7 @@ const GAME_LATE = Object.freeze(['convoys', 'groupSpent', 'garrisonQueue', 'ener
   'visSources', 'visPasses', 'obstacleLists', 'snapShare', 'tileScans', 'wpqCache', 'wireIndex', 'allSeen', 'snapStrings', 'snapPool',
   'snapVerify', 'soaViewers', 'flatViewers', 'observer', 'horde', 'speedVote', 'pendingSpeed', 'resumeSpeed', 'sandbox', 'sandboxReveal', 'adaptive',
   'navSpan', 'stepLog', 'fogBase', 'supplyStage', 'mapEvents', 'cxSeen', 'cxSec', 'cxLeft', 'matchReport', 'reportStaged',
-  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats', 'burns']);   // fb/citywalls; fb/rubble; fb/turrets (flames.setAlight)
+  'rocks', 'staticObs', 'wallIx', 'wallsVer', 'rubbleStats', 'burns', 'wallOpened']);   // fb/citywalls; fb/rubble; fb/turrets (flames.setAlight)
 // fb/rubble: what a structure leaves when it comes down (battlefield.js RUBBLE): kind by what it was built of
 const RUBBLE_OF = { town: RUBBLE_KIND.concrete, barracks: RUBBLE_KIND.brick, depot: RUBBLE_KIND.concrete, motor_works: RUBBLE_KIND.steel,
   power_plant: RUBBLE_KIND.steel, heavy_weapons: RUBBLE_KIND.steel, missile_silo: RUBBLE_KIND.steel, aa_battery: RUBBLE_KIND.steel,
@@ -384,6 +384,7 @@ export class ActionGame extends Game {
     if (b.done && ACTION_BUILDINGS[b.type]?.claims) this.territoryDirty = true;   // its claim goes at the next step
     const wall = b.wr !== undefined;   // fb/citywalls: a wall piece's hexes (cityWalls.wallTiles)
     if (wall) this.wallsVer = (this.wallsVer || 0) + 1;
+    if (wall) this.wallOpened = { x: b.wcx, z: b.wcz, r: b.wr, piece: b.id };   // fb/polishmove: orders re-plan (actionOrders.wallOpenedStep)
     for (const tile of wall ? wallTiles(b) : [b.tile, ...Array.from({ length: 6 }, (_, d) => NB[b.tile * 6 + d])]) {
       if (this.obstacleLists) this.obstacleLists[tile] = undefined;
       const set = this.buildingCells.get(tile); if (!set) continue;

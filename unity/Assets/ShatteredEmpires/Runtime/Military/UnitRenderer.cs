@@ -34,6 +34,7 @@ namespace SE.Runtime.Military
             FlameRifle,   // flame2 2026-12-20: a flame trooper between flamer volleys, rifle in hand and the wand on his pack (rig role 8)
             AirDefenseTurret, AirDefenseGuns, AirDefenseRadar,   // aamodel 2026-12-20: the AA gun's turret, twin guns and search radar (UnitRenderer.AirDefense.cs)
             RepairDrone, RepairRotor, DroneCase,   // 2026-12-23: the repair drone team's quadcopter, its propeller and the launch case (UnitRenderer.RepairDrone.cs)
+            FieldGunCarriage, FieldGunTube,   // fb/polishmove 2026-12-28: the towed gun's carriage and its elevating tube (UnitRenderer.GunLay.cs)
             Count
         }
 
@@ -235,6 +236,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.Torsos[0],   // FlameRifle: the procedural fallback is the rifleman's
                 MilitaryMeshes.AirDefenseTurret, MilitaryMeshes.AirDefenseGuns, MilitaryMeshes.AirDefenseRadar,
                 MilitaryMeshes.RepairDrone, MilitaryMeshes.RepairRotor, MilitaryMeshes.DroneCase,
+                MilitaryMeshes.FieldGunCarriage ?? MilitaryMeshes.FieldGun, MilitaryMeshes.FieldGunTube ?? MilitaryMeshes.FieldGun,
             };
             for (int i = 0; i < detailed.Length; i++)
                 details[i] = new InstanceBatch(detailed[i], RenderResources.UnitInstanced, 64)
@@ -654,7 +656,7 @@ namespace SE.Runtime.Military
                     if (tx * tx + tz * tz > 1e-6f)
                     {
                         wantTurret = Mathf.Atan2(tx, tz); aimRange = Mathf.Sqrt(tx * tx + tz * tz); aimSlot = ts;
-                        if (kind == Kind.Tank || kind == Kind.AutoTank) aimDy = view.GroundHeight(px[ts], pz[ts]) - ground;   // bodycam2: the gun elevates to it
+                        if (kind == Kind.Tank || kind == Kind.AutoTank || kind == Kind.FieldGun) aimDy = view.GroundHeight(px[ts], pz[ts]) - ground;   // bodycam2: the gun elevates to it
                         if (!moving && !HasTurret(kind)) wantHull = wantTurret;   // guns, infantry and cars turn bodily
                     }
                 }
@@ -662,7 +664,7 @@ namespace SE.Runtime.Military
                 {
                     var aim = shot.point.Value;
                     wantTurret = Mathf.Atan2(grid.DxWrap(x, aim.x), aim.y - z); aimRange = new Vector2(grid.DxWrap(x, aim.x), aim.y - z).magnitude;
-                    if (kind == Kind.Tank || kind == Kind.AutoTank) aimDy = view.GroundHeight(aim.x, aim.y) - ground;
+                    if (kind == Kind.Tank || kind == Kind.AutoTank || kind == Kind.FieldGun) aimDy = view.GroundHeight(aim.x, aim.y) - ground;
                     if (!moving && !HasTurret(kind)) wantHull = wantTurret;
                 }
                 float previousFacing = yaw[s];
@@ -679,6 +681,7 @@ namespace SE.Runtime.Military
                 TurretSlew(s, kind, wantTurret, time, dt);
                 if (kind == Kind.Tank || kind == Kind.AutoTank) GunElevate(s, aimDy, aimRange, dt);   // bodycam2 (UnitRenderer.Vehicles.cs)
                 else if (kind == Kind.SpGun && !PerfFlags.OffGunLay) GunLay(s, aimRange, dt);   // fb/jank: the barrel lays for range (UnitRenderer.GunLay.cs)
+                else if (kind == Kind.FieldGun && !PerfFlags.OffGunLay) FieldGunLay(s, aimDy, aimRange, dt);   // fb/polishmove: the towed gun too
                 if (kind == Kind.AirDefense) AirDefenseStep(s, aimSlot, aimRange);   // gun elevation (UnitRenderer.AirDefense.cs)
                 float4 team = civColor(u.Owner);
                 float hp = Mathf.Clamp01(u.Hp / 100f);
@@ -1643,7 +1646,8 @@ namespace SE.Runtime.Military
             // colour, which only reaches the atlas's marking texels; no trim overlays or glacis plates
             bool atlas = AtlasVehicle(kind);
             if (atlas) { paint = TeamMarking(team); tank = kind == Kind.AutoTank; }   // the autonomous tank keeps its emissive light strips
-            details[(int)model].Add(InstanceData.TRS(at, rot, prop * scale, paint));
+            if (kind == Kind.FieldGun && FieldGunSplit) FieldGunParts(slot, at, rot, scale, paint);   // fb/polishmove: carriage and laid tube (UnitRenderer.GunLay.cs)
+            else details[(int)model].Add(InstanceData.TRS(at, rot, prop * scale, paint));
             VehicleKit(kind, slot, at, rot, scale, equipment, true);   // upgrade kit (UnitRenderer.UpgradeKit.cs)
             if (tank) details[(int)(kind == Kind.AutoTank ? Detail.AutoTrim : Detail.TankTrim)].Add(InstanceData.TRS(at, rot, prop * scale, trim));
             if (kind == Kind.FieldGun) return;
@@ -1693,13 +1697,21 @@ namespace SE.Runtime.Military
                     float z = gunTruck ? (a == 0 ? -CarAxle : CarAxle) : pickup ? (a == 0 ? TechAxleRear : TechAxleFront) : kind == Kind.Launcher ? LauncherAxles[a] : airDefense ? AdAxles[a] : tracked ? Mathf.Lerp(RoadWheelRear, RoadWheelFront, (float)a / (axles - 1)) : Mathf.Lerp(-.38f, .36f, (float)a / (axles - 1));
                     float sx = p.x + (side * axleWidth * prop.x * cs + z * prop.z * sn) * scale;
                     float sz = p.z + (-side * axleWidth * prop.x * sn + z * prop.z * cs) * scale;
-                    float response = Mathf.Clamp((view.GroundHeight(sx, sz) - p.y) / scale, -.027f, .027f);
+                    float response = Mathf.Clamp((view.GroundHeight(sx, sz) - p.y) / scale + (tracked ? WheelBump(slot, sx, sz) : 0f), -.027f, .027f);   // fb/polishmove: each road wheel rides its own bumps
                     float y = (tracked ? .022f + roadR : gunTruck ? CarWheelY : pickup ? TechWheelY : airDefense ? AdWheelY : .104f) + response;
                     var pivot = at + math.rotate(rot, new float3(side * axleWidth, y, z) * prop * scale);
                     float steer = !tracked && a >= axles - 1 ? Mathf.Clamp(-turnRate[slot] * .34f, -.49f, .49f)
                         : airDefense && a == axles - 2 ? Mathf.Clamp(-turnRate[slot] * .2f, -.3f, .3f) : 0;   // 8x8: the second axle steers less
                     var wheel = math.mul(rot, math.mul(quaternion.RotateY(steer), quaternion.RotateX((wheelPhase[slot] + (tracked ? side * treadTurn[slot] / .0247f : 0f)) / wheelScale)));
                     DetailPart(tracked ? Detail.RoadWheel : Detail.Wheel, pivot, wheel, scale * (tracked ? roadR / RoadWheelR7 : wheelScale), new float4(.71f, .73f, .70f, 0));
+                    // fb/polishmove (jank item 27: "road wheels don't turn"): they did, but a round dished wheel with a ring of
+                    // tiny bolts reads as still. A dark hub bar across each outer face turns with the wheel, so the spin shows.
+                    if (tracked)
+                    {
+                        float ws = scale * roadR / RoadWheelR7;
+                        var face = pivot + math.rotate(wheel, new float3(side * .0262f * ws, 0, 0));
+                        batches[(int)Model.Plate].Add(InstanceData.TRS(face, wheel, new float3(.0028f, RoadWheelR7 * 1.25f, RoadWheelR7 * .2f) * ws, new float4(.13f, .13f, .12f, 0)));
+                    }
                 }
             if (gunTruck)
             {
@@ -2081,6 +2093,9 @@ namespace SE.Runtime.Military
 
         public void Draw()
         {
+#if UNITY_EDITOR
+            foreach (var rig in rigs) rig?.EditorReassert();   // fb/polishmove: a shader re-import during Play (SoldierRig.EditorReassert)
+#endif
             for (int i = 0; i < batches.Length; i++)
                 if (!HideOverlays || (i != (int)Model.Ring && i != (int)Model.RingThin && i != (int)Model.Disc)) batches[i].Draw();
             foreach (var b in details) b.Draw();

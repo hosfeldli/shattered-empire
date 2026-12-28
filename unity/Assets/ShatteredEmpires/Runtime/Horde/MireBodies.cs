@@ -725,17 +725,32 @@ namespace SE.Runtime.Horde
                     // jerks: the heading snaps a few times a second, the body shoves sideways
                     uint tick = (uint)(int)math.floor(Time * (5f + 6f * r9) + r4 * 7f);
                     float jerk = (Hash(id * 977u + tick) * (1f / 4294967296f) - .5f);
+                    // fb/polishmove (2026-12-28, jank item 28: "Mire creature movement never improved"): on open ground the bodies
+                    // glided along the flow at one steady speed with one steady gait, a conveyor. Now each surges: lunges and
+                    // checks in its own rhythm (the speed swings between a fifth and nearly twice its mean, the distance
+                    // covered the same), its gait quickening with the lunge, nose dipping and hopping as it springs; and a
+                    // third of the thin-ground bodies crawl low and slower on the climbing gait instead of running.
+                    float surge = 1f, lunge = 0f;
+                    bool crawl = false;
                     if (flowing)
                     {
                         // stream along the flow, wrapping within the hex: at the ends a body dives under (heap) or fades
                         float v = (heap ? .07f : .34f) * (.75f + .5f * r3) * (burning ? 1.6f : 1f);
+                        crawl = !heap && !burning && r10 < .3f;
+                        if (crawl) v *= .55f;
+                        float f = (heap ? .5f : .95f) * (.7f + .6f * r8), A = crawl ? .35f : burning ? .3f : .78f;
+                        float th = 6.2832f * (Time * f + r4 * 3.3f);
+                        surge = 1f - A * math.cos(th);
+                        lunge = math.max(0f, surge - 1f);
                         float along = ox * dir.x + oz * dir.y;
-                        float moved = (along + .85f + Time * v + r4 * 1.7f) % 1.7f - .85f;
+                        float moved = (along + .85f + Time * v - A * v / (6.2832f * f) * math.sin(th) + r4 * 1.7f + 1.7f) % 1.7f - .85f;
                         ox += dir.x * (moved - along); oz += dir.y * (moved - along);
                         edge = math.saturate((math.abs(moved) - .6f) / .25f);
                         // Unity yaw of a map direction (dx, dz) is atan2(dx, -dz)
                         yaw = math.atan2(dir.x, -dir.y) + (r5 - .5f) * .8f;
-                        rate = 1.5f + .6f * r6;
+                        rate = (1.5f + .6f * r6) * (.4f + .6f * surge);
+                        if (crawl) { clip = 2; rate = (1.3f + .5f * r6) * (.55f + .45f * surge); }
+                        else pitch -= .16f * lunge;
                     }
                     else
                     {
@@ -793,6 +808,7 @@ namespace SE.Runtime.Horde
                         float2 up = gl > 1e-4f ? g / gl : new float2(math.cos(r5 * 6.2832f), math.sin(r5 * 6.2832f));
                         float role = r8;
                         float bodyH = .55f * scale;                                // a body's height, world units
+                        float swim = 0f;                                           // fb/polishmove: a swimmer's depth (below, above the heap)
                         int layer = (int)math.floor(r3 * layers);
                         if (role < .5f)
                         {
@@ -830,6 +846,19 @@ namespace SE.Runtime.Horde
                         {
                             // shoving through: heading anywhere, fast
                             clip = 0; rate = 2.2f + 1.4f * agit + .5f * r6;
+                            // fb/polishmove: over half of them swim it, on the wading gait: diving into the tar and breaking
+                            // surface again in arcs (nose up coming out, nose down going in, under the slick between arcs)
+                            if (r9 < .55f)
+                            {
+                                float per = .85f + .7f * r6, u = math.frac(Time / per + r4 * 2.1f);
+                                float arc = math.sin(u * 3.1416f);
+                                float2 fw = new float2(math.sin(yaw), -math.cos(yaw)) * ((u - .5f) * .24f);
+                                ox += fw.x; oz += fw.y;
+                                clip = 1; rate = 1.8f + 1.2f * agit + .4f * r6;
+                                pitch += math.cos(u * 3.1416f) * .75f;
+                                swim = (arc - .55f) * bodyH * 1.7f;
+                                scaleK = math.saturate(arc * 4f);
+                            }
                         }
                         // blightfx: at a fire line the front ranks press into a wall of bodies toward the flames, those nearest
                         // them alight and thrashing; behind them the rest climb over to get at it
@@ -871,7 +900,7 @@ namespace SE.Runtime.Horde
                         pitch += math.atan(math.dot(g, fwd)) + jerk * .35f * agit;
                         roll += math.atan(math.dot(g, right));
                         // stacked: each layer half a body over the one below (the heap's top is the mass's envelope)
-                        y = ground + top - bodyH * .35f + layer * bodyH * .55f * (.8f + .4f * r9) + w.Lift;
+                        y = ground + top - bodyH * .35f + layer * bodyH * .55f * (.8f + .4f * r9) + w.Lift + swim;
                         // a hop now and then (scrambling over a neighbour)
                         y += math.max(0f, math.sin(Time * (6f + 5f * r6) + r4 * 6.2832f) - .6f) * bodyH * .9f * agit;
                         // 2026-12-20 (mirepile): at a tree, wall or building the heap banks up (Top) and the bodies press against
@@ -919,6 +948,7 @@ namespace SE.Runtime.Horde
                     {
                         rate *= 1f + .3f * agit;
                         scale *= 1f - edge;
+                        y += lunge * scale * (crawl ? .05f : .22f);   // fb/polishmove: the spring off the ground in a lunge
                         // blightfx: thin ground too: a blast or a lane clears the bodies out of it
                         if (fx && Wounds.N > 0)
                         {
