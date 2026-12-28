@@ -1,0 +1,148 @@
+{
+ "schema": 1,
+ "version": "0.18.0",
+ "date": "2026-12-28",
+ "title": "Shattered Empires 0.18.0",
+ "summary": "Armies move like armies: units queue and follow each other instead of shoving, take cleaner routes and push through breaches. Artillery lays its guns and fires with real weight and visible shell trails. Bases clear their rubble when you rebuild, turret slots are calmer, long matches run smoother, and there is a new trailer.",
+ "since": {
+  "version": "0.17.0",
+  "commit": "9ef882d8"
+ },
+ "sections": [
+  {
+   "heading": "Highlights",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "artillery.jpg",
+     "caption": "Self-propelled guns raise the barrel and fire along it, with a heavier launch and a trail on the shell.",
+     "alt": "A self-propelled gun with its barrel raised firing a shell that leaves a glowing trail over a wooded hillside"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Units on the move now follow and give way to each other instead of shoving and side-stepping, queue through gaps, and spread out when they stop instead of standing inside one another.",
+      "Self-propelled guns raise their barrels before firing, and the shell leaves the muzzle along the barrel. Launches hit harder, and shells leave a faint trail so you can follow them to the target.",
+      "Founding or re-founding a base now clears its compound in a quick sweep of dust. Rubble, wrecks, craters, scorch and the ruined buildings on its plots go, so the pads are easy to see.",
+      "A new trailer plays when the game starts and on the website: build a base, raise an army, shell a city gate, storm the breach and take the city."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Movement and pathing",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Units take smoother routes round rubble and buildings, and an attack-move through a wall breach keeps going through the gap instead of jamming in it.",
+      "Units ordered to attack something they cannot reach no longer flood the server with failed route searches."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Artillery and effects",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Artillery launches now have a muzzle flash, a smoke ring, a dust kick, heavier recoil and a rumble you feel at a distance. Tank cannons and city artillery posts fire from their real muzzles too.",
+      "Artillery shell trails glow a little brighter at dusk and night.",
+      "Blast rings on the ground no longer show as bright white discs, and finished buildings settle in pale dust instead of a black puff.",
+      "Chimney smoke is thinner and no longer hides headquarters. Fires on buildings look fuller from the high camera.",
+      "Vehicle dust is paler and thinner.",
+      "The far Mire now shows dim molten seams, so it reads as a living mass instead of a flat brown sheet, and muzzle flashes inside it leave smaller, dimmer marks."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Bases, turrets and construction",
+   "category": "gameplay",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "rebuild.jpg",
+     "caption": "Re-founding a ruined base sweeps away the rubble and scorch, so the plots are clear again.",
+     "alt": "A rebuilt headquarters with clean roads and empty building pads after the rubble was cleared"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Defence slots are calmer. Empty slots stay faint until you point near them, select the base or open its menu. Locked and road-blocked slots show only then.",
+      "Clicking a turret now shows just that turret and its upgrades. Clicking a defence slot shows just that slot.",
+      "A turret builds on a slot with one click, and trees no longer spring up over the slot for a moment afterwards.",
+      "Locked items now say what unlocks them, for example \"Unlocks when this headquarters reaches Tier II\".",
+      "Construction sites now fit what they build: round formwork for gun pits and bunkers, scaffolding around the real shape of a building, a dug pit instead of a raised earth pad, and a truck crane lowering the turret on.",
+      "Building sites stand exactly where the finished building will. Nothing jumps into place when you zoom.",
+      "Building sites now sound like work: digging, hammering, welding, the crane and a chime when it is done. They are quiet and fade with distance.",
+      "Trees and undergrowth no longer grow over defence slots, perimeter turrets or field positions being built.",
+      "AA autocannon barrels now sit in their mounts, and base road junctions are clean crossings instead of round patches."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Fire and terrain",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "wildfire.jpg",
+     "caption": "Forest fires burn as a spreading front with a smoke column you can see from far out.",
+     "alt": "A forest fire burning across a wooded coast next to a base, with dark smoke over the flames"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Forest fires now burn as a spreading front with ground fire, crown fire and glow, and send up a smoke column you can see from far out.",
+      "Flamethrower fire sits properly on slopes: no more straight edges where a fireball or its glow meets a hillside.",
+      "Big fires no longer use up the effects budget early, so flames and smoke stay on screen as long as they should.",
+      "Burnt ground after a fire is now soft and natural at every zoom instead of blocky.",
+      "Wall and gate fires now burn at the foot of the wall instead of floating above it.",
+      "Craters on paved ground now show from the tactical zoom, and forests read as woodland from the overview zoom without darkening the map."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Body cam",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "image",
+     "image": "bodycam.jpg",
+     "caption": "The body cam on the Ultra preset, now shown correctly.",
+     "alt": "A helmet camera view across a grassy field with tanks and trees under a bright sky"
+    },
+    {
+     "type": "bullets",
+     "items": [
+      "Fixed the body cam turning almost black on the Ultra preset.",
+      "Rifles in the body cam now look like gunmetal instead of flat grey.",
+      "Birds no longer fly through a close camera, and the stance ring is finer."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Performance",
+   "category": "performance",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Late-game smoothness: trench works no longer re-check every trench on the map each time a shell lands, and rebuilding them under heavy shelling is spread over frames, cutting the trench cost late in long matches by about three quarters.",
+      "Fewer hitches when a base's compound is redrawn: its paved yard is now drawn a little at a time.",
+      "Long battles: fallen soldiers lying on the field no longer cast shadows (theirs lay hidden under them), so piles of casualties stop adding shadow work."
+     ]
+    }
+   ]
+  }
+ ],
+ "fixes": []
+}
