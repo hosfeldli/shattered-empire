@@ -334,6 +334,24 @@ namespace SE.Runtime.Battlefields
                 string def = defenceAt(nb);
                 h = Mix(h, (uint)(def?.GetHashCode() ?? 0)); h = Mix(h, (uint)buildingOwnerAt(nb));
             }
+            // fb/lateperf: the ground within three hexes is cached per node and re-hashed only where WorldModel stamped a
+            // change (the late-game cost was this 7x7 box re-hashed for every node on every crater: 10-20 ms a frame)
+            if (!groundKeys.TryGetValue(tile, out var ground)) groundKeys[tile] = ground = GroundKey(tile);
+            h = Mix(h, (uint)ground.hash); h = Mix(h, (uint)(ground.hash >> 32));
+            // roads near the node: its crossings and stubs follow the streets actually drawn
+            if (ground.road) h = Mix(h, (uint)roads);
+            return h;
+        }
+
+        /// <summary>fb/lateperf: per node, the hash of the ground within three hexes (and whether a road crosses it).</summary>
+        readonly Dictionary<int, (ulong hash, bool road)> groundKeys = new Dictionary<int, (ulong hash, bool road)>();
+        readonly List<int> geoChanged = new List<int>();
+        int geoSeen = int.MinValue, roadsSeen = int.MinValue;
+
+        (ulong hash, bool road) GroundKey(int tile)
+        {
+            var g = world.Grid;
+            ulong h = 1469598103934665603UL;
             bool road = false;
             int row = tile / g.W, column = tile % g.W;
             for (int r = row - 3; r <= row + 3; r++)
@@ -354,9 +372,37 @@ namespace SE.Runtime.Battlefields
                     if (c < world.Road.Length && world.Road[c] != 0) road = true;
                 }
             }
-            // roads near the node: its crossings and stubs follow the streets actually drawn
-            if (road) h = Mix(h, (uint)roads);
-            return h;
+            return (h, road);
+        }
+
+        /// <summary>fb/lateperf: drop the cached ground hash of every node within three hexes of a hex whose geometry changed
+        /// since the last <see cref="Build"/> (the same box <see cref="GroundKey"/> reads, so the test is symmetric).
+        /// Roads are not cached: their flag is re-read with the box, and a road change bumps the layout revision.</summary>
+        void InvalidateGround()
+        {
+            var g = world.Grid;
+            int rev = world.GeometryRevision;
+            if (geoSeen == rev) return;
+            int since = geoSeen;
+            geoSeen = rev;
+            if (groundKeys.Count == 0) return;
+            if (since == int.MinValue || world.GeometryStamp.Length != g.N) { groundKeys.Clear(); return; }
+            world.GeometryChangedSince(since, geoChanged);
+            if (geoChanged.Count > g.N / 8) { groundKeys.Clear(); return; }
+            foreach (int c in geoChanged)
+            {
+                int row = c / g.W, column = c % g.W;
+                for (int r = row - 3; r <= row + 3; r++)
+                {
+                    if (r < 0 || r >= g.H) continue;
+                    for (int q0 = column - 3; q0 <= column + 3; q0++)
+                    {
+                        int q = g.Wrap ? HexMath.PosMod(q0, g.W) : q0;
+                        if (q < 0 || q >= g.W) continue;
+                        groundKeys.Remove(r * g.W + q);
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -367,6 +413,7 @@ namespace SE.Runtime.Battlefields
         public void Build(TrenchRecord[] trenches)
         {
             if (!world.Ready) return;
+            long d0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var g = world.Grid;
             if (epoch != world.Epoch)
             {
@@ -376,10 +423,13 @@ namespace SE.Runtime.Battlefields
                 groupNodes.Clear(); dirtyChunks.Clear();
                 foreach (var c in chunks.Values) DestroyChunk(c);
                 chunks.Clear();
+                groundKeys.Clear(); geoSeen = int.MinValue;
             }
             byTile.Clear();
             foreach (var t in trenches) if (t.Tile >= 0 && t.Tile < g.N) byTile[t.Tile] = t;
             int roads = world.LayoutRevision * 7919 + RoadCurve.LaneRevision;
+            if (roads != roadsSeen) { roadsSeen = roads; groundKeys.Clear(); }   // the cached road flags follow the layout
+            InvalidateGround();
             stamp++;
             foreach (var kv in byTile)
             {
@@ -394,9 +444,23 @@ namespace SE.Runtime.Battlefields
             }
             stale.Clear();
             foreach (var kv in nodes) if (kv.Value.Stamp != stamp) stale.Add(kv.Key);
-            foreach (int tile in stale) { int group = nodes[tile].Chunk; dirtyChunks.Add(group); Leave(group, tile); nodes.Remove(tile); pending.Remove(tile); }
+            foreach (int tile in stale) { int group = nodes[tile].Chunk; dirtyChunks.Add(group); Leave(group, tile); nodes.Remove(tile); pending.Remove(tile); groundKeys.Remove(tile); }
             if (stale.Count > 0) detailsDirty = true;
+            NoteDiag(0, d0);
         }
+
+        /// <summary>fb/lateperf diagnostics (soak JSON "worksMs"): sum and max ms of Build, one node build, one group join, the
+        /// detail collection. Reset by the soak harness each window.</summary>
+        public static readonly double[] Diag = new double[8];
+        static void NoteDiag(int k, long t0)
+        {
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            Diag[k] += ms; if (ms > Diag[k + 1]) Diag[k + 1] = ms;
+        }
+
+        double overrunMs;
+        /// <summary>fb/lateperf: the most pump time carried over to later frames (ms), so the works never stall for long.</summary>
+        public double MaxOverrunMs = 24;
 
         /// <summary>Node rebuilds still queued by <see cref="Build"/>.</summary>
         public int Pending => pending.Count;
@@ -477,6 +541,11 @@ namespace SE.Runtime.Battlefields
         public bool Pump(double budgetMs)
         {
             if (pending.Count == 0 && dirtyChunks.Count == 0 && !detailsDirty) return false;
+            // fb/lateperf (2026-12-27): one node and one group are always done, and one can take several ms; the time spent over
+            // the frame's budget is repaid from the next frames' budgets, so a standing backlog under steady shelling costs about
+            // the budget per frame on average instead of the slowest piece every frame
+            if (overrunMs > 0) { overrunMs -= budgetMs; if (overrunMs > 0) return false; }
+            overrunMs = 0;
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             long limit = start + (long)(budgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
             long nodeLimit = start + (long)(budgetMs * NodeShare * System.Diagnostics.Stopwatch.Frequency / 1000.0);
@@ -509,8 +578,10 @@ namespace SE.Runtime.Battlefields
                     pumped.Add(tile);
                     if (!nodes.TryGetValue(tile, out var geo) || !byTile.TryGetValue(tile, out var t)) continue;
                     geo.Key = pending[tile];
+                    long n0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     BuildNode(geo, tile, t);
                     geo.Bake();
+                    NoteDiag(2, n0);
                     geo.Built = true;
                     int group = GroupOf(tile);
                     dirtyChunks.Add(group);
@@ -536,7 +607,9 @@ namespace SE.Runtime.Battlefields
                 {
                     if (pumped.Count > 0 && System.Diagnostics.Stopwatch.GetTimestamp() > limit) break;
                     pumped.Add(group);
+                    long a0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     Assemble(group);
+                    NoteDiag(4, a0);
                 }
                 foreach (int group in pumped) dirtyChunks.Remove(group);
             }
@@ -574,6 +647,9 @@ namespace SE.Runtime.Battlefields
             double tick = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             long b3 = System.Diagnostics.Stopwatch.GetTimestamp();
             LastPumpMs[0] = (b1 - start) * tick; LastPumpMs[1] = (b2 - b1) * tick; LastPumpMs[2] = (b3 - b2) * tick;
+            Diag[6] += LastPumpMs[2]; if (LastPumpMs[2] > Diag[7]) Diag[7] = LastPumpMs[2];
+            double over = (b3 - start - (limit - start)) * tick;
+            if (over > 0 && !PerfFlags.LegacyTrenchPump) overrunMs = Math.Min(MaxOverrunMs, over);
             return true;
         }
 

@@ -67,21 +67,23 @@ namespace SE.Runtime.Cities
         /// The compound's own ground under a held base: the gravel hardstand with its soft rim and the HQ plaza out to the ring
         /// road (a kerb, a drain round the podium, a worn painted ring and lamps).
         /// </summary>
-        void BaseHardstand(ObjectiveSite site, float2 origin, float2[] nodes, float foundation, int tier, float3 team, float glow, float memory)
+        /// fb/lateperf (2026-12-27): resumable, yielding between and inside its draped discs; composed in one go it was the
+        /// longest unsliced step of a base recompose (50-190 ms frames, the late-game city hitches).
+        System.Collections.Generic.IEnumerator<bool> BaseHardstandSteps(ObjectiveSite site, float2 origin, float2[] nodes, float foundation, int tier, float3 team, float glow, float memory)
         {
             SetYardLook();
             // the hardstand grows with the wall tier (the old gravel apron band, UpgradeVisuals.BasePerimeter, folded in)
             int wallTier = Mathf.Clamp(Mathf.Max(tier, site.DefenseLevel), 1, 3);
             float outer = foundation + .14f + (wallTier == 1 ? 0f : wallTier == 2 ? .14f : .24f);
             var gravel = HardstandGravel * memory;
-            GroundSector(origin, 0, outer - .30f, 0, 2 * math.PI, -.0050f, gravel, Yard2(SurfaceKind.Soil));
-            GroundBand(origin, outer - .62f, outer + .24f, -.0049f, gravel, Yard2(SurfaceKind.Soil, EdgeBit), 3);   // in three rings, so it drapes
+            { var e = GroundSectorSteps(origin, 0, outer - .30f, 0, 2 * math.PI, -.0050f, gravel, Yard2(SurfaceKind.Soil)); while (e.MoveNext()) yield return false; }
+            { var e = GroundBandSteps(origin, outer - .62f, outer + .24f, -.0049f, gravel, Yard2(SurfaceKind.Soil, EdgeBit), 3); while (e.MoveNext()) yield return false; }   // in three rings, so it drapes
 
             // the plaza: concrete out under the ring road's inner pavement
             float ring = float.MaxValue;
             foreach (var n in nodes) ring = math.min(ring, math.distance(origin, n));
             float plaza = math.clamp(ring - .09f, .80f, 1.35f);
-            GroundSector(origin, 0, plaza, 0, 2 * math.PI, -.0035f, ApronConcrete * memory, Yard2(SurfaceKind.Concrete));
+            { var e = GroundSectorSteps(origin, 0, plaza, 0, 2 * math.PI, -.0035f, ApronConcrete * memory, Yard2(SurfaceKind.Concrete)); while (e.MoveNext()) yield return false; }
             GroundSector(origin, plaza - .014f, plaza, 0, 2 * math.PI, -.0032f, KerbConcrete * .92f * memory, Yard2(SurfaceKind.Concrete));
             // a drain round the HQ podium and a worn painted ring with a hint of the team
             GroundSector(origin, .60f, .64f, 0, 2 * math.PI, -.0030f, ApronConcrete * .70f * memory, Yard2(SurfaceKind.Concrete));

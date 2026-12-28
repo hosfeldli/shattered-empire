@@ -23,6 +23,10 @@ namespace SE.Runtime
         public static bool LegacyTrees;
         /// <summary>Pass 2: build every unit's detailed model and figures across the whole map, not just those in view (UnitRenderer).</summary>
         public static bool LegacyUnitCull;
+        /// <summary>fb/lateperf: bodies at rest cast shadows again (UnitRenderer.Casualties.cs). <c>-perf-legacy bodyshadows</c>.</summary>
+        public static bool LegacyBodyShadows;
+        /// <summary>fb/lateperf: the trench pump spends its slowest piece every frame again (TrenchRenderer.Pump). <c>-perf-legacy trenchpump</c>.</summary>
+        public static bool LegacyTrenchPump;
         /// <summary>Pass 2: compose each dirty city cell start to finish in one frame, coupled base cells together (no time slicing, CityRenderer.Slicing.cs).</summary>
         public static bool LegacyCompose;
         /// <summary>Scale phase 2: unit batches keep the fixed 1e5 bounds (drawn by the camera and every shadow cascade wherever they are).</summary>
@@ -195,6 +199,9 @@ namespace SE.Runtime
         /// shell trail (smoke thread and fuze glow). -perf-off gunblast: the old, smaller artillery launch (no smoke ring, dust kick,
         /// shake or extra recoil). -perf-off arty: all three.</summary>
         public static bool OffGunLay, OffShellTrail, OffGunBlast;
+        /// <summary>fb/lateperf (2026-12-27) diagnostics: -perf-off shafts (no sun shafts), shroudfull (the half-resolution shroud on
+        /// Ultra too), softhigh (the pipeline soft-shadow filter on Ultra).</summary>
+        public static bool OffShafts, OffShroudFull, OffSoftHigh;
 
         public static void ParseOff(string list)
         {
@@ -270,13 +277,16 @@ namespace SE.Runtime
                 if (k == "gunlay" || k == "arty") OffGunLay = true;
                 if (k == "shelltrail" || k == "arty") OffShellTrail = true;
                 if (k == "gunblast" || k == "arty") OffGunBlast = true;
+                if (k == "shafts") OffShafts = true;
+                if (k == "shroudfull") OffShroudFull = true;
+                if (k == "softhigh") OffSoftHigh = true;
             }
         }
 
         public static string DescribeOff() =>
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") + (OffTightCascade ? "tightcascade," : "") + (OffRoadFix ? "roadfix," : "") +
-            (OffConstruct ? "construct," : "") + (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBattleFx ? "battlefx," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffFoliage2 ? "foliage2," : "") + (OffDeaths ? "deaths," : "") + (OffMaster ? "master," : "") + (OffCamFloor ? "camfloor," : "") + (OffSoldier2 ? "soldier2," : "") + (OffClothFlag ? "clothflag," : "") + (OffLensFx ? "lensfx," : "") + (OffSmokeLight ? "smokelight," : "") + (OffBlast2 ? "blast2," : "") + (OffGround2 ? "ground2," : "") + (OffVehFx ? "vehfx," : "") + (OffBldCollapse ? "bldcollapse," : "") + (OffRubble ? "rubble," : "") + (OffMireWet ? "mirewet," : "") + (OffSplash ? "splash," : "") + (OffGrade2 ? "grade2," : "") + (OffTactical ? "tactical," : "") + (OffPlumes ? "plumes," : "") + (OffWreckFx ? "wreckfx," : "") + (OffRuinFx ? "ruinfx," : "") + (OffHaze2 ? "haze2," : "") + (OffCraterFx ? "craterfx," : "") + (OffFxWeak ? "fxweak," : "") + (OffFieldSmoke ? "fieldsmoke," : "") + (OffCraters ? "craters," : "") + (OffBaseGround ? "baseground," : "") + (OffFlames ? "flames," : "") + (OffGunLay ? "gunlay," : "") + (OffShellTrail ? "shelltrail," : "") + (OffGunBlast ? "gunblast," : "");
+            (OffConstruct ? "construct," : "") + (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBattleFx ? "battlefx," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffFoliage2 ? "foliage2," : "") + (OffDeaths ? "deaths," : "") + (OffMaster ? "master," : "") + (OffCamFloor ? "camfloor," : "") + (OffSoldier2 ? "soldier2," : "") + (OffClothFlag ? "clothflag," : "") + (OffLensFx ? "lensfx," : "") + (OffSmokeLight ? "smokelight," : "") + (OffBlast2 ? "blast2," : "") + (OffGround2 ? "ground2," : "") + (OffVehFx ? "vehfx," : "") + (OffBldCollapse ? "bldcollapse," : "") + (OffRubble ? "rubble," : "") + (OffMireWet ? "mirewet," : "") + (OffSplash ? "splash," : "") + (OffGrade2 ? "grade2," : "") + (OffTactical ? "tactical," : "") + (OffPlumes ? "plumes," : "") + (OffWreckFx ? "wreckfx," : "") + (OffRuinFx ? "ruinfx," : "") + (OffHaze2 ? "haze2," : "") + (OffCraterFx ? "craterfx," : "") + (OffFxWeak ? "fxweak," : "") + (OffFieldSmoke ? "fieldsmoke," : "") + (OffCraters ? "craters," : "") + (OffBaseGround ? "baseground," : "") + (OffFlames ? "flames," : "") + (OffGunLay ? "gunlay," : "") + (OffShellTrail ? "shelltrail," : "") + (OffGunBlast ? "gunblast," : "") + (OffShafts ? "shafts," : "") + (OffShroudFull ? "shroudfull," : "") + (OffSoftHigh ? "softhigh," : "");
 
         public static void Parse(string list)
         {
@@ -292,6 +302,8 @@ namespace SE.Runtime
                 if (all || k == "basekey") LegacyBaseKey = true;
                 if (all || k == "trees") LegacyTrees = true;
                 if (all || k == "unitcull") LegacyUnitCull = true;
+                if (all || k == "bodyshadows") LegacyBodyShadows = true;
+                if (all || k == "trenchpump") LegacyTrenchPump = true;
                 if (all || k == "compose") LegacyCompose = true;
                 if (all || k == "unitbounds") LegacyUnitBounds = true;
                 if (all || k == "unitlod") LegacyUnitLod = true;
@@ -319,7 +331,7 @@ namespace SE.Runtime
         public static string Describe() =>
             (LegacyGeometry ? "geometry," : "") + (LegacyStreets ? "streets," : "") + (LegacySpoil ? "spoil," : "") +
             (LegacyTerritory ? "territory," : "") + (LegacyBaseKey ? "basekey," : "") +
-            (LegacyTrees ? "trees," : "") + (LegacyUnitCull ? "unitcull," : "") +
+            (LegacyTrees ? "trees," : "") + (LegacyUnitCull ? "unitcull," : "") + (LegacyBodyShadows ? "bodyshadows," : "") + (LegacyTrenchPump ? "trenchpump," : "") +
             (LegacyCompose ? "compose," : "") +
             (LegacyUnitBounds ? "unitbounds," : "") + (LegacyUnitLod ? "unitlod," : "") +
             (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") + (LegacySquadTwice ? "squadtwice," : "") + (LegacySquadSlice ? "squadslice," : "") + (LegacyVehicleLod ? "vehiclelod," : "") + (LegacyTrackJob ? "trackjob," : "") + (LegacyRigJob ? "rigjob," : "") +
