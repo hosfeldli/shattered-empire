@@ -152,8 +152,11 @@ namespace SE.Runtime.UI
             if (buildingsSelected) foreach (int b in commander.SelectedBuildings) buildingHash += unchecked((long)(uint)b * (long)0x9E3779B97F4A7C15UL) ^ ((long)b << 29);
             long sig = 17;
             void Mix(long v) { unchecked { sig = sig * 1099511628211L ^ v; } }
-            Mix(site.Id); Mix(site.Owner); Mix(site.Headquarters); Mix(site.Operational ? 1 : 0); Mix(site.Tier); Mix(site.Contested ? 1 : 0);
-            Mix(site.Capture > 0 ? 1 : 0); Mix(site.Slots?.Length ?? -1); Mix(commander.SelectedPickup); Mix(buildingHash);
+            // baseui (2026-12-28b): an own base's card (Hud.BaseInfo.cs) shows contest, capture and pads as live rows; they
+            // rebuilt and cross-faded the whole panel in a fight at the base (one cause of its "glitchy" pop-up)
+            bool ownBase = site.Id > 0 && site.IsBase && site.Owner == session.CivId && site.Headquarters != 0 && site.Operational;
+            Mix(site.Id); Mix(site.Owner); Mix(site.Headquarters); Mix(site.Operational ? 1 : 0); Mix(site.Tier); Mix(!ownBase && site.Contested ? 1 : 0);
+            Mix(!ownBase && site.Capture > 0 ? 1 : 0); Mix(ownBase ? -2 : site.Slots?.Length ?? -1); Mix(commander.SelectedPickup); Mix(buildingHash);
             Mix(units.Selected.Count); Mix(unitHash); Mix(structureRev); Mix(membershipRev);
             if (sig == CardSigDirty || sig == CardSigTool) sig = 0;
             if (!force && sig == cmdCardSignature) { foreach (var update in cmdCardLive) update(); return; }
@@ -169,6 +172,7 @@ namespace SE.Runtime.UI
             cmdCardLive.Clear();
             cmdGrid = null;   // a command grid (Hud.CommandGrid.cs) raises the height limit while it is on the card
             card.style.maxHeight = SelectionPanelMaxHeight;
+            card.style.width = SelectionPanelWidth; card.pickingMode = PickingMode.Position; baseInfoShown = false;   // the base card narrows it (Hud.BaseInfo.cs)
             card.RemoveFromClassList("se-sel-panel");
             if (commander.SelectedPickup != 0) PickupCard();
             else if (site.Id > 0) SiteCard(site);
@@ -347,39 +351,8 @@ namespace SE.Runtime.UI
                 CardBar(() => session.Objectives.TryGetValue(siteId, out var s) ? s.Build : 0, () => session.Objectives.TryGetValue(siteId, out var s) ? $"Reconstructing {s.Build:0}%" : "");
                 return;
             }
-            // own base: tier pips on the portrait, "Tier II headquarters" under the name; a row with income and sockets;
-            // HQ condition bar. Income sums the base's buildings, so it is recomputed only when a snapshot arrives.
-            var info = UiKit.El("se-cmd-base-row", card);
-            var income = UiKit.Text("", "se-cmd-card-line se-cmd-base-income", info);
-            var sockets = UiKit.Text("", "se-cmd-card-meta se-cmd-base-sockets", info);
-            int snap = -1, shownTier = -1;
-            cmdCardLive.Add(() =>
-            {
-                if (snap == session.Snapshots) return;
-                snap = session.Snapshots;
-                if (!session.Objectives.TryGetValue(siteId, out var s)) return;
-                SetCardPips(head, s.Tier, 3);
-                if (s.Tier != shownTier)
-                {
-                    shownTier = s.Tier;
-                    SetCardSub(head, $"Tier {Tier(s.Tier)} headquarters");
-                    head.Portrait.tooltip = $"Base tier {Tier(s.Tier)} of III: raise it from the base wheel's top segment";
-                }
-                var (m, e) = BaseIncome(siteId);
-                string t = $"+{m:0.0}/s Materials · +{e:0.0}/s Energy";
-                if (income.text != t) income.text = t;
-                int used = Mathf.Max(0, s.Capacity - (s.Slots?.Length ?? 0));
-                t = $"{used}/{s.Capacity} pads used";
-                if (sockets.text != t) sockets.text = t;
-            });
-            int hqId = site.Headquarters;
-            if (session.Structures.Buildings.TryGetValue(hqId, out var hqRecord) && GarrisonCapacity(hqRecord.Type) > 0) GarrisonPanel(hqId);
-            CardBar(() => session.Structures.Buildings.TryGetValue(hqId, out var hq) ? hq.Project != null ? hq.WorksPct : hq.Hp : 0,
-                () => session.Structures.Buildings.TryGetValue(hqId, out var hq) ? hq.Project == "tier" ? $"Upgrading {hq.WorksPct}%" : hq.Project == "perimeter" ? $"Perimeter {hq.WorksPct}%" : $"Condition {hq.Hp}%" : "",
-                () => session.Structures.Buildings.TryGetValue(hqId, out var hq) && hq.Project == null ? HealthColor(hq.Hp) : UiKit.Token("good"));
-            // the headquarters' commands, laid out like its wheel (tier upgrade, units and their upgrades, engineers, perimeter)
-            CommandGrid(() => session.Objectives.TryGetValue(siteId, out var s) && s.Operational ? BaseLayout(s) : null,
-                () => session.Objectives.TryGetValue(siteId, out var s) ? BaseStructure(s) : "", hqId != 0 ? new[] { hqId } : Array.Empty<int>());
+            // baseui (2026-12-28b): own base, the small info card (Hud.BaseInfo.cs); the wheel carries every command
+            BaseInfoCard(site, head);
         }
 
         /// <summary>

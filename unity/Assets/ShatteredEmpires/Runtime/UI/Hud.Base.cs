@@ -296,6 +296,9 @@ namespace SE.Runtime.UI
                 var e = wheelKeepOut[i];
                 if (e == null || e.panel == null || e.resolvedStyle.display == DisplayStyle.None || e.resolvedStyle.visibility == Visibility.Hidden) continue;
                 var r = e.worldBound;
+                // baseui (2026-12-28b): the base info card's docked rectangle, not its animated bounds (it fades, slides
+                // and eases in; the wheel moved with it every frame)
+                if (e == card && baseInfoShown) r = new Rect(width - SelectionPanelRight - BaseInfoWidth, height - SelectionPanelBottom - BaseInfoHeight, BaseInfoWidth, BaseInfoHeight);
                 if (float.IsNaN(r.x) || r.width <= 0 || r.height <= 0) continue;
                 list.Add(r);
             }
