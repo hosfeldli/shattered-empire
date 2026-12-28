@@ -61,6 +61,36 @@ namespace SE.Runtime.Cities
             }
         }
 
+        /// <summary>fb/lateperf: <see cref="GroundBand"/> as resumable steps, yielding every 32 strips once the compose slice is over budget.</summary>
+        System.Collections.Generic.IEnumerator<bool> GroundBandSteps(float2 c, float r0, float r1, float lift, float3 color, SurfaceKind kind, int across = 1)
+        {
+            int segs = Mathf.Clamp(Mathf.CeilToInt(2 * math.PI * r1 / .14f), 12, 160);
+            for (int s = 0; s < segs; s++)
+            {
+                float ta = s * 2 * math.PI / segs, tb = (s + 1) * 2 * math.PI / segs;
+                RoadStrip(c, c, Polar(ta), Polar(tb), r0, r1, float.NegativeInfinity, lift, color, kind, across);
+                if ((s & 31) == 31 && ComposeOverBudget) yield return false;
+            }
+        }
+
+        /// <summary>fb/lateperf: <see cref="GroundSector"/> as resumable steps, yielding every 32 strips once the compose slice is over budget.</summary>
+        System.Collections.Generic.IEnumerator<bool> GroundSectorSteps(float2 c, float r0, float r1, float a0, float a1, float lift, float3 color, SurfaceKind kind, int minSegments = 1)
+        {
+            int segs = Mathf.Clamp(Mathf.Max(minSegments, Mathf.CeilToInt(Mathf.Abs(a1 - a0) * r1 / .16f)), 1, 64);
+            int rings = Mathf.Clamp(Mathf.CeilToInt((r1 - r0) / .28f), 1, 8);
+            int n = 0;
+            for (int r = 0; r < rings; r++)
+            {
+                float ra = math.lerp(r0, r1, r / (float)rings), rb = math.lerp(r0, r1, (r + 1) / (float)rings);
+                for (int s = 0; s < segs; s++)
+                {
+                    float ta = math.lerp(a0, a1, s / (float)segs), tb = math.lerp(a0, a1, (s + 1) / (float)segs);
+                    RoadStrip(c, c, Polar(ta), Polar(tb), ra, rb, float.NegativeInfinity, lift, color, kind);
+                    if ((++n & 31) == 0 && ComposeOverBudget) yield return false;
+                }
+            }
+        }
+
         /// <summary>A point in a building frame (yaw: +z forward) on the map.</summary>
         static float2 LocalToMap(float2 center, float yaw, float lx, float lz)
         {

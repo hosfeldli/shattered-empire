@@ -432,6 +432,7 @@ namespace SE.Runtime.Cities
                     // under the carriageways (lift below 0), in the ring road's asphalt
                     var tone = restored ? route.BaseColor : math.lerp(route.BaseColor, new float3(.36f, .35f, .31f), .30f);
                     GroundDisc(route.Points[0], route.Apron, float.NegativeInfinity, -.0006f, tone, restored ? Yard2(SurfaceKind.Asphalt) : SurfaceKind.Asphalt);
+                    if (ComposeOverBudget) yield return false;   // fb/lateperf: a junction disc is a few hundred draped quads
                     continue;
                 }
                 if (!restored && route.Lot >= 0) { LotApron(route); if (ComposeOverBudget) yield return false; continue; }   // env-art
@@ -568,7 +569,7 @@ namespace SE.Runtime.Cities
             float foundation = FoundationRadius(origin, lots);
 
             // fb/baseground: the gravel hardstand and the plaza in the compound's one material scheme (CityRenderer.BaseGround.cs)
-            if (Scheme) BaseHardstand(site, origin, nodes, foundation, tier, team, glow, memory);
+            if (Scheme) { var hardstand = BaseHardstandSteps(site, origin, nodes, foundation, tier, team, glow, memory); while (hardstand.MoveNext()) yield return false; }
             else
             {
             // the shared round foundation, its kerb and a darker skirt where it meets the land
