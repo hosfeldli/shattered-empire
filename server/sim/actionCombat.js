@@ -7,7 +7,7 @@ import { addCrater, addIntensity, addSmoke, addWreck, rubbleCover, scarCover, sm
 import { blastForest, blastTrees } from './shockwave.js';
 import { emit } from './combat.js';
 import { centerOf, distance, dxBetween, tileAt, touchesWreck, trenchPosition, wrapX, wreckHull } from './actionNavigation.js';
-import { budgetRoute, chase, DEFERRED, moveGroup, stanceOf, stopUnit } from './actionOrders.js';
+import { attackLost, budgetRoute, chase, DEFERRED, moveGroup, stanceOf, stopUnit } from './actionOrders.js';
 import { airStep, CITY_AA, cityHasAA, flakBurst, lineUpFire, linesUp, noseOn } from './actionAir.js';
 import { attackRuns } from './actionFlight.js';
 import { SMALL_ARMS, squadFirepower, squadHit, structureDamage, structureRange, suppress } from './actionUpgrades.js';
@@ -1002,13 +1002,21 @@ export function actionCombat(game) {
     const civ = game.civs[u.owner];
     const explicit = u.attack ? game.units.get(u.attack) || game.buildings.get(u.attack) : null;
     const seen = alive(explicit) && game.sees(civ, explicit);
-    if (seen && !def.defensiveOnly && (game.tickN + u.id) % 9 === 0 && !(def.air && linesUp(u))) {   // fb/heli: a line-up aircraft flies its own approach (actionAir.lineUpStep)
+    // fb/qamove (2026-12-28, an army ordered onto an enemy structure stood still): a structure does not move, so one
+    // that was attacked is driven to even while it is out of sight a moment (it is fired on only when seen); a unit out
+    // of sight is sought where it was last chased (attackLost)
+    const known = seen || alive(explicit) && !explicit.isUnit;
+    if (known && !def.defensiveOnly && (game.tickN + u.id) % 9 === 0 && !(def.air && linesUp(u))) {   // fb/heli: a line-up aircraft flies its own approach (actionAir.lineUpStep)
       const r = attackRange(game, u, def, explicit);
-      if (!hitChance(game, u, def.weapon, explicit, r)) {
+      if (!seen || !hitChance(game, u, def.weapon, explicit, r)) {
         // Pass 6: a chase deferred by the routing budget is asked again on the unit's next turn (u.chase left as it was)
-        if ((!u.goal || !u.chase || distance(u.chase, explicit) > 1.6) && chase(game, u, explicit, r) !== DEFERRED) u.chase = { x: explicit.x, z: explicit.z };
+        // fb/qamove: a member still queued for its group approach (attackOrder) waits for that route
+        if (!u.groupJob && (!u.goal || !u.chase || distance(u.chase, explicit) > 1.6) && chase(game, u, explicit, r) !== DEFERRED) u.chase = { x: explicit.x, z: explicit.z };
       } else if (u.goal && !def.air && !u.tacticalResume) stopUnit(game, u);
-    } else if (u.attack && (!explicit || explicit.hp <= 0)) { u.attack = null; stopUnit(game, u, true); }
+    } else if (u.attack && (!explicit || explicit.hp <= 0)) {
+      // fb/qamove: a member of a group approach (u.chase.approach) marches on into the target's ground, attack-moving
+      if (u.chase?.approach && u.goal) u.attack = null; else { u.attack = null; stopUnit(game, u, true); }
+    } else if (explicit && !seen && (game.tickN + u.id) % 9 === 0) attackLost(game, u, def);
     if (!def.air && !u.attack && (game.tickN + u.id) % 9 === 4) stanceStep(game, u, def);
     if (u.readyAt > game.time || (game.tickN + u.id) % 3 !== 0) continue;
     let target = seen && hitChance(game, u, def.weapon, explicit, attackRange(game, u, def, explicit)) ? explicit : null;

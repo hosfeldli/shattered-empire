@@ -430,9 +430,9 @@ namespace SE.Runtime.UI
         static string SchemeNote(List<string> reset)
         {
             string s = InputFacade.WasdScheme
-                ? "WASD: W/A/S/D pan (the arrow keys too); Q selects the units on screen (Ctrl+Q every unit); stance and withdraw move to V and X."
+                ? "WASD: W/A/S/D pan (the arrow keys too); Y selects the units on screen (Ctrl+Y every unit); stance and withdraw move to V and X."
                 : "Arrow keys: the arrows pan; A selects the units on screen (Ctrl+A every unit); S stance, W withdraw.";
-            s += " Both: F attack move, E production buildings (Ctrl+E every building), Ctrl + double-click a building selects that type everywhere.";
+            s += " Both: Q selects every unit of the selected types on screen (Ctrl+Q the whole map), F attack move, E production buildings (Ctrl+E every building), Ctrl + double-click a building selects that type everywhere.";
             s += " Switching keeps your own keys unless the new set needs them.";
             if (reset != null && reset.Count > 0) s += "\nReset to the new set (their key was taken): " + string.Join("; ", reset) + ".";
             return s;

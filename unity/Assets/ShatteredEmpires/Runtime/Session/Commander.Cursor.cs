@@ -156,11 +156,11 @@ namespace SE.Runtime.Session
         /// <summary>Unit flag: the squad is inside a structure (server actionGame unitSnapshot, bit 16384).</summary>
         const int GarrisonedFlag = 16384;
 
-        /// <summary>Server actionGarrison.canGarrison: capture-capable ground squads that are not the automatic engineers.</summary>
+        /// <summary>Server actionGarrison.canGarrison: ground squads with def.garrison (fb/qamove: no longer every capturer) that are not the automatic engineers.</summary>
         bool GarrisonEligible(int typeIndex)
         {
             var d = UnitDef(typeIndex);
-            return ProtocolDecoder.Bool(d?["capture"]) && !ProtocolDecoder.Bool(d?["auto"]) && !ProtocolDecoder.Bool(d?["air"]);
+            return ProtocolDecoder.Bool(d?["garrison"]) && !ProtocolDecoder.Bool(d?["auto"]) && !ProtocolDecoder.Bool(d?["air"]);
         }
 
         /// <summary>An own, finished, live structure with garrison places (defs BUILDINGS[type].garrison).</summary>

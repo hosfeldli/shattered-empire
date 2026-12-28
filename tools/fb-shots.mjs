@@ -138,6 +138,9 @@ for (const biome of biomes) {
   // --scenario=base (fb/baseground, 2026-12-26): your base at Tier I, II and III ('fbbase1', restaged 'fbbase2' / 'fbbase3'): the compound's
   // ground, roads, plots and edge at operational, tactical and combat zoom, per --biomes like ref (group 'baseground', about 1.5 minutes a biome)
   if (arg('scenario', '') === 'base') args.push('-battle', 'fbbase1', '-fb-only', 'baseground');
+  // --scenario=qa (fb/qamove, 2026-12-28): the order and selection checks on the 'fbqa' staging (GameBootstrap.QaChecks.cs):
+  // select like units on screen and map-wide, and a right-click capture then a Shift-queued one (FB-QA lines in the log)
+  if (arg('scenario', '') === 'qa') args.push('-battle', 'fbqa');
   if (biome) args.push(...(arg('scenario', '') === 'roads' || arg('scenario', '') === 'base' ? [] : ['-battle', 'fbref']), '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
@@ -153,6 +156,9 @@ for (const biome of biomes) {
   if (arg('extra', '')) args.push(...arg('extra', '').split(' ').filter(Boolean));
   console.log(`fb-shots: ${player} ${args.join(' ')}`);
   const run = spawn(player, args, { stdio: 'ignore' });
+  // the user's standing rule (2026-12-28): test runs open on the vertical monitor (moved, not resized, no focus taken)
+  const place = 'D:/Projects/se_scratch/fb/_tools/place-window.ps1';
+  if (existsSync(place)) spawn('powershell', ['-ExecutionPolicy', 'Bypass', '-File', place, '-ProcessId', String(run.pid)], { stdio: 'ignore' });
   const timer = setTimeout(() => { console.error('fb-shots: timed out'); run.kill(); }, 20 * 60 * 1000);
   const code = await new Promise((res) => run.on('exit', res));
   clearTimeout(timer);

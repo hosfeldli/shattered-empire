@@ -181,15 +181,17 @@ export function ownedUnits(game, civ, ids) {
 }
 
 function assign(game, u, goal, opts, path) {
-  if (u.groupJob) u.groupJob = 0;   // Pass 3: a new order replaces a queued group route (groupRouteStep)
+  // Pass 3: a new order replaces a queued group route (groupRouteStep); fb/qamove: a queued one waits behind it
+  const behind = !!(opts.queue && u.groupJob);
+  if (u.groupJob && !behind) u.groupJob = 0;
   const order = { goal, mode: opts.mode, facing: opts.facing ?? null, path, convoy: opts.convoy || 0, convoySpeed: opts.convoySpeed || 0, ...(opts.capture && { capture: opts.capture }) };
-  if (opts.queue && (u.goal || u.airOrder || u.attack || u.captureWait != null)) {
+  if (opts.queue && (u.goal || u.airOrder || u.attack || u.captureWait != null || behind)) {
     if (u.orders.length >= 8) return false;
     u.orders.push(order); return true;
   }
-  if (!opts.queue) u.orders.length = 0;
+  if (!opts.queue && !opts.job) u.orders.length = 0;   // fb/qamove: a group route's own turn keeps what was queued after it
   u.airOrder = null;
-  u.attack = null;
+  u.attack = opts.attack || null;   // fb/qamove: a group approach to an attack target keeps it (attackOrder)
   u.formation = opts.formation || 0;
   u.braced = opts.facing != null;
   u.coverAnchor = null;
@@ -413,7 +415,8 @@ function laneRoute(nav, L, P, from, to, d) {
   px = L.x; pz = L.z;
   for (let k = 0; k < last; k++) {
     run += hyp(dxBetween(px, P[k].x), P[k].z - pz); px = P[k].x; pz = P[k].z;
-    const t = run / total, q = { x: wrapX(P[k].x + o0x + (o1x - o0x) * t), z: P[k].z + o0z + (o1z - o0z) * t };
+    const t = run / total, ox = o0x + (o1x - o0x) * t, oz = o0z + (o1z - o0z) * t;
+    let q = { x: wrapX(P[k].x + ox), z: P[k].z + oz };
     if (!nav.canStand(q.x, q.z, d) || !nav.line(prev, q, d)) return null;
     path.push(q); prev = q;
   }
@@ -550,7 +553,7 @@ export function groupRouteStep(game, span = 1) {
         const u = members[i]; u.groupJob = 0;
         const pick = routeSlot(game, u, { x: take[i][1], z: take[i][2] }, reserved, job.opts, routing);
         if (!pick && job.opts.unknown) { unknownGoal(game, u, { x: job.x, z: job.z }, job.opts); continue; }   // VISION
-        if (!pick) continue;
+        if (!pick) { leftBehind(game, u, { x: job.x, z: job.z }, job.opts); continue; }   // fb/qamove
         if (!ACTION_UNITS[u.type].air) job.slots.push([pick.slot.x, pick.slot.z, ACTION_UNITS[u.type].radius]);
         assignPick(game, u, pick, job.opts);
       }
@@ -609,10 +612,59 @@ function assignPick(game, u, pick, opts) {
   return true;
 }
 
+/**
+ * fb/qamove (2026-12-28): a member whose slot search found no way there (a slot in a pocket of a crowded court, a corridor
+ * the fine stage could not thread past the members placed before it) was left standing with its old order: in the
+ * harness's capture of an enemy base, 1 to 5 of 20 to 50 members never moved. In the order's own land region it now takes
+ * the best way that exists toward the order's point (nav.routeOrNearest: the point, the nearest standable spot, the
+ * coarse corridor), as startOrder does for a single unit. Another region (a river with no bridge) is still refused with
+ * its reason. At most LEFT_MAX such routes an order (a chunk of a queued one).
+ */
+const LEFT_MAX = 24;
+function leftBehind(game, u, point, opts) {
+  const d = ACTION_UNITS[u.type], nav = game.nav;
+  if (d.air) return false;
+  const ca = nav.componentOf(tileAt(u.x, u.z), d);
+  if (ca < 0 || ca !== nav.componentOf(tileAt(point.x, point.z), d)) return false;
+  const r = bestWay(nav, u, point, d);
+  if (!r.path?.length) return false;
+  (game.navStats ??= {}).leftBehind = (game.navStats.leftBehind || 0) + 1;
+  return assign(game, u, r.goal || { x: point.x, z: point.z }, opts, r.path);
+}
+
 /** VISION: a member of an order into undiscovered ground with no route there: the nearest reachable ground toward it. */
 function unknownGoal(game, u, point, opts) {
-  const r = game.nav.routeOrNearest(u, point, ACTION_UNITS[u.type]);
+  const d = ACTION_UNITS[u.type], nav = game.nav;
+  // fb/qamove: a point this body cannot stand on (water) failed one route per member before the fallback (telemetry
+  // counted those as failed player routes); the fallback is asked at once, as route() would have failed ('goal')
+  let r = bestWay(nav, u, point, d);
+  // fb/qamove (2026-12-28): a point far out over water or on another island, beyond the rings nav.fallback searches,
+  // gave no way at all: the member took the point as its goal with an empty path and never moved (24 of 25 units in
+  // the harness's clicks on undiscovered sea). It now heads for the furthest ground of its own region on the straight
+  // line toward the point (the shore that way), as a player expects
+  if (!r.path?.length && !d.air) { const s = shoreToward(game, u, point, d); if (s) r = s; }
   return assign(game, u, r.goal || { x: point.x, z: point.z }, opts, r.path || []);
+}
+/** nav.routeOrNearest, without first routing to a point this body cannot stand on (route() fails it at once: 'goal'). */
+function bestWay(nav, u, point, d) {
+  if (!d.air && !nav.canStand(point.x, point.z, d)) { nav.lastFail = 'goal'; return nav.fallback(u, point, d); }
+  return nav.routeOrNearest(u, point, d);
+}
+const SHORE_STEP = .75, SHORE_SAMPLES = 160;
+function shoreToward(game, u, point, d) {
+  const nav = game.nav, ca = nav.componentOf(tileAt(u.x, u.z), d);
+  if (ca < 0) return null;
+  const dx = dxBetween(u.x, point.x), dz = point.z - u.z, len = hyp(dx, dz);
+  if (len < 1) return null;
+  const n = Math.min(SHORE_SAMPLES, Math.ceil(len / SHORE_STEP));
+  let best = null;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, x = wrapX(u.x + dx * t), z = u.z + dz * t, tile = tileAt(x, z);
+    if (tile >= 0 && nav.componentOf(tile, d) === ca && nav.canStand(x, z, d)) best = { x, z };
+  }
+  if (!best || distance(u, best) < 1) return null;
+  const path = nav.route(u, best, d);
+  return path?.length ? { path, goal: best } : null;
 }
 
 /**
@@ -666,8 +718,14 @@ export function standPoint(game, point, ground) {
 // slot: two members whose lines to their slots cross always swap for a shorter total (triangle inequality), so passes
 // until nothing improves leave no crossing pair. Bounded passes, deterministic, O(n^2) a pass, no allocation. The slot
 // order (front row first, routed first) is kept: only which member takes which slot changes.
-const UNCROSS_PASSES = 6;
-export function uncrossSlots(units, pts) {
+// fb/qamove (2026-12-28, move-scenarios overlap: river 33 -> 158, rubble 234 -> 405 once the exchange came in): a swap
+// between two ranks gave a member further back the slot in the rank ahead, so it had to overtake the other on the way,
+// and where the group funnels (a bridge, a gap in rubble, a breach) the two drove through each other. Members of one rank
+// still swap freely (the sideways crossings are the tangle); across ranks a swap is taken only when the member given the
+// forward slot is not more than UNCROSS_BEHIND behind the other along the line of travel (rows[i]: the rank of slot i,
+// front first; along(u): u's position along the line of travel). Without rows: every swap, as before.
+const UNCROSS_PASSES = 6, UNCROSS_BEHIND = .3;
+export function uncrossSlots(units, pts, rows = null, along = null) {
   const n = units.length;
   if (n < 2) return 0;
   const d = (u, p) => hyp(dxBetween(u.x, p.x), p.z - u.z);
@@ -677,6 +735,8 @@ export function uncrossSlots(units, pts) {
     for (let i = 0; i < n - 1; i++) {
       for (let j = i + 1; j < n; j++) {
         const a = units[i], b = units[j], pa = pts[i], pb = pts[j];
+        // slot i is in the rank ahead of slot j's (i < j, ranks front first): b would take the forward slot
+        if (rows && rows[i] !== rows[j] && along(b) < along(a) - UNCROSS_BEHIND) continue;
         if (d(a, pb) + d(b, pa) < d(a, pa) + d(b, pb) - 1e-6) { units[i] = b; units[j] = a; changed = true; swaps++; }
       }
     }
@@ -734,10 +794,17 @@ function moveGroupBatched(game, group, point, opts) {
     const side = (i % cols - (width - 1) * .5) * spacing, forward = ((rows - 1) * .5 - row) * spacing;
     pts[i] = { x: point.x + sideX * side + fx * forward, z: point.z + sideZ * side + fz * forward };
   }
-  uncrossSlots(ground, pts);   // fb/polishmove
+  const ranks = new Array(ground.length);
+  for (let i = 0; i < ground.length; i++) ranks[i] = Math.floor(i / cols);
+  uncrossSlots(ground, pts, ranks, along);   // fb/polishmove; fb/qamove: no overtaking across ranks
   for (let i = 0; i < ground.length; i++) {
     const u = ground[i], p = pts[i];
     // Pass 6: an AI's order also queues its further members once the tick's routing budget is spent (one placed first)
+    // fb/qamove: a busy member of a large queued order (on its way, or still waiting on an earlier group route) takes the
+    // order into its queue at once, with no route now (it is routed when taken up: startOrder). Deferred into a job, it
+    // took it only when the job reached it, after any order queued in the meantime: a Shift-click pair of captures ran
+    // in the wrong order for most of the group, and a member waiting on an earlier route lost that route's order.
+    if (defer && opts.queue && (u.groupJob || u.goal || u.airOrder || u.attack || u.captureWait != null)) { if (assign(game, u, p, orderOpts, null)) placed++; continue; }
     if (defer && (placed && i >= GROUP_ROUTE.now || ai && spent.n >= GROUP_ROUTE.aiTick || ai && placed && game.nav.budgetLeft() <= 0)) { defer.push([u.id, p.x, p.z]); continue; }
     spent.n++;
     // a crowded destination (a base court, a bridgehead) widens the slot search instead of leaving the unit behind
@@ -747,8 +814,9 @@ function moveGroupBatched(game, group, point, opts) {
   }
   if (defer?.length) {
     const id = game.nextGroupJob = (game.nextGroupJob || 0) + 1;
-    for (const [uid] of defer) game.units.get(uid).groupJob = id;
-    game.groupJobs.push({ id, x: point.x, z: point.z, opts: { ...orderOpts }, rest: defer, slots, failed: routing.failed, leads: routing.leads.slice() });
+    // fb/qamove: what a deferred member had queued belongs to the order this one replaces (a queued job keeps it)
+    for (const [uid] of defer) { const m = game.units.get(uid); m.groupJob = id; if (!opts.queue) m.orders.length = 0; }
+    game.groupJobs.push({ id, x: point.x, z: point.z, opts: { ...orderOpts, job: 1 }, rest: defer, slots, failed: routing.failed, leads: routing.leads.slice() });
     placed += defer.length;   // reported as placed: each is routed within a few ticks (or left where it is)
   }
   for (let i = 0; i < air.length; i++) {
@@ -764,6 +832,12 @@ function moveGroupBatched(game, group, point, opts) {
   if (opts.unknown) {
     for (const u of left) if (unknownGoal(game, u, point, orderOpts)) placed++;
     return { placed, blocked: group.length - placed };
+  }
+  // fb/qamove: members with no slot route take the best way toward the point in its region (leftBehind)
+  if (left.length) {
+    let tries = 0, k = 0;
+    for (const u of left) { if (tries++ < LEFT_MAX && leftBehind(game, u, point, orderOpts)) placed++; else left[k++] = u; }
+    left.length = k;
   }
   // NAV_BRIDGES (2026-11-18): say why vehicles stayed behind when only a road (a bridge) would let them through
   let crossing = 0;
@@ -887,11 +961,13 @@ export function chase(game, u, target, range) {
   if (f && game.tickN - f.tick < CHASE_BACKOFF && (f.x - target.x) ** 2 + (f.z - target.z) ** 2 < 1 && (f.ux - u.x) ** 2 + (f.uz - u.z) ** 2 < 1) return;
   if (f && f.hard && game.tickN - f.tick < CHASE_HARD_BACKOFF && (f.x - target.x) ** 2 + (f.z - target.z) ** 2 < CHASE_HARD_NEAR2 && (f.ux - u.x) ** 2 + (f.uz - u.z) ** 2 < CHASE_HARD_UNIT2) return;
   u.chaseFail = null;
-  const a = Math.atan2(dxBetween(target.x, u.x), u.z - target.z);
+  // fb/qamove: members chasing one target from the same side spread over a band of stand-off spots (by id) instead of
+  // all taking the same five and shoving for them
+  const a = Math.atan2(dxBetween(target.x, u.x), u.z - target.z) + ((u.id % 7) - 3) * .07, k = range * (.64 + (u.id % 5) * .04);
   const angles = [0, .55, -.55, 1.08, -1.08];
   let hard = false;
   for (const delta of angles) {
-    const p = { x: wrapX(target.x + Math.sin(a + delta) * range * .72), z: target.z + Math.cos(a + delta) * range * .72 };
+    const p = { x: wrapX(target.x + Math.sin(a + delta) * k), z: target.z + Math.cos(a + delta) * k };
     const spot = game.nav.nearest(p, d, .50);
     if (!spot || !d.air && !game.nav.clearShot(spot, target)) continue;
     const path = budgetRoute(game, u, u, spot, d);
@@ -901,6 +977,46 @@ export function chase(game, u, target, range) {
     return;
   }
   u.chaseFail = { tick: game.tickN, x: target.x, z: target.z, ux: u.x, uz: u.z, hard };
+}
+
+/**
+ * fb/qamove (2026-12-28, user: "Moving large groups of units will often result in them not moving or only a few moving,
+ * especially with objective moves"). A player's right-click on an enemy unit or structure ({c:'attack'}) used to leave
+ * every member to find its own way: each chased the target on its own combat turn (one in nine ticks), only while the
+ * target was in sight that tick, through the routing budget, to the same five stand-off spots. In a 30-minute match
+ * replay, 186 units ordered onto a guard post 18 away: 17 % moved in the first 2 s; the post dropped out of sight for 2 s
+ * after the order and nobody moved at all in that time. Members further than ATTACK_GROUP from the target now march
+ * there as one group order (moveGroup: shared, queued routes and formation slots round the target, mode assault) with
+ * the attack kept: on the way each stops where it can hit (actionCombat), and closes in itself once at its slot. A
+ * member's u.chase marks the approach ({x, z, approach}): it does not chase on its own while marching, and goes on into
+ * the target's ground if the target falls first. Returns the members that got the approach.
+ */
+export const ATTACK_GROUP = Object.freeze({ far: 6, min: 2 });
+export function attackOrder(game, group, target) {
+  const far = group.filter((u) => !ACTION_UNITS[u.type].air && distance(u, target) > ATTACK_GROUP.far);
+  for (const u of group) u.chase = { x: target.x, z: target.z };   // what it saw: where to look if it is lost (attackLost)
+  if (far.length < ATTACK_GROUP.min) return 0;
+  const r = moveGroup(game, far, { x: target.x, z: target.z }, { mode: 'assault', attack: target.id });
+  if (r.error) return 0;
+  for (const u of far) if (u.attack === target.id && (u.goal || u.groupJob)) u.chase = { x: target.x, z: target.z, approach: 1 };
+  return r.placed || 0;
+}
+
+/**
+ * fb/qamove: a unit whose attack target is an enemy unit out of sight (actionCombat, on its combat turn) goes to where it
+ * last chased it (u.chase); there, the target still unseen, the attack is dropped and it holds there. A unit with no
+ * such spot (an attack set without a chase) waits for the target to show, as before.
+ */
+export function attackLost(game, u, def) {
+  const c = u.chase;
+  if (!c || def.air || u.groupJob || u.goal) return;
+  if (distance(u, c) > 1.2 + def.radius) {
+    const spot = game.nav.nearest(c, def, .9);
+    const path = spot && budgetRoute(game, u, u, spot, def);
+    if (path === DEFERRED) return;
+    if (path?.length) { startOrder(game, u, { goal: spot, mode: 'assault', path }); return; }
+  }
+  u.attack = null; u.chase = null;
 }
 
 // Scale Phase 2, round 2: activity tiers. A ground unit cruising along its route in quiet country (no other side's unit

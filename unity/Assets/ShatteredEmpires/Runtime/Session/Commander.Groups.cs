@@ -30,7 +30,7 @@ namespace SE.Runtime.Session
         }
 
         // ------------------------------------------------------------------ selection hotkeys (§19-21)
-        // select_local (Arrow A / WASD Q): your units on screen; with Ctrl every unit you own. select_production (E):
+        // select_local (Arrow A / WASD Y): your units on screen; with Ctrl every unit you own. select_production (E):
         // every finished production building; with Ctrl every building you own. Shift adds to the selection. Keys come
         // from the remappable action table (InputFacade), which already ignores them while a text field has focus.
 
@@ -47,7 +47,7 @@ namespace SE.Runtime.Session
         readonly HashSet<string> buildingTypeScratch = new HashSet<string>();
 
         /// <summary>
-        /// select_type (Arrow Q / WASD Y): every unit of ours whose type matches one of the selected units, inside the
+        /// select_type (Q in both schemes): every unit of ours whose type matches one of the selected units, inside the
         /// camera view (or map-wide). With only buildings selected, the same for their building types. Shift keeps the
         /// current selection; otherwise the selection is replaced. Returns how many units and buildings are selected.
         /// </summary>

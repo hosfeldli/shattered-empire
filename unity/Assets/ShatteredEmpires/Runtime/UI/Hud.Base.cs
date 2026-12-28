@@ -687,11 +687,11 @@ namespace SE.Runtime.UI
         int GarrisonCapacity(string buildingType) => ProtocolDecoder.Int(Defs?["BUILDINGS"]?[buildingType]?["garrison"]);
         int FiringSlots(string buildingType) => ProtocolDecoder.Int(Defs?["BUILDINGS"]?[buildingType]?["firingSlots"]);
 
-        /// <summary>Capture-capable infantry squads (defs UNITS capture:true, not auto) may garrison.</summary>
+        /// <summary>Squads with defs UNITS garrison:true (not auto) may garrison (server actionGarrison.canGarrison).</summary>
         bool CanGarrison(string unitType)
         {
             var d = Defs?["UNITS"]?[unitType];
-            return ProtocolDecoder.Bool(d?["capture"]) && !ProtocolDecoder.Bool(d?["auto"]);
+            return ProtocolDecoder.Bool(d?["garrison"]) && !ProtocolDecoder.Bool(d?["auto"]);
         }
 
         int OccupantCount(int buildingId) => session.Structures.Buildings.TryGetValue(buildingId, out var b) ? b.Garrison?.Length ?? 0 : 0;

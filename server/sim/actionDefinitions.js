@@ -142,7 +142,7 @@ function unit(key, facility, tier, materials, energy, capacity, extra = {}) {
     cost: cost(materials, energy), capacity, time: old.time, hp: old.hp, atk: old.atk, def: old.def,
     vision: old.vision * 1.55 + 1, speed: old.speed * (old.air ? 1.27 : .92), range: old.range * 1.17 + .45,
     radius: old.move === 'infantry' ? .139 : old.air ? .14 : old.move === 'tracked' ? .235 : .193,
-    weapon: UNIT_WEAPON[key], antiBuilding: old.vsBuildings || (old.move === 'infantry' && old.cat !== 'artillery' ? .38 : old.move === 'wheeled' ? .60 : 1), capture: old.move === 'infantry' && old.cat !== 'artillery',
+    weapon: UNIT_WEAPON[key], antiBuilding: old.vsBuildings || (old.move === 'infantry' && old.cat !== 'artillery' ? .38 : old.move === 'wheeled' ? .60 : 1), capture: old.move === 'infantry', garrison: old.move === 'infantry' && old.cat !== 'artillery',
     ...extra,
   };
 }
@@ -191,7 +191,7 @@ export const ACTION_UNITS = {
   // launches a quadcopter (repair_drone below) onto hurt friendly vehicles, grounded aircraft and structures within its
   // leash (6), which hovers over each welding 5 HP/s. Saves and replays: a truck becomes a team (persist.js).
   repair_drone_team: unit('repair_drone_team', 'heavy_weapons', 2, 140, 35, 3, { name: 'Repair Drone Team', glyph: 'RD', ability: 'repair', passive: true,
-    droneTeam: true, time: 21, atk: 3, range: 2.2, weapon: 'carbine', defensiveOnly: true, capture: false, antiBuilding: .2,
+    droneTeam: true, time: 21, atk: 3, range: 2.2, weapon: 'carbine', defensiveOnly: true, garrison: false, antiBuilding: .2,
     desc: 'A three-man team that flies a repair quadcopter onto damaged friendly vehicles, grounded aircraft and structures within 6, welding 5 HP/s. Small arms and anti-air can shoot the drone down; the team relaunches after 25 s.' }),
   // the team's quadcopter: not trained (auto), launched and flown by its team (repairDrones.droneFly); 40 HP, no weapon,
   // half damage from small arms (actionCombat.weaponVs) and x2 from anti-aircraft fire

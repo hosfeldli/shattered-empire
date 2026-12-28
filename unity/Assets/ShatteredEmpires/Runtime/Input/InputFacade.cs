@@ -29,7 +29,7 @@ namespace SE.Runtime.Input
         /// <remarks>
         /// Two complete default sets (Settings › Controls › Camera keys). Arrow keys (the default): the arrows pan,
         /// A selects the units on screen (Ctrl+A every unit), the orders keep natural letters (S stance, W withdraw)
-        /// and attack move is F. WASD: W/A/S/D pan, Q selects (Ctrl+Q every unit), and the orders that would collide
+        /// and attack move is F. WASD: W/A/S/D pan, Y selects (Ctrl+Y every unit), Q like units in both schemes, and the orders that would collide
         /// move to V and X. Both: F attack move (it flips a battle line only while one is drawn), E production
         /// buildings (Ctrl+E every building). In the WASD scheme the arrows pan too (unless one is bound to an order).
         /// </remarks>
@@ -51,8 +51,8 @@ namespace SE.Runtime.Input
             new ActionDef { Id = "group_7", Label = "Control group 7 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha7 },
             new ActionDef { Id = "group_8", Label = "Control group 8 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha8 },
             new ActionDef { Id = "group_9", Label = "Control group 9 (Ctrl: assign; Ctrl+Shift: add the selection; Shift: add the group to the selection)", Default = KeyCode.Alpha9 },
-            new ActionDef { Id = "select_local", Label = "Select your units on screen (Ctrl: every unit; Shift adds)", Default = KeyCode.A, Wasd = KeyCode.Q },
-            new ActionDef { Id = "select_type", Label = "Select every unit on screen of the selected units' types (Ctrl: whole map; Shift adds)", Default = KeyCode.Q, Wasd = KeyCode.Y },
+            new ActionDef { Id = "select_local", Label = "Select your units on screen (Ctrl: every unit; Shift adds)", Default = KeyCode.A, Wasd = KeyCode.Y },
+            new ActionDef { Id = "select_type", Label = "Select every unit on screen of the selected units' types (Ctrl: whole map; Shift adds)", Default = KeyCode.Q, Wasd = KeyCode.Q },   // fb/qamove (user: "ctrl + q doesn't select all like units"): Q selects like units in both schemes; WASD select-on-screen moved to Y
             new ActionDef { Id = "select_production", Label = "Select every production building (Ctrl: every building; Shift adds)", Default = KeyCode.E },
             new ActionDef { Id = "attack", Label = "Attack move, then click (twice: units on screen; Ctrl: whole army)", Default = KeyCode.F },
             new ActionDef { Id = "stance", Label = "Cycle stance: aggressive, defensive, hold fire", Default = KeyCode.S, Wasd = KeyCode.V },
@@ -102,7 +102,7 @@ namespace SE.Runtime.Input
         // actions whose default lands on a key the player already gave to another action start unbound instead.
         // 2026-12-12 (v7): the performance readout (F3) became a rebindable action (it was hard-wired, and F10 also hid it).
         // 2026-12-23 (v8): select the selected units' types on screen (Arrow Q / WASD Y).
-        const int BindingVersion = 8;
+        const int BindingVersion = 9;
         static readonly string[] V6Actions = { "camera_1", "camera_2", "camera_3", "camera_4", "idle_units", "event_log", "toggle_hud" };
         static readonly string[] V7Actions = { "diagnostics" };
         static readonly string[] V8Actions = { "select_type" };
@@ -127,8 +127,19 @@ namespace SE.Runtime.Input
             if (saved < 6) PinNewActions(V6Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             PinNewActions(V7Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
             PinNewActions(V8Actions, SE.Runtime.App.GameSettings.WasdCameraKeys);
+            if (saved < 9) UnpinSelectType();
             PlayerPrefs.SetInt("se.keys.version", BindingVersion);
             PlayerPrefs.Save();
+        }
+
+        /// <summary>v9 (fb/qamove): Q is select_type in both schemes now. A select_type left unbound by an earlier pin (None)
+        /// gets Q back unless one of the player's own binds holds Q.</summary>
+        static void UnpinSelectType()
+        {
+            if (!PlayerPrefs.HasKey("se.key.select_type") || PlayerPrefs.GetInt("se.key.select_type", 0) != (int)KeyCode.None) return;
+            foreach (var a in Actions)
+                if (a.Id != "select_type" && PlayerPrefs.HasKey("se.key." + a.Id) && (KeyCode)PlayerPrefs.GetInt("se.key." + a.Id, 0) == KeyCode.Q) return;
+            PlayerPrefs.DeleteKey("se.key.select_type");
         }
 
         /// <summary>v5: keep every custom bind; pin the moved attack key and the new select keys where they would collide.</summary>
@@ -165,6 +176,9 @@ namespace SE.Runtime.Input
                     { PlayerPrefs.SetInt("se.key." + id, (int)KeyCode.None); break; }
             }
         }
+
+        /// <summary>fb/qamove: in-player checks only (GameBootstrap.QaChecks.cs): Shift reads as held while set (a Shift-queued click).</summary>
+        public static bool DevShift;
 
         /// <summary>True when the WASD camera scheme is chosen (Settings › Controls › Camera keys; default: Arrow keys).</summary>
         public static bool WasdScheme
@@ -369,7 +383,7 @@ namespace SE.Runtime.Input
         public static bool MiddleHeld => M != null && M.middleButton.isPressed;
         public static bool MiddleDown => M != null && M.middleButton.wasPressedThisFrame;
         public static Vector2 MouseDelta => M != null ? M.delta.ReadValue() : Vector2.zero;
-        public static bool Shift => !Typing && K != null && (K.leftShiftKey.isPressed || K.rightShiftKey.isPressed);
+        public static bool Shift => DevShift || !Typing && K != null && (K.leftShiftKey.isPressed || K.rightShiftKey.isPressed);
         public static bool Ctrl => !Typing && K != null && (K.leftCtrlKey.isPressed || K.rightCtrlKey.isPressed);
         public static bool Alt => !Typing && K != null && (K.leftAltKey.isPressed || K.rightAltKey.isPressed);
         static bool HeldRaw(KeyCode k) => K != null && Map(k) is Key key && key != Key.None && K[key].isPressed;
@@ -412,7 +426,7 @@ namespace SE.Runtime.Input
         public static bool MiddleHeld => UnityEngine.Input.GetMouseButton(2);
         public static bool MiddleDown => UnityEngine.Input.GetMouseButtonDown(2);
         public static Vector2 MouseDelta => new Vector2(UnityEngine.Input.GetAxis("Mouse X"), UnityEngine.Input.GetAxis("Mouse Y")) * 10f;
-        public static bool Shift => !Typing && (UnityEngine.Input.GetKey(KeyCode.LeftShift) || UnityEngine.Input.GetKey(KeyCode.RightShift));
+        public static bool Shift => DevShift || !Typing && (UnityEngine.Input.GetKey(KeyCode.LeftShift) || UnityEngine.Input.GetKey(KeyCode.RightShift));
         public static bool Ctrl => !Typing && (UnityEngine.Input.GetKey(KeyCode.LeftControl) || UnityEngine.Input.GetKey(KeyCode.RightControl));
         public static bool Alt => !Typing && (UnityEngine.Input.GetKey(KeyCode.LeftAlt) || UnityEngine.Input.GetKey(KeyCode.RightAlt));
         static bool HeldRaw(KeyCode k) => UnityEngine.Input.GetKey(k);
