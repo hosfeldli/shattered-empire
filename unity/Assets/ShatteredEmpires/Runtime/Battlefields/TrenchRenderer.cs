@@ -413,6 +413,7 @@ namespace SE.Runtime.Battlefields
         public void Build(TrenchRecord[] trenches)
         {
             if (!world.Ready) return;
+            long d0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var g = world.Grid;
             if (epoch != world.Epoch)
             {
@@ -445,7 +446,21 @@ namespace SE.Runtime.Battlefields
             foreach (var kv in nodes) if (kv.Value.Stamp != stamp) stale.Add(kv.Key);
             foreach (int tile in stale) { int group = nodes[tile].Chunk; dirtyChunks.Add(group); Leave(group, tile); nodes.Remove(tile); pending.Remove(tile); groundKeys.Remove(tile); }
             if (stale.Count > 0) detailsDirty = true;
+            NoteDiag(0, d0);
         }
+
+        /// <summary>fb/lateperf diagnostics (soak JSON "worksMs"): sum and max ms of Build, one node build, one group join, the
+        /// detail collection. Reset by the soak harness each window.</summary>
+        public static readonly double[] Diag = new double[8];
+        static void NoteDiag(int k, long t0)
+        {
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            Diag[k] += ms; if (ms > Diag[k + 1]) Diag[k + 1] = ms;
+        }
+
+        double overrunMs;
+        /// <summary>fb/lateperf: the most pump time carried over to later frames (ms), so the works never stall for long.</summary>
+        public double MaxOverrunMs = 24;
 
         /// <summary>Node rebuilds still queued by <see cref="Build"/>.</summary>
         public int Pending => pending.Count;
@@ -526,6 +541,11 @@ namespace SE.Runtime.Battlefields
         public bool Pump(double budgetMs)
         {
             if (pending.Count == 0 && dirtyChunks.Count == 0 && !detailsDirty) return false;
+            // fb/lateperf (2026-12-27): one node and one group are always done, and one can take several ms; the time spent over
+            // the frame's budget is repaid from the next frames' budgets, so a standing backlog under steady shelling costs about
+            // the budget per frame on average instead of the slowest piece every frame
+            if (overrunMs > 0) { overrunMs -= budgetMs; if (overrunMs > 0) return false; }
+            overrunMs = 0;
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             long limit = start + (long)(budgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
             long nodeLimit = start + (long)(budgetMs * NodeShare * System.Diagnostics.Stopwatch.Frequency / 1000.0);
@@ -558,8 +578,10 @@ namespace SE.Runtime.Battlefields
                     pumped.Add(tile);
                     if (!nodes.TryGetValue(tile, out var geo) || !byTile.TryGetValue(tile, out var t)) continue;
                     geo.Key = pending[tile];
+                    long n0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     BuildNode(geo, tile, t);
                     geo.Bake();
+                    NoteDiag(2, n0);
                     geo.Built = true;
                     int group = GroupOf(tile);
                     dirtyChunks.Add(group);
@@ -585,7 +607,9 @@ namespace SE.Runtime.Battlefields
                 {
                     if (pumped.Count > 0 && System.Diagnostics.Stopwatch.GetTimestamp() > limit) break;
                     pumped.Add(group);
+                    long a0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     Assemble(group);
+                    NoteDiag(4, a0);
                 }
                 foreach (int group in pumped) dirtyChunks.Remove(group);
             }
@@ -623,6 +647,9 @@ namespace SE.Runtime.Battlefields
             double tick = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             long b3 = System.Diagnostics.Stopwatch.GetTimestamp();
             LastPumpMs[0] = (b1 - start) * tick; LastPumpMs[1] = (b2 - b1) * tick; LastPumpMs[2] = (b3 - b2) * tick;
+            Diag[6] += LastPumpMs[2]; if (LastPumpMs[2] > Diag[7]) Diag[7] = LastPumpMs[2];
+            double over = (b3 - start - (limit - start)) * tick;
+            if (over > 0 && !PerfFlags.LegacyTrenchPump) overrunMs = Math.Min(MaxOverrunMs, over);
             return true;
         }
 
