@@ -2,7 +2,7 @@
 // actionAI.developBases. Every purchase goes through the player commands (game.command), so the server's rules apply.
 // One purchase per call, a reserve kept for production; deterministic (ordered scans only).
 import { ACTION_BUILDINGS, ACTION_UNITS, CENTRE_TURRET, PERIMETER_COST, PERIMETER_POST } from './actionDefinitions.js';
-import { ugOf } from './actionUnitUpgrades.js';
+import { ugLevel } from './actionUnitUpgrades.js';
 import { headquarters, slotTurretBlock } from './actionBases.js';
 import { DEFENCE_SLOTS, GATE_SLOTS } from './defenceSlots.js';   // fb/turrets
 import { airThreat, pictureCounts } from './actionAIComposition.js';   // aicomp (2026-12-21): the enemy mix the AI has seen
@@ -26,8 +26,8 @@ export function choosePath(p, observed, other) {
 }
 
 /**
- * One upgrade decision: engineers at the main base, perimeter paths, the line of the unit type it fields most, the
- * centre turret when attacked, production building levels when rich.
+ * One upgrade decision: engineers at the main base, perimeter paths, the upgrade of the unit types it fields most (the
+ * one that answers what it faces first), the centre turret when attacked, production building levels when rich.
  */
 export function aiUpgrades(game, civ, bases, own, observed, p) {
   // the reserve keeps what the field works have saved up (AI_WORKS wallet) out of reach: defenses come first
@@ -37,17 +37,12 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
   if (game.time < 600) { keep.materials += 250; keep.energy += 60; }   // the opening goes to the army and the works
   const cmd = (c) => !game.command(civ.id, c).error;
   const mine = [...game.buildings.values()].filter((b) => b.owner === civ.id && b.done);
-  // 1. engineers at the main bases (R49: the engineer lines at the headquarters): vests and power tools first, then field fortification
+  // 1. engineers at the main bases (fb/upgrade1: their one upgrade, Power Tools, at the headquarters)
+  const eng = ACTION_UNITS.engineer.upgrade;
   for (const s of bases.slice(0, 2)) {
     const hq = headquarters(game, s);
-    if (!hq?.done || hq.upg) continue;
-    const levels = ugOf(hq, 'engineer'), lines = ACTION_UNITS.engineer.upgrades;
-    for (const k of ENGINEER_ORDER) {
-      const level = (levels[k] | 0) + 1;
-      if (level > 3 || level > (s.tier || 1) || level > civ.age + 1 || !has(civ, lines[k].tiers[level - 1].cost, keep)) continue;
-      if (cmd({ c: 'unitUpgrade', id: hq.id, unit: 'engineer', line: k })) return 'engineer';
-      break;
-    }
+    if (!eng || !hq?.done || hq.upg || ugLevel(hq, 'engineer') || !has(civ, eng.cost, keep)) continue;
+    if (cmd({ c: 'unitUpgrade', id: hq.id, unit: 'engineer' })) return 'engineer';
   }
   // 2. perimeter turrets: a path answering what it sees, then deeper
   for (const s of bases) {
@@ -67,33 +62,23 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
     if (!turrets.length || turrets.length >= SLOT_TURRETS || turrets.some((t) => !t.done || !t.path || t.project || t.upg) || !has(civ, PERIMETER_POST.cost, keep)) continue;
     for (const slot of SLOT_ORDER) if (!slotTurretBlock(game, civ, s, slot)) { if (cmd({ c: 'perimeterTurret', site: s.id, slot })) return 'perimeter'; break; }
   }
-  // 3. R49: for the unit types it fields most, the line that answers what it faces (lineScore), at the building that made most
+  // 3. fb/upgrade1: for the unit types it fields (three or more), their one upgrade at the building that made most of
+  // them; the types in order of how many it fields times how well the upgrade answers what it faces (upgradeScore: against
+  // the Blight the rifle squads' Flamethrowers come first)
   const count = new Map(), maker = new Map(), need = needs(game, observed, p);
   for (const u of own) {
-    if (!ACTION_UNITS[u.type]?.upgrades) continue;
+    if (!ACTION_UNITS[u.type]?.upgrade) continue;
     count.set(u.type, (count.get(u.type) || 0) + 1);
     if (u.src) { const k = u.type + ':' + u.src; maker.set(k, (maker.get(k) || 0) + 1); }
   }
-  const types = [...count.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([t]) => t);
+  const worth = (t, n) => n * (.5 + upgradeScore(ACTION_UNITS[t].upgrade, need));
+  const types = [...count.entries()].filter(([, n]) => n >= 3).sort((a, b) => worth(b[0], b[1]) - worth(a[0], a[1]) || (a[0] < b[0] ? -1 : 1)).map(([t]) => t);
   for (const type of types) {
     const d = ACTION_UNITS[type];
-    const hosts = mine.filter((b) => ACTION_BUILDINGS[b.type].trains?.includes(type) && !b.upg && ugOf(b, type).some((v) => (v | 0) < 3))
+    if (d.tier > civ.age + 1 || !has(civ, d.upgrade.cost, keep)) continue;
+    const hosts = mine.filter((b) => ACTION_BUILDINGS[b.type].trains?.includes(type) && !b.upg && !ugLevel(b, type))
       .sort((a, b) => (maker.get(type + ':' + b.id) || 0) - (maker.get(type + ':' + a.id) || 0) || a.id - b.id);
-    const b = hosts[0];
-    if (!b) continue;
-    const levels = ugOf(b, type);
-    let best = -1, bestScore = 0;
-    for (let k = 0; k < d.upgrades.length; k++) {
-      const level = (levels[k] | 0) + 1;
-      if (level > 3 || Math.max(level, d.tier) > civ.age + 1) continue;
-      // a line already started is worth finishing (each level builds on the last); deeper levels cost more, so slightly less
-      const score = lineScore(d.upgrades[k], need) * (1 + .25 * (levels[k] | 0)) - .05 * k;
-      if (score > bestScore) { bestScore = score; best = k; }
-    }
-    if (best < 0) continue;
-    const spec = d.upgrades[best].tiers[levels[best] | 0];
-    if (!has(civ, spec.cost, keep)) continue;
-    if (cmd({ c: 'unitUpgrade', id: b.id, unit: type, line: best })) return 'unit';
+    if (hosts[0] && cmd({ c: 'unitUpgrade', id: hosts[0].id, unit: type })) return 'unit';
   }
   // 4. the centre turret, when a base is attacked (or the stock overflows)
   for (const s of bases) {
@@ -113,8 +98,6 @@ export function aiUpgrades(game, civ, bases, own, observed, p) {
   return null;
 }
 
-// R49: the engineer lines in the AI's order (vests, power tools, field fortification, smocks)
-const ENGINEER_ORDER = [0, 2, 1, 3];
 const ARMOURED = new Set(['wheeled', 'tracked']);
 
 /**
@@ -152,9 +135,9 @@ function needs(game, observed, p) {
   };
 }
 
-/** How well an upgrade line answers the needs: its first level's mechanics, each counting toward one need. */
-function lineScore(line, need) {
-  const t = line.tiers[2] || line.tiers[0];
+/** How well a unit's upgrade answers the needs: its mechanics, each counting toward one need. */
+function upgradeScore(spec, need) {
+  const t = spec?.mech || {};
   let s = 0;
   const vs = t.vs || {}, res = t.res || {};
   if (vs.inf || t.grenade || t.coax || t.snipe || t.suppOut || t.blast || t.shell) s += need.inf;

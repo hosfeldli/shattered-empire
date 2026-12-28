@@ -34,14 +34,13 @@ test('four units per production building, militia and scout buggies at the headq
   assert.ok(B.heavy_weapons.trains.includes('repair_drone_team') && B.advanced_lab.trains.includes('missile_battery'));
   const homed = new Set(Object.values(B).flatMap((d) => d.trains || []));
   for (const [key, d] of Object.entries(ACTION_UNITS)) if (!d.auto) assert.ok(homed.has(key), `${key} has a building`);
-  // R49: every trainable unit (and the engineers) has four upgrade lines of three levels, each level with a description
+  // fb/upgrade1 (2026-12-28): every trainable unit (and the engineers) has exactly one upgrade with one level: a name, a
+  // short description, a price above the unit's own, a research time and at least one mechanic
   for (const key of [...homed, 'engineer']) {
-    const lines = ACTION_UNITS[key].upgrades;
-    assert.equal(lines?.length, 4, key);
-    for (const u of lines) {
-      assert.ok(u.name && u.tiers.length === 3 && u.tiers.every((t) => t.d && t.cost.materials > 0 && t.time > 0), key + ' ' + u.key);
-      assert.ok(u.tiers[0].cost.materials < u.tiers[2].cost.materials);
-    }
+    const d = ACTION_UNITS[key], u = d.upgrade;
+    assert.ok(u && !d.upgrades, key);
+    assert.ok(u.name && u.desc && u.desc.length <= 140 && u.time > 0 && Object.keys(u.mech).length > 0, key);
+    assert.ok(u.cost.materials >= d.cost.materials, key + ' costs more than the unit');
   }
   const g = create(); rich(g, 0);
   const hq = hqOf(g), barracks = addFacility(g, g.civs[0], g.sites[0], 'barracks', openSlots(g, g.sites[0])[0], { instant: true });
@@ -75,25 +74,26 @@ test('unit upgrades are per building, change how the unit plays and show on it',
   const a = addFacility(g, civ, site, 'motor_works', s0, { instant: true }), b = addFacility(g, civ, site, 'motor_works', s1, { instant: true });
   const res = { ...civ.res };
   assert.ok(!g.command(0, { c: 'unitUpgrade', id: a.id, unit: 'tank' }).error);
-  assert.equal(res.materials - civ.res.materials, ACTION_UNITS.tank.upgrades[0].tiers[0].cost.materials);
+  assert.equal(res.materials - civ.res.materials, ACTION_UNITS.tank.upgrade.cost.materials);
   assert.equal(g.command(0, { c: 'unitUpgrade', id: a.id, unit: 'armored_car' }).code, 'busy', 'one upgrade at a time per building');
   assert.equal(g.command(0, { c: 'unitUpgrade', id: a.id, unit: 'rifle_squad' }).code, 'unit');
-  productionStep(g, 25);
-  assert.deepEqual(a.ug.tank, [1, 0, 0, 0]);
+  productionStep(g, ACTION_UNITS.tank.upgrade.time + 1);
+  assert.equal(a.ug.tank, 1);
+  assert.equal(g.command(0, { c: 'unitUpgrade', id: a.id, unit: 'tank' }).code, 'max', 'one level: nothing more to buy');
   const t1 = g.spawn(civ, 'tank', a, 1.5), t2 = g.spawn(civ, 'tank', b, 1.5);
   stampUnit(g, t1, a); stampUnit(g, t2, b);
   assert.ok(t1.mods.reactive);
   assert.ok(!t2.mods, 'the other Vehicle Works did not buy it');
-  // reactive armour: the first anti-armour hit loses half its damage, the next within the cooldown does not
-  assert.equal(incoming(g, t1, { id: 0, tile: t1.tile }, 'cannon'), .5);
+  // reactive armour: the first anti-armour hit loses 70% of its damage, the next within the cooldown does not
+  assert.ok(Math.abs(incoming(g, t1, { id: 0, tile: t1.tile }, 'cannon') - .3) < 1e-9);
   assert.equal(incoming(g, t1, { id: 0, tile: t1.tile }, 'cannon'), 1);
   // the kit bit (and the tier) reach the client on the unit record (extra[7])
   const rec = g.unitSnapshot(civ, { vis: civ.visible, god: true }).units.find((r) => r[0] === t1.id);
   assert.equal(rec[20][7] & KIT.reactive, KIT.reactive);
-  assert.equal(rec[20][7] >> 24 & 3, 1);
-  // tier 2 needs era II, tier 3 era III
+  assert.equal(rec[20][7] >> 24 & 3, 3, 'the full kit look');
+  // a unit's upgrade needs its own era (a tier-II unit: era II)
   civ.age = 0;
-  assert.equal(g.command(0, { c: 'unitUpgrade', id: a.id, unit: 'tank' }).code, 'era');
+  assert.equal(g.command(0, { c: 'unitUpgrade', id: b.id, unit: 'tank' }).code, 'era');
 });
 
 test('a production building level is expensive and gives the units it trains veterancy', () => {
@@ -118,24 +118,15 @@ test('engineers: 3 / 5 / 8 by tier, upgrades in order, no repair button, repairs
   run(g, 60);
   assert.equal(engineers(g).filter((u) => u.home === site.id).length, 5, 'the tier-II quota requeues itself');
   assert.equal(g.command(0, { c: 'repair', id: hq.id }).code, 'repair_removed');
-  assert.ok(!g.command(0, { c: 'engineerUpgrade', site: site.id }).error);
-  productionStep(g, 25);
+  // fb/upgrade1: the engineers' one upgrade (Power Tools) at the headquarters, for every engineer of that base
+  assert.ok(!g.command(0, { c: 'unitUpgrade', id: hq.id, unit: 'engineer' }).error);
+  productionStep(g, ACTION_UNITS.engineer.upgrade.time + 1);
   assert.equal(site.engLevel, 1);
-  for (const u of engineers(g).filter((u) => u.home === site.id)) {
-    assert.ok(u.mods.kit & KIT.armour, 'vests on every engineer');
-    assert.ok(Math.abs(u.maxHp - ACTION_UNITS.engineer.hp * 1.6) < 1e-6);
-  }
-  // R49: the engineer lines at the headquarters (engineerUpgrade is line 0, the vests)
-  assert.ok(!g.command(0, { c: 'unitUpgrade', id: hq.id, unit: 'engineer', line: 1 }).error);
-  productionStep(g, 35);
-  assert.ok(!g.command(0, { c: 'engineerUpgrade', site: site.id }).error);
-  productionStep(g, 35);
-  assert.equal(g.command(0, { c: 'engineerUpgrade', site: site.id }).code, 'tier', 'level III needs a tier-III base');
-  // 2026-12-19: line 1 is Field Fortification (the Utility Car is gone): faster trenches, never a car or a pace bonus
-  assert.ok(engineers(g).every((u) => u.home !== site.id || u.mods.trench > 1 && u.mods.kit & KIT.dig && !u.mods.speed));
+  for (const u of engineers(g).filter((u) => u.home === site.id)) assert.ok(u.mods.kit & KIT.tools && u.mods.build === 2 && !u.mods.speed, 'power tools on every engineer');
+  assert.equal(g.command(0, { c: 'engineerUpgrade', site: site.id }).code, 'max', 'one level');
   assert.ok(!('car' in KIT));
   const wire = g.siteWire(site, g.civs[0], true);
-  assert.equal(wire.engLevel, 2); assert.equal(wire.engQuota, 5);
+  assert.equal(wire.engLevel, 1); assert.equal(wire.engQuota, 5);
   // ranking: the more damaged structure first; a job close to enemy reach is penalised
   const u = { x: 0, z: 0 }, near = { x: 2, z: 0 };
   const light = { kind: 'repair', x: 2, z: 0, target: { hp: 90, maxHp: 100, type: 'depot' } };

@@ -12,7 +12,7 @@ const { ActionGame } = await import('../server/sim/actionGame.js');
 const { ACTION_UNITS } = await import('../server/sim/actionDefinitions.js');
 const { tileAt } = await import('../server/sim/actionNavigation.js');
 const { WEAPONS } = await import('../server/sim/weapons.js');
-const { lineMods, setMods } = await import('../server/sim/actionUnitUpgrades.js');
+const { setMods, upgradeMods } = await import('../server/sim/actionUnitUpgrades.js');
 const { ROTARY_ALT } = await import('../server/sim/actionFlight.js');
 const { SPIRE } = await import('../server/sim/mireSpires.js');
 const { WORM } = await import('../server/sim/mireWorm.js');
@@ -40,7 +40,7 @@ function battery(extra = 0) {
   const mb = place(g, 0, 'missile_battery', { x: s.x, z: s.z });
   const bearing = Math.atan2(tank.x - mb.x, tank.z - mb.z);
   Object.assign(mb, { mode: 'guard', attack: tank.id, deployed: true, setupUntil: 0, yaw: bearing + 1.6 });
-  if (extra) { const def = ACTION_UNITS.missile_battery; setMods(mb, lineMods(def, def.upgrades.map((l, i) => i === 0 ? extra : 0))); }
+  if (extra) setMods(mb, upgradeMods(ACTION_UNITS.missile_battery));   // fb/upgrade1: Extra Salvo (two more rockets)
   return { g, mb, tank, bearing };
 }
 

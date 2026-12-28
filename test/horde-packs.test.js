@@ -17,7 +17,7 @@ const { damageActionTarget } = await import('../server/sim/actionCombat.js');
 const { armyCapacity } = await import('../server/sim/actionProduction.js');
 const { ACTION_UNITS } = await import('../server/sim/actionDefinitions.js');
 const { WEAPONS } = await import('../server/sim/weapons.js');
-const { lineMods, setMods } = await import('../server/sim/actionUnitUpgrades.js');
+const { setMods, upgradeMods } = await import('../server/sim/actionUnitUpgrades.js');
 const { tileAt } = await import('../server/sim/actionNavigation.js');
 const { ignite } = await import('../server/sim/flames.js');
 
@@ -160,9 +160,9 @@ test('burning ground: the Mire dies in it; the flamers set it alight', () => {
   assert.ok(P.burning(h, t));
   run(g, 60);
   assert.equal(h.blaze.length, 0, 'the fire burns out');
-  // R47: a rifle squad with Flamethrowers III: its flame troopers' volleys burn the target and set the ground alight
+  // R47: a rifle squad with Flamethrowers (fb/upgrade1: three troopers): their volleys burn the target and set the ground alight
   const fs = g.spawn(g.civs[0], 'rifle_squad', hq(g), 1.5);
-  setMods(fs, lineMods(ACTION_UNITS.rifle_squad, [3, 0, 0, 0]));
+  setMods(fs, upgradeMods(ACTION_UNITS.rifle_squad));
   assert.ok(fs && fs.mods.flame.men === 3 && WEAPONS.flamer.cone > 0);
   mirePour(g, h, fs.x + 1.2, fs.z, 300, 1);
   let blazes = 0;

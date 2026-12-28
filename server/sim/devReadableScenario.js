@@ -87,7 +87,7 @@ export function stageReadable(game) {
     const b = addFacility(game, me, home, type, pads[k], { instant: true });
     if (!b) continue;
     if (level > 1) setLevel(b, level);
-    if (type === 'motor_works') b.ug = { tank: [2, 0, 1, 0] };
+    if (type === 'motor_works') b.ug = { tank: 1 };   // fb/upgrade1: one upgrade per unit
     facilities.push({ id: b.id, type, level, x: b.x, z: b.z });
   }
   game.refreshVisibility();

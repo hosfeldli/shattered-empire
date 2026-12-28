@@ -7,7 +7,7 @@
 //   armour   A vehicle group: technicals at Tier I, carriers, tanks and SP guns later.
 //   works    A turret section at the gate the next wave comes through (or the front toward the nearest hive): a bunker or
 //            emplacement with a bunker or watchtower, placed and paid by the server (built by the base engineers as usual).
-//   upgrade  A weapon upgrade: the next level of a line of the unit type the player fields most, finished at once.
+//   upgrade  A weapon upgrade: the one upgrade of the unit type the player fields most (fb/upgrade1), finished at once.
 //   barrage  An artillery charge: salvos from the headquarters onto the thickest mass in front of the player's line,
 //            fired on their own once the next wave reaches it (no friendly fire: they act on the Mire's field only).
 //   cache    A materials cache: materials and energy.
@@ -105,7 +105,7 @@ function describeUnits(types) {
   return [...counts].map(([t, n]) => `${n} ${ACTION_UNITS[t].name}${n > 1 && !/s$/.test(ACTION_UNITS[t].name) ? 's' : ''}`).join(', ');
 }
 
-/** The upgrade a seat would get: [facility, unit, line], the unit it fields most that has a next level it may take. */
+/** The upgrade a seat would get: [facility, unit], the unit it fields most whose upgrade that facility lacks (fb/upgrade1: one per unit). */
 function upgradeTarget(game, c) {
   const count = new Map();
   for (const u of game.units.values()) if (u.owner === c.id && u.src && !u.auto) count.set(u.src + ':' + u.type, (count.get(u.src + ':' + u.type) || 0) + 1);
@@ -116,15 +116,9 @@ function upgradeTarget(game, c) {
     if (!trains) continue;
     for (const unit of trains) {
       const d = ACTION_UNITS[unit];
-      if (!d?.upgrades || d.tier > c.age + 1) continue;
-      const n = count.get(b.id + ':' + unit) || 0;
-      for (let line = 0; line < Math.min(2, d.upgrades.length); line++) {
-        const level = ugLevel(b, unit, line) + 1;
-        if (level > 3 || Math.max(level, d.tier) > c.age + 1 || !d.upgrades[line]?.tiers?.[level - 1]) continue;
-        const score = n * 4 - line - (level - 1) * .5;
-        if (score > bn || score === bn && best && b.id < best[0].id) { bn = score; best = [b, unit, line, level]; }
-        break;
-      }
+      if (!d?.upgrade || d.tier > c.age + 1 || ugLevel(b, unit)) continue;
+      const score = (count.get(b.id + ':' + unit) || 0) * 4;
+      if (score > bn || score === bn && best && b.id < best[0].id) { bn = score; best = [b, unit]; }
     }
   }
   return best;
@@ -139,7 +133,7 @@ export function drawOffer(game, h, c) {
   { const w = REWARDS.works[age].filter((t) => ACTION_BUILDINGS[t] && ACTION_BUILDINGS[t].tier <= age + 1); pool.push({ k: 'works', n: w.length, t: 'Turret section', d: `${w.map((t) => ACTION_BUILDINGS[t].name).join(', ')} at your gate` }); }
   if (wave >= REWARDS.from.upgrade) {
     const u = upgradeTarget(game, c);
-    if (u) pool.push({ k: 'upgrade', n: 1, t: 'Weapon upgrade', d: `${ACTION_UNITS[u[1]].name}: ${ACTION_UNITS[u[1]].upgrades[u[2]].name} ${['', 'I', 'II', 'III'][u[3]]}, ready at once` });
+    if (u) pool.push({ k: 'upgrade', n: 1, t: 'Weapon upgrade', d: `${ACTION_UNITS[u[1]].name}: ${ACTION_UNITS[u[1]].upgrade.name}, ready at once` });
   }
   if (wave >= REWARDS.from.barrage) {
     const B = REWARDS.barrage, n = Math.min(B.maxSalvos, B.salvos + Math.floor(wave / B.perWaves));
@@ -258,10 +252,10 @@ function grant(game, h, c, o) {
     case 'upgrade': {
       const u = upgradeTarget(game, c);
       if (!u) { c.res.materials += Math.round(V * .6); c.res.energy += Math.round(V * .3); return 'No upgrade left to take: a supply cache instead.'; }
-      const [b, unit, line, level] = u;
-      b.upg = { kind: 'unit', key: unit, level, left: 0, total: 1, line };
+      const [b, unit] = u;
+      b.upg = { kind: 'unit', key: unit, level: 1, left: 0, total: 1 };
       researchStep(game, c, b, 1);
-      return `${ACTION_UNITS[unit].name}: ${ACTION_UNITS[unit].upgrades[line].name} ${['', 'I', 'II', 'III'][level]} is ready.`;
+      return `${ACTION_UNITS[unit].name}: ${ACTION_UNITS[unit].upgrade.name} is ready.`;
     }
     case 'barrage': {
       (h.barrages ??= []).push({ c: c.id, n: o.n, at: 0 });

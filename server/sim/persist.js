@@ -20,7 +20,7 @@ import { restoreMapEvents, serializeMapEvents } from './mapEvents.js';   // Roun
 import { restoreBuilding, restoreUnit } from './unitShape.js';
 import { migrateSupplyTrucks } from './repairDrones.js';
 import { placeRocks } from './staticObstacles.js';   // fb/citywalls
-import { lineMods, setMods, stampEngineer, stampUnit, ugOf } from './actionUnitUpgrades.js';   // R49 save migration
+import { setMods, stampEngineer, stampUnit, ugLevel, upgradeMods } from './actionUnitUpgrades.js';   // fb/upgrade1 save migration
 
 const WORLD_ARRAYS = ['elev', 'stab', 'moist', 'temp', 'rate', 'stress', 'plate', 'terr', 'res', 'river', 'lake', 'flowDir', 'flow', 'road', 'soil', 'lava', 'ash', 'drought', 'owner', 'ver'];
 const CIV_ARRAYS = ['explored', 'lastOwner', 'visible', 'detect', 'supply', 'airSupply'];
@@ -208,12 +208,13 @@ export function restoreGame(data) {
     g.stepLog = data.action.stepLog ? data.action.stepLog.map((r) => [r[0], r[1]]) : undefined;   // Round 6 (stepRate.js)   // Pass 3 (actionOrders.groupRouteStep)
     g.nextConvoy = data.action.nextConvoy || 0;   // Pass 3: convoy ids continue (moveGroup), as in the uninterrupted match
     if (data.action.convoys) g.convoys = new Map(data.action.convoys.map(([id, lead, next, tick]) => [id, { lead: lead ?? Infinity, next: next ?? Infinity, tick }]));
-    // R49 (2026-12-18): four upgrade lines per unit. An older save's b.ug[unit] = n is line 0 at level n; the Flame Squad
-    // (deleted by R47) becomes a rifle squad with Flamethrowers II; every unit is restamped from its building (the old
-    // single-mechanic u.mods no longer match the hooks)
-    for (const b of g.buildings.values()) if (b.ug) for (const k of Object.keys(b.ug)) b.ug[k] = [...ugOf(b, k)];
+    // fb/upgrade1 (2026-12-28): one upgrade per unit. An older save's levels (R49: b.ug[unit] = [four lines], or a single
+    // number) become the one upgrade when any level was bought (ugLevel); the Flame Squad (deleted by R47) becomes a rifle
+    // squad with Flamethrowers; every unit is restamped from its building (older mods no longer match the upgrades)
+    for (const b of g.buildings.values()) if (b.ug) for (const k of Object.keys(b.ug)) b.ug[k] = ugLevel(b, k);
+    for (const b of g.buildings.values()) if (b.upg) { b.upg.level = b.upg.kind === 'unit' || b.upg.kind === 'engineer' ? 1 : b.upg.level; b.upg.line = undefined; }
     for (const u of g.units.values()) {
-      if (u.type === 'flame_squad') { u.type = 'rifle_squad'; setMods(u, lineMods(ACTION_UNITS.rifle_squad, [2, 0, 0, 0])); continue; }
+      if (u.type === 'flame_squad') { u.type = 'rifle_squad'; setMods(u, upgradeMods(ACTION_UNITS.rifle_squad)); continue; }
       const src = u.src ? g.buildings.get(u.src) : null;
       if (u.auto && u.type === 'engineer') stampEngineer(g, u, g.siteById?.get(u.home));
       else if (src && src.owner === u.owner) stampUnit(g, u, src);   // fb/readable: a unit that changed hands keeps its kit
@@ -326,7 +327,7 @@ function migrateBaseMenu(g) {
     // 2026-12-19 (airwing): a unit type that has left the game (the Strike Drone Swarm) leaves no upgrade levels and no
     // research behind (its queues were refunded above: no building trains it)
     if (b.ug) for (const k of Object.keys(b.ug)) if (k !== 'engineer' && !ACTION_UNITS[k]) delete b.ug[k];
-    if (b.upg?.kind === 'unit' && !ACTION_UNITS[b.upg.key]?.upgrades) b.upg = null;
+    if (b.upg?.kind === 'unit' && !ACTION_UNITS[b.upg.key]?.upgrade) b.upg = null;
   }
   for (const s of g.sites) {
     const level = s.defenseLevel || 1;

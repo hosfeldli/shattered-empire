@@ -13,7 +13,7 @@ import { addFacility, fortifyBase, openSlots, setLevel, siteRefusal, slotTurret 
 import { fuelOf, igniteTile } from './wildfire.js';
 import { addCrater, addRubble, addWreck, RUBBLE_KIND } from './battlefield.js';   // fb/flames: burning wrecks in 'fbflames'
 import { KIT } from './baseMenuDefs.js';
-import { lineMods, setMods } from './actionUnitUpgrades.js';
+import { setMods, upgradeMods } from './actionUnitUpgrades.js';
 import { mirePour, mireState, mireTotal } from './mire.js';
 import { wormMass, wormPlan } from './mireWorm.js';
 import { constructDefense } from './actionBases.js';
@@ -85,10 +85,10 @@ export function stageFeedback(game) {
   // flame2: the flamer series now comes after the HIMARS and air groups; the pair must still be alive (a burning wreck is no
   // target, so the squads stopped flaming before the camera arrived): ten times the health
   for (const u of burnt) { u.maxHp *= 10; u.hp = u.maxHp; }
-  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
+  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrade?.kit & KIT.flame ? 0 : -1;   // fb/upgrade1: its one upgrade
   for (let i = 0; i < 2; i++) {
     const u = close(me, 'rifle_squad', at(fa, fs + i * 1.2), flamers);
-    if (u && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
+    if (u && flameLine >= 0) setMods(u, upgradeMods(rifle));
   }
   for (const u of [...enemy, ...burnt]) { u.mode = 'guard'; u.stance = 'holdFire'; }
   for (const [k, u] of flamers.entries()) { u.mode = 'guard'; u.attack = burnt[k % Math.max(1, burnt.length)]?.id ?? null; u.coverReady = 1e9; }   // flame2: hold the staged spot (no dash for cover out of flame reach)
@@ -121,9 +121,9 @@ export function stageFeedback(game) {
   }
   for (let i = 0; i < 2; i++) spawn(me, 'fighter', at(-2, (i - .5) * 2.2), warthog);
   for (let i = 0; i < 2; i++) spawn(me, 'jet_fighter', at(-3, (i - .5) * 2.2), jet);   // the air-wing lane's Fighter Jet
-  // the jets carry Missile Racks III and Flares III, so the remodel's upgrade kit is in the shots
-  const jetDef = ACTION_UNITS.jet_fighter, jetLv = (jetDef?.upgrades ?? []).map((l) => (l.kit & (KIT.hardpoints | KIT.flares)) ? 3 : 0);
-  for (const u of jet) if (u) setMods(u, lineMods(jetDef, jetLv));
+  // the jets carry their upgrade (Missile Racks), so the remodel's upgrade kit is in the shots
+  const jetDef = ACTION_UNITS.jet_fighter;
+  for (const u of jet) if (u) setMods(u, upgradeMods(jetDef));
   const yaw = Math.atan2(dir.x, dir.z);
   for (const [k, u] of [...warthog, ...jet].entries()) { u.yaw = yaw; u.mode = 'guard'; u.attack = enemy[k % enemy.length]?.id ?? null; }
 
@@ -147,7 +147,7 @@ export function stageFeedback(game) {
     for (const u of himarsTurn) {
       u.mode = 'guard'; u.attack = mk.id; u.deployed = true; u.setupUntil = 0; u.readyAt = game.time + 25;
       u.yaw = Math.atan2(dxBetween(u.x, mk.x), mk.z - u.z) + 1.75; u.turretYaw = u.yaw;
-      setMods(u, lineMods(bat, (bat.upgrades ?? []).map((l, i) => i === 0 ? 1 : 0)));
+      setMods(u, upgradeMods(bat));
     }
   }
   spawn(foe, 'jet_fighter', at(9, 3), foeAir); spawn(foe, 'helicopter', at(9.5, -2.5), foeAir);
@@ -184,22 +184,23 @@ export function stageFeedback(game) {
   for (const u of [...technical, ...parked]) { u.mode = 'guard'; u.stance = 'holdFire'; u.yaw = yaw + .6; }
 
   // aamodel (2026-12-20): two mobile air defenses (the 8x8 SPAAG remodel) off the far side of the field, out of reach of the
-  // hold-fire enemy group, on a hold-fire enemy helicopter of their own (made to last); the first carries Search Radar III
-  // and SAM Launcher III so the kit is in the shots. They traverse, elevate and fire at it
+  // hold-fire enemy group, on a hold-fire enemy helicopter of their own (made to last); the first carries its upgrade
+  // (Proximity Fuzes, fb/upgrade1). They traverse, elevate and fire at it
   const aa = [], aaAir = [];
   for (const [along, side] of [[4.5, 6.5], [4, 5.2]]) spawn(me, 'air_defense', at(along, side), aa);
   spawn(foe, 'helicopter', at(7.5, 8), aaAir);
-  // fb/flares (2026-12-21): it carries Flares III (a salvo every 10 s at most), so the SAMs and flak set off its flares ('flares' shots)
+  // fb/flares (2026-12-21): it carries flares (a salvo every 10 s at most), so the flak sets off its flares ('flares' shots). A staging
+  // device since fb/upgrade1: no helicopter upgrade grants flares (the bomber's Countermeasures do)
   const heliDef = ACTION_UNITS.helicopter;
   for (const u of aaAir) {
     u.mode = 'guard'; u.stance = 'holdFire';
-    setMods(u, lineMods(heliDef, (heliDef.upgrades ?? []).map((l) => (l.kit & KIT.flares) ? 3 : 0)));
+    setMods(u, { ...upgradeMods(heliDef), flares: { cooldown: 10 } });
     u.maxHp *= 30; u.hp = u.maxHp;
   }
   const aaDef = ACTION_UNITS.air_defense;
   for (const [k, u] of aa.entries()) {
     u.mode = 'guard'; u.attack = aaAir[0]?.id ?? null; u.maxHp *= 6; u.hp = u.maxHp; u.yaw = yaw - .9;
-    if (k === 0) setMods(u, lineMods(aaDef, (aaDef.upgrades ?? []).map((l) => (l.kit & (KIT.mast | KIT.atgm)) ? 3 : 0)));
+    if (k === 0) setMods(u, upgradeMods(aaDef));
   }
 
   // the nearest stand of forest, set alight over a few hexes
@@ -269,11 +270,11 @@ export function stageMire(game) {
 
   // the defended edge: a line across the tide's road, 5.5 out
   const line = [];
-  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
+  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrade?.kit & KIT.flame ? 0 : -1;   // fb/upgrade1: its one upgrade
   const roster = ['tank', 'rifle_squad', 'rifle_squad', 'flame', 'armored_car', 'flame', 'rifle_squad', 'rifle_squad', 'tank'];
   roster.forEach((type, i) => {
     const u = spawn(type === 'flame' ? 'rifle_squad' : type, at(5.5, (i - (roster.length - 1) / 2) * .75), line);
-    if (u && type === 'flame' && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
+    if (u && type === 'flame' && flameLine >= 0) setMods(u, upgradeMods(rifle));
     if (u) { u.mode = 'guard'; u.yaw = Math.atan2(dir.x, dir.z); }
   });
 
@@ -351,12 +352,12 @@ export function stageFx(game) {
   const at = (along, side = 0) => ({ x: wrapX(home.x + dir.x * along - dir.z * side), z: home.z + dir.z * along + dir.x * side });
   const spawn = (type, p, out) => { const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .5) || game.spawn(me, type, p, 1.2); if (u) out.push(u); return u; };
   const keep = [];
-  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
+  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrade?.kit & KIT.flame ? 0 : -1;   // fb/upgrade1: its one upgrade
   const roster = ['armored_car', 'flame', 'technical', 'mech_infantry', 'flame', 'scout_buggy', 'armored_car', 'flame', 'technical'];
   const yaw = Math.atan2(dir.x, dir.z);
   roster.forEach((type, i) => {
     const u = spawn(type === 'flame' ? 'rifle_squad' : type, at(5.5, (i - (roster.length - 1) / 2) * .7), keep);
-    if (u && type === 'flame' && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
+    if (u && type === 'flame' && flameLine >= 0) setMods(u, upgradeMods(rifle));
     if (u) { u.mode = 'guard'; u.yaw = yaw; }
   });
   ['sp_artillery', 'mortar_team', 'mortar_team', 'mortar_team', 'sp_artillery'].forEach((type, i) => {
@@ -1198,12 +1199,12 @@ export function stageFlames(game) {
   const at = (along, side = 0) => ({ x: wrapX(field.x + dir.x * along - dir.z * side), z: field.z + dir.z * along + dir.x * side });
   const place = (civ, type, p) => { for (const r of [.05, .25, .5, .8]) { const u = game.spawn(civ, type, p, r); if (u) return u; } return null; };
   const troopers = [], targets = [];
-  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrades?.findIndex((l) => l.kit & KIT.flame) ?? -1;
+  const rifle = ACTION_UNITS.rifle_squad, flameLine = rifle.upgrade?.kit & KIT.flame ? 0 : -1;   // fb/upgrade1: its one upgrade
   for (let i = 0; i < 2; i++) {
     const t = foe && place(foe, 'rifle_squad', at(1.5, (i - .5) * 1.3));
     if (t) { t.maxHp *= 40; t.hp = t.maxHp; t.mode = 'guard'; t.stance = 'holdFire'; targets.push(t); }
     const u = place(me, 'rifle_squad', at(0, (i - .5) * 1.3));
-    if (u && flameLine >= 0) { const lv = [0, 0, 0, 0]; lv[flameLine] = 3; setMods(u, lineMods(rifle, lv)); }
+    if (u && flameLine >= 0) setMods(u, upgradeMods(rifle));
     if (u) troopers.push(u);
   }
   for (const [k, u] of troopers.entries()) { u.mode = 'guard'; u.attack = targets[k % Math.max(1, targets.length)]?.id ?? null; u.coverReady = 1e9; }

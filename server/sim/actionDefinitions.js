@@ -1,10 +1,10 @@
 import { BUILDINGS, UNITS } from './constants.js';
 import { BUILDING_WEAPON, UNIT_WEAPON } from './weapons.js';
 import { HILL_PACE, MAX_GRADIENT, MAX_SLOPE_DEG } from './actionNavigation.js';
-import { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES, UPGRADE_TIME,
+import { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADES, UPGRADE_TIME,
   unitUpgradeCost, WALLS } from './baseMenuDefs.js';
 export { WALLS } from './baseMenuDefs.js';   // fb/citywalls
-export { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADE_LINES } from './baseMenuDefs.js';   // the climb limits, for the client's hover card (RULESET.mobility)
+export { BUILDING_LEVEL, CENTRE_TURRET, ENGINEER_UPGRADES, ENGINEERS_BY_TIER, KIT, PERIMETER_COST, PERIMETER_LEVEL_GAIN, PERIMETER_PATHS, PERIMETER_POST, PERIMETER_TIME, UNIT_UPGRADES } from './baseMenuDefs.js';   // the climb limits, for the client's hover card (RULESET.mobility)
 
 const cost = (materials, energy = 0) => energy ? { materials, energy } : { materials };
 const building = (key, name, tier, materials, energy, time, extra = {}) => ({
@@ -387,14 +387,13 @@ const COUNTERS = { helicopter: { groundFireVulnerable: 2 }, anti_armor: { speed:
   autonomous_tank: { vision: 4.5 } };
 for (const [key, patch] of Object.entries(COUNTERS)) Object.assign(ACTION_UNITS[key], patch);
 
-// R49 (2026-12-18, docs/balance/UPGRADES.md): four upgrade lines per unit, three levels each, bought per building
-// (b.ug[unit][line]), priced from the unit's final cost (after the balance patches above) and the line's weight:
-// d.upgrades[i] = { key, name, desc, kit, tiers: [{ tier, cost, time, d, ...mechanics }] }
-for (const [key, lines] of Object.entries(UNIT_UPGRADE_LINES)) {
+// fb/upgrade1 (2026-12-28, docs/balance/UPGRADES.md; was R49's four lines of three levels): one upgrade per unit with one
+// level, bought per building (b.ug[unit] = 1), priced from the unit's final cost (after the balance patches above):
+// d.upgrade = { key, name, desc, kit, cost, time, mech: { ...mechanics } }
+for (const [key, spec] of Object.entries(UNIT_UPGRADES)) {
   const d = ACTION_UNITS[key];
   if (!d) continue;
-  d.upgrades = lines.map((line) => ({ key: line.key, name: line.name, desc: line.desc, kit: line.kit,
-    tiers: line.t.map((params, i) => ({ tier: i + 1, cost: unitUpgradeCost(d.cost, i + 1, line.w), time: UPGRADE_TIME[i], ...params })) }));
+  d.upgrade = { key: spec.key, name: spec.name, desc: spec.desc, kit: spec.kit, cost: unitUpgradeCost(d.cost, spec.w), time: UPGRADE_TIME[Math.max(1, Math.min(3, d.tier)) - 1], mech: spec.mech };
 }
 
 export const TIERS = [
