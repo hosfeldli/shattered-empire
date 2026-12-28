@@ -142,6 +142,7 @@ namespace SE.Runtime.Effects
         void ShellTrail(ref Flight f, float3 p, float3 heading, float moved, float size, float far, bool mortar)
         {
             if (f.Age < .03f || moved <= 1e-5f) return;
+            if (!PerfFlags.OffShellTrail2) { ShellTrail2(ref f, p, moved, size, mortar); return; }
             var seg = p - f.Last;
             float zoom = 1f + far * 1.8f;
             // the fuze glow: a short warm streak behind the shell (brighter in the dark)
@@ -153,6 +154,45 @@ namespace SE.Runtime.Effects
             var c0 = math.lerp(new float3(.80f, .80f, .78f), new float3(.62f, .62f, .64f), Gloom);
             Emit(p - seg * .5f, Wind * .05f + new float3(0, .01f, 0), size * .13f * zoom, size * .55f * zoom, life,
                 c0, c0 * .92f, (mortar ? .16f : .2f) * (1f + far * .4f), false, 0, .8f, .004f, Streak, seg);
+        }
+
+        /// <summary>fb/polishfx (2026-12-28): the eye's map position and the world size of one screen pixel one unit from it
+        /// (2 tan(fov / 2) / screen height), set per frame by GameBootstrap, so a trail can be drawn a steady few pixels wide.</summary>
+        public float3 EyeMap;
+        public float PixelAngle = 7.5e-4f;
+
+        /// <summary>World units per screen pixel at a map point (its distance from the eye times <see cref="PixelAngle"/>).</summary>
+        float PixelAt(float3 p)
+        {
+            float dx = p.x - EyeMap.x, dy = p.y - EyeMap.y, dz = p.z - EyeMap.z;
+            if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
+            return math.sqrt(dx * dx + dy * dy + dz * dz) * PixelAngle;
+        }
+
+        /// <summary>
+        /// fb/polishfx (2026-12-28, user: the "slight trail" should make shells easy to track): the trail was a fixed world width,
+        /// so at the trailer's artillery distance it was a sub-pixel thread and right after launch, up close, a bright thick beam.
+        /// Now its width follows the shell's distance from the eye (about two pixels, never wider than a fifth of the shell up
+        /// close nor under a twentieth of it), a little denser and greyer further out so it holds against sky and grass, and it
+        /// fades in over its first fifth of a second out of the muzzle. The warm fuze streak is gone up close (it only glows past a
+        /// few metres, and in the dark). Same two pooled particles per shell per frame. -perf-off shelltrail2: the fixed width.
+        /// </summary>
+        void ShellTrail2(ref Flight f, float3 p, float moved, float size, bool mortar)
+        {
+            var seg = p - f.Last;
+            float px = PixelAt(p);
+            float width = math.clamp(px * 2.1f, size * .05f, size * .2f + px * 1.2f);
+            float away = math.saturate((px / PixelAngle - 1.2f) / 10f);   // 0 within ~1 m of the eye .. 1 from ~11 m
+            float born = math.saturate((f.Age - .03f) / .18f);
+            // the fuze glow: none up close, a short warm streak from a few metres out, brighter at dusk and night
+            float glow = (.12f + .45f * Gloom) * (mortar ? .8f : 1f) * math.saturate((away - .15f) * 2.5f) * born;
+            if (glow > .01f) Emit(p - seg * .5f, float3.zero, width * .9f, 0, .05f, new float3(1f, .78f, .45f), new float3(1f, .5f, .2f), glow, true, 1.3f, 0, 0, Streak, seg);
+            if (AlphaLoad > .8f) return;
+            // the smoke thread: a pale grey line (greyer in the dark), lingering longer and a little denser further out
+            float life = (mortar ? .6f : .9f) * (1f + away * .7f);
+            var c0 = math.lerp(new float3(.74f, .74f, .72f), new float3(.6f, .6f, .62f), math.max(Gloom, away * .4f));
+            float alpha = math.lerp(.12f, .3f, away) * (mortar ? .85f : 1f) * born;
+            Emit(p - seg * .5f, Wind * .05f + new float3(0, .01f, 0), width, width * 2.2f, life, c0, c0 * .94f, alpha, false, 0, .8f, .004f, Streak, seg);
         }
 
         /// <summary>

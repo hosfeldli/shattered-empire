@@ -931,6 +931,7 @@ namespace SE.Runtime.App
             rts.Shake = fx.Shake * GameSettings.ShakeScale;
             fx.ViewFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z); fx.ViewDistance = rts.Distance;   // blasts shake by proximity to the view
             if (atmosphere != null) fx.Gloom = atmosphere.Gloom;   // fb/jank: shell trails glow brighter at dusk and night
+            if (rts.Cam != null) { fx.EyeMap = MapSpace.ToMap(rts.Cam.transform.position); fx.PixelAngle = 2f * Mathf.Tan(rts.Cam.fieldOfView * .5f * Mathf.Deg2Rad) / Mathf.Max(1, Screen.height); }   // fb/polishfx: trails a steady few pixels wide
             fx.CloseView = (bodyCam != null && bodyCam.Active) || rts.Distance < 6f;   // trailer pass 4: close-camera effects (blast2, splash)
             fx.CloseEye = bodyCam != null && bodyCam.Active ? (float3)bodyCam.EyeMap : fx.ViewFocus;
             if (GameSettings.ReducedMotion) fx.Flash = Mathf.Min(fx.Flash, 0.15f);
