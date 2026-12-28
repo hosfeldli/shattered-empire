@@ -2518,6 +2518,69 @@ namespace SE.Runtime.App
                 rts.PitchOverride = -1f;
             }
 
+            // baseui (2026-12-28b): your base's info card with the wheel open (baseui_wheel_card); clicks round the
+            // headquarters through the click's selection steps (Commander.DevLeftClick; logged as "FB-SHOTS baseui clicks"),
+            // a click on open base ground (baseui_click_ground: nothing opens) and on the building (baseui_click_hq); a
+            // free pad's facility ring with the processor wedge hovered (baseui_taper_wedge: the next one's yield).
+            if (Want("baseui") && hud != null)
+            {
+                int homeId = 0, hqId = 0;
+                var home = Vector3.zero;
+                foreach (var s in session.Objectives.Values)
+                    if (s.Owner == session.CivId && s.IsBase && s.Headquarters != 0 && s.Operational) { homeId = s.Id; hqId = s.Headquarters; home = new Vector3(s.X, 0, s.Z); break; }
+                if (homeId == 0 || !session.Structures.Buildings.TryGetValue(hqId, out var hq)) Debug.Log("FB-SHOTS baseui: no own base");
+                else
+                {
+                    reviewCapturing = false;
+                    // two processors first, so the card and the wedge show the taper
+                    if (session.Objectives.TryGetValue(homeId, out var hs) && hs.Slots != null)
+                        for (int k = 0; k < 2 && k < hs.Slots.Length; k++) commander.BuildRingFacility(homeId, hs.Slots[k], "depot");
+                    Cam(home, 9f, 30f, 52f); yield return Settle(26f);
+                    commander.SelectObjective(homeId); yield return Wait(.4f);
+                    hud.FbOpenBase(homeId); yield return Wait(2.5f);
+                    yield return WindowShot("baseui_wheel_card");
+                    hud.FbClose(); commander.ClearSelection(); yield return Wait(.6f);
+                    var clicks = new System.Text.StringBuilder("FB-SHOTS baseui clicks (radius@bearing=selected):");
+                    Vector2 ground = Vector2.zero; bool haveGround = false;
+                    foreach (float r in new[] { 0f, .25f, .45f, .8f, 1.2f, 1.6f, 2.2f })
+                        foreach (float deg in new[] { 20f, 110f, 200f, 290f })
+                        {
+                            float a = deg * Mathf.Deg2Rad, x = hq.X + Mathf.Sin(a) * r, z = hq.Z + Mathf.Cos(a) * r;
+                            var sp = commander.WorldToScreen(x, z);
+                            var m = new Vector2(sp.x, sp.y);
+                            global::SE.Runtime.Input.InputFacade.FbMouse = m;
+                            string got = commander.DevLeftClick(m);
+                            clicks.Append($" {r:0.00}@{deg:0}={(got.Length > 0 ? got : "none")}");
+                            if (!haveGround && got.Length == 0 && r >= 1.2f) { ground = m; haveGround = true; }
+                            if (r == 0f) break;
+                        }
+                    Debug.Log(clicks.ToString());
+                    if (haveGround)
+                    {
+                        global::SE.Runtime.Input.InputFacade.FbMouse = ground;
+                        Debug.Log("FB-SHOTS baseui ground click -> '" + commander.DevLeftClick(ground) + "'");
+                        yield return Wait(1.5f); yield return WindowShot("baseui_click_ground");
+                    }
+                    var centre = commander.WorldToScreen(hq.X, hq.Z, .2f);
+                    global::SE.Runtime.Input.InputFacade.FbMouse = new Vector2(centre.x, centre.y);
+                    Debug.Log("FB-SHOTS baseui headquarters click -> '" + commander.DevLeftClick(new Vector2(centre.x, centre.y)) + "'");
+                    yield return Wait(2f); yield return WindowShot("baseui_click_hq");
+                    global::SE.Runtime.Input.InputFacade.FbMouse = null;
+                    hud.FbClose(); commander.ClearSelection(); yield return Wait(.5f);
+                    if (session.Objectives.TryGetValue(homeId, out hs) && hs.Slots != null && hs.Slots.Length > 0)
+                    {
+                        commander.SelectRingSlot(homeId, hs.Slots[0]); yield return Wait(.4f);
+                        hud.FbOpenBase(homeId); yield return Wait(.3f);
+                        commander.SelectRingSlot(homeId, hs.Slots[0]); yield return Wait(.6f);
+                        hud.FbHover("facility:depot"); yield return Wait(1f);
+                        yield return WindowShot("baseui_taper_wedge");
+                        hud.FbClose(); commander.ClearSelection(); yield return Wait(.3f);
+                    }
+                    else Debug.Log("FB-SHOTS baseui: no free pad");
+                    reviewCapturing = true;
+                }
+            }
+
             // 1. the barracks' 4x4 upgrade grid on a base you own
             if (Want("base"))
             {

@@ -151,6 +151,23 @@ namespace SE.Runtime.Session
             return Orders.Count > before ? Orders[Orders.Count - 1] : null;
         }
 
+        /// <summary>
+        /// Capture runs only (-fb-shots 'baseui', GameBootstrap.FeedbackShots.cs): a plain left click with nothing held at
+        /// this screen point through the action-RTS selection steps of the click (pickup, structure / pad / defence slot,
+        /// site), with no unit near the cursor. Returns what it selected: "base:id", "building:type", "other" or "".
+        /// </summary>
+        public string DevLeftClick(Vector2 mouse)
+        {
+            units.Selected.Clear(); SelectedBuildings.Clear(); SelectedCity = -1;
+            SelectedObjective = SelectedPickup = SelectedRingSlot = 0; ClearRingPreview();
+            int tile = cam.TryGround(mouse, out var p) ? session.World.Grid.TileAt(p.x, p.z) : -1;
+            bool any = SelectActionPickup(mouse) || SelectActionRing(mouse) || SelectActionObjective(mouse, tile);
+            SelectionChanged?.Invoke();
+            if (SelectedObjective != 0) return "base:" + SelectedObjective;
+            foreach (int id in SelectedBuildings) return "building:" + (session.Structures.Buildings.TryGetValue(id, out var b) ? b.Type : "?");
+            return any ? "other" : "";
+        }
+
         /// <summary>The claimable site (no headquarters, not ours) whose zone holds the map point (x, z), nearest first.</summary>
         bool MinimapSite(float x, float z, out ObjectiveSite site)
         {
