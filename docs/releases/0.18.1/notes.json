@@ -4,7 +4,7 @@
  "date": "2026-12-28",
  "draft": true,
  "title": "Shattered Empires 0.18.1",
- "summary": "The Mire is now the Black Tide, with new strains, mutations and up to 8 players in co-op. Defences are rebuilt as modern SAM sites, HESCO and concrete perimeters with working gates, and go down with a click or a Ctrl-drag. Every unit has one clear upgrade, roads and bridges get their own tool, aircraft can escort, there is a battle camera and a match recap, a new adaptive score, and you can host your own server.",
+ "summary": "The Mire is now the Black Tide, a crowd of tens of thousands of creatures, with new strains, mutations and up to 8 players in co-op. Forests are rebuilt and jets fly like planes. Defences are rebuilt as modern SAM sites, HESCO and concrete perimeters with working gates. Every unit has one clear upgrade, roads and bridges get their own tool, aircraft can escort, there is a battle camera and a match recap, a new adaptive score, and you can host your own server.",
  "since": {
   "version": "0.18.0",
   "commit": "9eb12bf5"
@@ -17,9 +17,11 @@
     {
      "type": "bullets",
      "items": [
-      "The Mire is now the Black Tide: new strains, wave mutations, flanking attacks and co-op for up to 8 players.",
+      "The Mire is now the Black Tide: a crowd of up to 65,000 creatures that piles up against your walls and pours over them, strains formed from the mass itself, wave mutations, flanking attacks and co-op for up to 8 players.",
       "AA batteries are now SAM sites: a missile launcher that turns to track aircraft, a spinning search radar, a fire-control shelter and spare missiles, dug in behind an earth berm.",
       "City walls are now a modern military perimeter: HESCO barriers, then concrete T-walls, then tall blast walls, with razor wire, sangars and guard towers. Gates slide open for your and your allies' units and stay shut to enemies.",
+      "Forests are rebuilt: oaks, birches, poplars and bushes with real branches and leafy crowns, real trees out to the far zoom, and heavy vehicles that push through woods, felling the trees in their path and wearing tracks into dirt roads.",
+      "Jets fly and fight like planes: they bank and pitch through turns, dogfight, and the Warthog dives on its target firing from the nose. Missiles burst in airbursts and downed aircraft fall burning.",
       "Every unit now has one single-level upgrade that changes how it plays: smoke rounds for mortars, star shells for SP guns, active protection for the exo, foxholes for militia, a recoilless rifle for scout buggies, incendiary bombs and more.",
       "Battle camera: press F9 (or the camera button) and the camera follows the fighting across the map by itself, with establishing shots, tracking shots, orbits round sieges and small captions. Any key or click takes command back.",
       "Host your own server from Settings › Server for you and your friends. The game ships its own Node runtime for it, so nothing else needs installing."
@@ -38,13 +40,34 @@
       "New strains: Brutes walk with the tide and smash walls and guns (bring anti-tank weapons), Spitters lob burning tar over the slick, Bulwarks shield the creatures round them, Delvers tunnel under your wall and erupt behind it, and Swarms fly low over walls.",
       "Strains are born at the hives: burn a hive and its strains stop coming. Troops standing on a hive's rot push it back a hex every few seconds; it grows back when they leave.",
       "Waves build: a thin vanguard, then the main body with its strains, then the crest, the heaviest push. The tide no longer stalls against a static wall: it answers with flanks down a second lane, Delvers and Swarms.",
+      "Every strain now appears by wave 6 on Veteran: the first Brute on wave 3, the Spitter on 4, the Bulwark on 5, the Delver and the Swarm on 6, a single one of each before the full numbers.",
       "Wave mutations: Fast Tide, Armoured Hides, Night of the Swarm, Acid Rain, Splitting and Swollen Hives. The next wave's mutation is announced in the breather; surge waves always carry one.",
       "New lobby rules: Mutations (rolled, every wave or off) and a Standing modifier that applies one mutation to every wave. Pick a player count (up to 8) instead of team formats.",
       "Breather rewards are always the same three: reinforcements, a vehicle group or a supply cache. The turret section, artillery barrage and weapon upgrade are gone.",
       "Black Tide matches on random maps get their own world: your bases stand together in a walled heartland, and the tide comes down its valleys to gates in the mountain wall that open one by one. One or two players get three gates; more get one each.",
-      "The slick is glossy, viscous tar that heaves and bubbles; its front glows where it advances and dries to a pale crust where it loses ground. Brutes mark where they will slam, Spitters mark where they will spit, Delvers leave a tremor trail.",
-      "The setup page is plainer: difficulty first, then mode, mutations and modifier, with each rule's help in full. Wave notices name the strains coming, and banners mark the main body, the crest and new flanks.",
-      "The creatures now screech, growl and hiss with recorded voices mixed into their calls."
+      "Each gate is a 4-7 hex pass with high ground on the inside: a turret line can hold one, but not all of them at once. Expansions lie behind the wall between the gates; an outlying town in every valley pays for the risk.",
+      "The setup page is plainer: difficulty first, then mode, mutations and modifier, with each rule's help in full. The Field Guide gives the wave each strain first appears in.",
+      "The Black Tide sends no alerts: no wave, strain, flank or move banners, no minimap pings or edge markers for its masses and no notices of what it is doing. Results (wave survived, hive burned) still show."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "How the Black Tide looks and sounds",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "The tide is a crowd of up to 65,000 creatures (on High), simulated and drawn on the graphics card. Each runs on its own and keeps its distance, and the crowd flows round buildings and walls as one swirling mass that surges forward together.",
+      "The tide piles up against walls and climbs them only when the press behind is great enough. Blasts throw creatures aside, and your units and the strains push through the crowd.",
+      "The ground under the tide stays the real terrain, greyed faintly where it has passed under a thin, patchy film of tar. The creatures cast shadows and kick up dust and tar as they run.",
+      "The strains are forms of the tide itself: the mass heaps into a Brute's rolling mound with slamming arms, a Bulwark's shield wall, a Spitter's rearing column, a Delver's burrowing ridge and a Spore Spire's tower, crawling with creatures.",
+      "Strain forms rise out of the horde, shed creatures as they are hurt and burst apart into the mass when they die. Each is lit in its own colour: Brute amber, Spitter green, Bulwark blue, Delver violet, Swarm cyan.",
+      "The Swarm is a flock of small dark birds that swirl, stretch and dive onto your guns: anti-aircraft fire tears holes in it, and birds drop out of the sky as it is shot down.",
+      "A strain's blow is marked by faint chevrons pointing where it will land, not by red rings or filled discs, and no glow floods the ground round the tide.",
+      "Beyond the heartland's wall the tide's wilds are grey and dead, darkening toward the hive meadows; the heartland stays green.",
+      "The Black Tide no longer chitters, screeches or shrieks. You hear a low rumble, growls and the crunch of hits, all from recorded sound effects; its synthesized horn, drone, tension bed, tremors, slams and bursts are gone."
      ]
     }
    ]
@@ -94,10 +117,16 @@
      "items": [
       "Aircraft can escort: click one of your ground units (or right-click it with only aircraft selected) and they fly over it wherever it goes, attacking enemies that come near it and refuelling on their own.",
       "Bombers line up on their target: they turn onto a column's long axis, fly a straight run and walk a stick of ten bombs along it. A lined-up run hits far harder; a run across the line mostly misses.",
+      "Warthog gun runs: the Warthog lines up from well out, dives on the target and fires one long burst from its nose, the shells walking up to the target, then pulls out and comes round again.",
+      "Dogfights: fighter jets fly lag pursuit, overshoot and extend away, break hard when a foe sits on their tail and make diving, slashing passes on helicopters and drones. They fire missiles only with the foe in front of the nose.",
+      "Aircraft circling over your own airfield or headquarters no longer burn fuel.",
       "All anti-aircraft weapons now launch small, fast guided missiles: mobile air defense, AA Battery, perimeter and city AA, SAM Launcher and MANPADS. They fire slower, hit a little lighter and only engage aircraft.",
       "Every crewed aircraft carries flares and chaff: a few salvos a sortie, each fooling about half the missiles it answers. Landing rearms them; drones carry none. The fighter jet's Flares upgrade gives 8 salvos fooling 85%.",
       "The helicopter is rebuilt with real bulk and drawn larger, about 13 m long beside a tank. The mobile air defense carries two missile launch boxes.",
-      "Bombers open their bay doors on the run and bombs fall as dark bodies. AA missiles leave a launch puff, a bright motor and a thin smoke trail; fooled missiles veer off onto the flares or chaff."
+      "Bombers open their bay doors on the run and bombs fall as dark bodies. AA missiles leave a launch puff, a bright motor and a thin smoke trail; fooled missiles veer off onto the flares or chaff.",
+      "Jets fly like planes: the nose leads through every turn, and they bank into turns and pitch into climbs and dives, with no sliding sideways.",
+      "Every SAM and AA missile that reaches an aircraft bursts in a bright airburst with a fireball, fragments and a drifting smoke puff. Misses and decoyed missiles self-destruct in a smaller puff.",
+      "Aircraft that are shot down explode and fall burning, trailing smoke, and burst where they hit the ground (before, they simply vanished)."
      ]
     }
    ]
@@ -113,7 +142,10 @@
       "Roads in three qualities: dirt tracks, gravel roads and paved roads. Click a start and an end and the route follows easy grades and snaps to roads nearby, or drag a route.",
       "Bridges in three types: pontoon footbridges (infantry only), timber trestles (infantry and wheeled vehicles) and steel girder bridges (every unit). Hover a river and click.",
       "Rivers come in two kinds: shallow fords every unit wades (vehicles slowly) and deep rivers only infantry can swim. While Infrastructure is armed, or with Alt, rivers are marked red (deep) or green (ford).",
+      "Rivers no longer stop square on open grass: a spring narrows to a thin trickle that fades into damp ground.",
       "The map generator shapes rolling hills, ridgelines, terraces and dales; slopes stay drivable and bases keep their flat pads. Hills now read clearly from the command camera with soft light and shade.",
+      "Tanks and other heavy vehicles push through forests at reduced speed (lighter ones slower still), knocking down only the trees in their path. The lane they leave is quicker for the vehicles behind and opens dense woods to infantry.",
+      "Vehicle traffic wears trails into the ground that grow into tracks and then dirt roads, a little faster than open ground but slower than built roads. Busy crossroads in a wood get driven bare; unused tracks slowly grow back.",
       "The flood and supply-drop map events are gone. The storm front that grounds aircraft is the one map event left."
      ]
     }
@@ -130,6 +162,25 @@
       "AI engineers bridge rivers with the type their cut-off army needs: timber trestles for wheeled columns, steel girder bridges when tanks must cross.",
       "AI commanders stop building processors and generators once another would yield under half.",
       "AI teammates count the defences you build near their bases and build fewer duplicates. AI allies in Survival send a lookout to a gate they cannot see, so they still fortify far gates."
+     ]
+    }
+   ]
+  },
+  {
+   "heading": "Forests",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Oaks, broadleaf trees, poplars, birches and bushes are rebuilt with real branching and many small leaf clumps: oaks have a short heavy trunk and wide low limbs, and you can see branches and sky through the crowns.",
+      "Tree crowns light as one leafy mass, without hard dark bands on the shaded side, and leaves no longer show as flat planes when seen edge-on.",
+      "Forests at the middle and far zoom are real trees instead of crossed cards and dots: each is drawn from a baked view of the actual model, lit by the sun, so woods match up close and far away.",
+      "Trees no longer pop from one detail level to the next as the camera moves: each tree dissolves smoothly into the next.",
+      "Woods keep their shade on the ground when zoomed out, so a forest reads as a forest with dappled shade under it.",
+      "Forests vary more: crowns differ tree to tree, trunks lean a little, a few dead trees stand among the living, and saplings and shrubs soften a wood's edge. In winter most broadleaf trees stand bare; conifers keep their needles.",
+      "A tree right in front of a heavy vehicle is shoved over after a moment of pushing and falls away from it; trees alongside bend aside and spring back. Blasts bend the trees around them.",
+      "Worn tracks, ruts and dirt roads show at every zoom as continuous, smoothly curving lines that widen into dirt roads gradually and fade out at their ends."
      ]
     }
    ]
@@ -164,13 +215,16 @@
       "The base wheel: each unit's upgrade sits right beside it and one click starts it. The walls and centre gun moved to the circle buttons under the wheel. A new turret offers its three paths at once; an upgrade is one click.",
       "Selecting your base shows a small card in the bottom-right corner (tier, production, research, walls and turrets, threats, yield) instead of the large panel. It no longer flickers or pushes the wheel around.",
       "Match recap: \"Watch the match recap\" on the result screen plays a 45–90 s film of the match's real fighting, in chapters with captions, the AI's plans and army and economy graphs. When a match ends the whole map is revealed.",
+      "Fewer interruptions: no more pop-ups about what the AI is planning or which of your positions is under attack. The minimap still pings fights, and the alert key still jumps to the latest one.",
       "New air wing chip at the bottom right: how many aircraft you have, flying and at base. Click it or press J to select every aircraft; J again keeps only aircraft or swaps to ground units (Shift+J: ground units only).",
       "Selected aircraft show what they are doing: a line to their patrol area, escorted unit, target or base, and a selected bomber shows its run on the ground. Patrol routes no longer draw as a tangle of thick lines.",
+      "Your units hidden behind trees or buildings show as a soft team-colour silhouette, and only the treetop really hiding a selected unit thins to a see-through dither, trunk and branches kept, with its shadow thinned to match.",
       "Shift + right-click captures work for big groups: queue several objectives and they are taken in order.",
       "Q selects every unit of the selected types in both key schemes, Ctrl+Q across the whole map. In the WASD scheme, selecting all units on screen moved to Y.",
       "Settings › Server: switch hosting on, press Play on my server and give friends the address shown (they enter it in Multiplayer › Advanced). It shows the port to forward on your router; the game opens no ports itself. Quitting stops it.",
       "The Materials and Power breakdowns show the share your processors and generators run at.",
-      "The game sends an automatic crash report the next time it starts after a crash (system, settings, what was happening and the end of the log, with names removed). Settings › Share diagnostics turns it off."
+      "The game sends an automatic crash report the next time it starts after a crash (system, settings, what was happening and the end of the log, with names removed). Settings › Share diagnostics turns it off.",
+      "The random map Generation options have a Blight layout: the default for Black Tide matches (other modes read it as Any)."
      ]
     }
    ]
@@ -184,7 +238,8 @@
      "items": [
       "Late-game battles draw far fewer shadow triangles: wreckage, trench details and rubble across the map no longer all go into every shadow cascade.",
       "Small groups of soldiers use their simpler distant models instead of the full close-up model in every pass.",
-      "Bases with many compound roads no longer slow down road and trench building in long matches."
+      "Bases with many compound roads no longer slow down road and trench building in long matches.",
+      "Far zoom in big battles runs faster: silo doors, turret heads, the city's building map and aircraft terrain following no longer redo their work every frame (about 3 ms a frame less at 8,000 units)."
      ]
     }
    ]
@@ -200,6 +255,13 @@
   "The armoured car's smoke dischargers now show their smoke screen.",
   "Vehicles on a side slope leaned into the hill instead of with it, and leaned the wrong way in turns.",
   "Units leaving the Motor Works and Airfield came out where doors used to be before the buildings were resized.",
-  "Removed the old server admin sign-in. It is no longer needed, and its default PIN was public."
+  "Removed the old server admin sign-in. It is no longer needed, and its default PIN was public.",
+  "Units no longer sink under a base's paving when a shell craters its yard, gate or approach roads: the hard standing stays level under fire, and craters elsewhere keep their bowls.",
+  "Vehicles rest on their tracks or wheels over shell holes and crater lips instead of dropping the whole hull into a dip narrower than they are.",
+  "The hurricane card appears only when you point at the storm's eye, and never while you place something, so it no longer covers the placement hints.",
+  "The main menu shows the game's release version (it said v1.0).",
+  "The map Mirefen Gap is now Tarfen Gap.",
+  "Screenshots show leaf edges smoothed as the game draws them, not hard-edged.",
+  "The download no longer carries leftovers of the old browser and Electron clients: the game is the Unity client and the Node server only."
  ]
 }
