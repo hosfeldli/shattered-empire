@@ -291,7 +291,7 @@ function gateTrench(game, civ, p, L, hold, reserve) {
  * Between waves: the works at every lane of this seat's sector that is open or opens within two waves, the coming wave's
  * (a newly opened lane's first) before the rest; up to `per` structures a pass, and a trench across each fortified gate.
  */
-export function fortifyLanes(game, civ, p, home, { per = 2, reserve = 150 } = {}) {
+export function fortifyLanes(game, civ, p, home, { per = 2, reserve = 150, scouts = [] } = {}) {
   const h = game.horde, owner = blightSectors(game);
   if (!owner || !home) return 0;
   const lanes = [];
@@ -299,8 +299,16 @@ export function fortifyLanes(game, civ, p, home, { per = 2, reserve = 150 } = {}
   const rank = (i) => (h.next.includes(i) ? (h.lanes[i].opens === h.wave + 1 ? 0 : 1) : h.lanes[i].opens <= h.wave + 1 ? 2 : 3);
   lanes.sort((a, b) => rank(a) - rank(b) || a - b);
   let n = 0;
+  const spare = [...scouts].sort((a, b) => a.id - b.id);
   for (const i of lanes) {
     const L = h.lanes[i], hold = laneHoldFor(L, home);
+    // fb/defpass2: a construction site no longer lifts the fog (actionGame.refreshVisibility), so works go only on ground
+    // in sight: a gate of the sector out of sight gets a lookout (the nearest free unit, infantry first) to the hold
+    if (rank(i) <= 2 && spare.length && !civ.visible[tileAt(hold.x, hold.z)]) {
+      let k = -1, kc = Infinity;
+      for (let j = 0; j < spare.length; j++) { const c = distance(spare[j], hold) + (roleOf(spare[j]) === 'screen' ? 0 : 20); if (c < kc - 1e-9) { kc = c; k = j; } }
+      send(game, spare.splice(k, 1), hold, 'move');
+    }
     // a bare gate the coming wave uses: its first works before the army (a low reserve, the cheaper works first
     // when the bunker is out of reach). fb/turrets: and an open gate with no works at all (rank 2), which the 60-material
     // sandbag barricade used to cover even at the army's reserve; a watchtower or perimeter turret now (test/blight-ally)

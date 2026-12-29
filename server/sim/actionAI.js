@@ -512,7 +512,7 @@ function blightStep(game, civ, owned, enemy, home, p) {
     if (placed && p.troops?.length) p.troops = [];
     if (!wave) {
       const cap = armyCapacity(game, civ), short = cap.used + cap.queued < cap.limit * .6;
-      fortifyLanes(game, civ, p, home, { per: 2, reserve: short ? 280 : 150 });
+      fortifyLanes(game, civ, p, home, { per: 2, reserve: short ? 280 : 150, scouts: placed ? [] : ground });   // fb/defpass2: lookouts while the army is not deployed
     }
   } else {
     // Blight lane maps (2026-12-13): hold just inside the gate the wave comes through (from the last 15 s of the breather,
