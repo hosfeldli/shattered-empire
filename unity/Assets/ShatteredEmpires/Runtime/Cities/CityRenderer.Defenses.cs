@@ -63,6 +63,10 @@ namespace SE.Runtime.Cities
             public int Kit;
             /// <summary>fb/buildfeel: when the turret came alive (its construction finished; the head sweeps its arc once), -1 never.</summary>
             public float Wake = -1f;
+            /// <summary>fb/defpass3: the head's team-painted panels (&lt;head&gt;_team, null when it has none or -perf-off deftrim), the
+            /// head they were looked up for, and their paint (zero: the head's own colour).</summary>
+            public string Trim, TrimFor;
+            public float3 Team;
         }
 
         readonly Dictionary<int, TurretMount> mounts = new Dictionary<int, TurretMount>();
@@ -233,6 +237,8 @@ namespace SE.Runtime.Cities
                 // defences 2026-12-13: heads are painted olive drab in the model (Base atlas); the team colour only tints them
                 // faintly (team colour lives in the small plates, marks and flags), it no longer paints the whole gun
                 mount.Color = math.lerp(new float3(1f, 1f, .97f), c.Civ, .1f) * c.Tint;
+                // fb/defpass3: the team panels on the head (its _team mesh) take the team colour, a little weathered
+                mount.Team = math.lerp(c.Civ, new float3(.55f, .55f, .52f), .22f) * c.Tint;
                 UpgradeMount(b, mount, level);   // perimeter path heads, outpost radar (CityRenderer.UpgradeKit.cs)
             }
             return true;
@@ -291,17 +297,33 @@ namespace SE.Runtime.Cities
             float forward, up;
             switch (m.Kind)
             {
-                case TurretKind.AntiAir: forward = .19f; up = .30f; break;
+                case TurretKind.AntiAir: forward = .10f; up = .18f; break;   // fb/defpass3: the SAM launcher's missile tips (tools/blender/se_sam.py)
                 case TurretKind.MachineGun: forward = .2f; up = .045f; break;
                 case TurretKind.Fortress: forward = .42f; up = .055f; break;
                 case TurretKind.Artillery: forward = .46f; up = .23f; break;
-                default: forward = m.Level >= 2 ? .39f : .35f; up = .07f; break;
+                default: forward = m.Level >= 2 ? .37f : .31f; up = .07f; break;   // fb/defpass3: the remodelled AT tubes
             }
+            // fb/defpass3: the head is drawn at its scale (CityRenderer.UpgradeKit HeadScale), so is its muzzle
+            forward *= m.Scale; up *= m.Scale;
             math.sincos(yaw, out float s, out float co);
             muzzle = m.Pivot + new float3(s * forward, up, co * forward);
             if (m.Kind == TurretKind.Artillery) bore = math.normalize(new float3(s, .36f, co));   // the head's tube lays at atan .36 (build_defenses.py artillery_head)
             muzzle.x = world.Grid.NearX(muzzle.x, target.x);
             return true;
+        }
+
+        static readonly Dictionary<string, string> trimNames = new Dictionary<string, string>();
+
+        /// <summary>fb/defpass3: the name of a head's team-panel mesh (tools/blender build_defenses.py / build_turrets.py
+        /// &lt;head&gt;_team), or null when it has none or -perf-off deftrim. Cached per head name.</summary>
+        static string TrimOf(string head)
+        {
+            if (head == null || PerfFlags.OffDefTrim) return null;
+            if (trimNames.TryGetValue(head, out var name)) return name;
+            name = head + "_team";
+            if (ModelLibrary.Get(name) == null) name = null;
+            trimNames[head] = name;
+            return name;
         }
 
         InstanceBatch HeadBatch(string name)
@@ -373,6 +395,14 @@ namespace SE.Runtime.Cities
                     if (turretImages.For(hb, out _, out _, out _) == 0) continue;
                 }
                 batch.Add(InstanceData.TRS(MapSpace.W(pivot), MapSpace.Yaw(m.Aim), new float3(m.Scale), new float4(m.Color, 0)));
+                // fb/defpass3: the head's team-painted panels in their own batch (looked up once per head; no allocation per frame)
+                if (!ReferenceEquals(m.TrimFor, m.Head)) { m.TrimFor = m.Head; m.Trim = TrimOf(m.Head); }
+                if (m.Trim != null)
+                {
+                    var trim = HeadBatch(m.Trim);
+                    var paint = math.any(m.Team != 0f) ? m.Team : m.Color;
+                    trim?.Add(InstanceData.TRS(MapSpace.W(pivot), MapSpace.Yaw(m.Aim), new float3(m.Scale), new float4(paint, 0)));
+                }
                 if (m.Kit != 0) MountKit(m, pivot, time, pair.Key);   // CityRenderer.UpgradeKit.cs
             }
             foreach (int id in staleMounts) mounts.Remove(id);
