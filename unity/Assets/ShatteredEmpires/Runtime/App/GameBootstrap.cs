@@ -343,6 +343,7 @@ namespace SE.Runtime.App
             }
             atmosphere?.ApplyQuality(GameSettings.AmbientOcclusion, GameSettings.PostProcessing && GameSettings.DepthOfField, GameSettings.ShadowQuality);
             terrain.TreeDensity = GameSettings.VegetationDensity; terrain.TreeDistance = GameSettings.VegetationDistance; terrain.LodDistance = GameSettings.TerrainDetail;
+            ApplyGrassQuality();   // fb/grassgpu (GameBootstrap.GrassField.cs)
             fx.Intensity = GameSettings.EffectsQuality;
             units.OperationalDistance = GameSettings.UnitDetail;
             units.ApplyBattleDetail(opts.Has("battle-detail") ? Mathf.Clamp(opts.Int("battle-detail", GameSettings.BattleDetail), 0, 3) : GameSettings.BattleDetail);   // scale phase 2
@@ -1080,6 +1081,7 @@ namespace SE.Runtime.App
             long td = Stopwatch.GetTimestamp();
             SE.Runtime.Rendering.InstanceBatch.ProbeNoShadows = (gpuProbeShadow & 1) != 0;   // fb/lateperf2: -perf-probe, one category's shadows off
             if ((gpuProbeSkip & 1) == 0) terrain.Draw(images, cam.transform.position);   // fb/squadjob: -stress-gpu-probe skips a category at a time
+            if ((gpuProbeSkip & 1) == 0) DrawGrassField(dt);   // fb/grassgpu (GameBootstrap.GrassField.cs)
             DrawMark(0, ref td);
             shroud?.Draw(cam, phase == Phase.Playing && world.Ready, fog.Enabled, world.Grid.Wrap, new Vector2(atmosphere.WindMap.x, atmosphere.WindMap.z), dt, atmosphere.Dim);
             atmosphere.NeedsDepth = shroud != null && shroud.Active;
@@ -1759,7 +1761,7 @@ namespace SE.Runtime.App
 
         void OnDestroy()
         {
-            terrain?.Dispose(); city?.Dispose(); warzone?.Dispose(); units?.Dispose(); fx?.Dispose(); wildlife?.Dispose(); fog?.Dispose(); shroud?.Dispose(); ground?.Dispose(); relief?.Dispose();
+            terrain?.Dispose(); grassField?.Dispose(); city?.Dispose(); warzone?.Dispose(); units?.Dispose(); fx?.Dispose(); wildlife?.Dispose(); fog?.Dispose(); shroud?.Dispose(); ground?.Dispose(); relief?.Dispose();
             atmosphere?.Dispose(); weather?.Dispose(); audioDirector?.Dispose(); commander?.Dispose(); DisposeHorde();
             net?.Dispose();
             session?.World.Dispose();

@@ -1191,6 +1191,7 @@ namespace SE.Runtime.App
             if (battleKey == "fbcrater") yield return GroundFixShots(Cam, Shot, Settle);   // fb/groundfix (GameBootstrap.GroundFixShots.cs)
             if (battleKey == "fbairflight") yield return AirFlightShots(AimAir, Cam, AimAt, Shot, Settle, Wait);   // airflight (GameBootstrap.AirFlightShots.cs)
             if (only.Contains(",terrainlook,")) yield return TerrainLookShots(dir, Cam, Shot, Settle);   // fb/terrainlook (GameBootstrap.TerrainLookShots.cs), any staging
+            if (only.Contains(",grassgpu,")) yield return GrassShots(dir, Cam, Shot, Settle);   // fb/grassgpu (GameBootstrap.GrassShots.cs), any staging
             if (only.Contains(",wrecks,")) yield return WreckShots(Cam, Shot, Settle);   // fb/wrecks (GameBootstrap.WreckShots.cs), the 'fbveh' staging
             if (Want("walls"))
             {

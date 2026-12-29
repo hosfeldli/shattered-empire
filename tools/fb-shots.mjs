@@ -175,6 +175,9 @@ for (const biome of biomes) {
   // is the legacy 64-hex world) with an FB-SHOTS tlperf A/B of the relief shading, then each vehicle of the 'fbveh' row beside
   // its wreck ('fbveh', group 'terrainlook', about 2 minutes). Before: --perf-off=relief,unitwrecks. The main menu's wrecks:
   // run the player alone with -tl-menu <dir>.
+  // fb/grassgpu (2026-12-29; client GameBootstrap.GrassShots.cs): --scenario=ref --only=grassgpu --vsync=0 the GPU grass per biome: a meadow
+  // from close to command zoom, by night, the reference wood's edge, plains, FB-SHOTS perf grass lines (blades on / off), and wind and trample
+  // frame sequences (gg_<biome>_wind/, gg_<biome>_trample/). Before (the old tuft cards): add --perf-off=grassgpu
   if (arg('scenario', '') === 'terrainlook') args.push('-battle', 'fbveh', '-fb-only', 'terrainlook');
   // --scenario=wrecks (fb/wrecks, 2026-12-28): each vehicle of the 'fbveh' row beside its wreck, close and tactical, the row at
   // battle, tactical, command and strategic zoom, burning and smouldering, and an FB-SHOTS wreckperf A/B of 600 wrecks on screen

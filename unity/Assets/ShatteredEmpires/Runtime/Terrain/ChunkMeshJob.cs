@@ -132,6 +132,8 @@ namespace SE.Runtime.Landscape
         public NativeArray<InstanceData> Grass, Understory;
         /// <summary>foliage2 (2026-12-23): 1 when the grass draws the F2 grass patches (SE/Foliage _Grass): their placement, ground tint and class.</summary>
         public int Grass2;
+        /// <summary>fb/grassgpu: 1 while the GPU blade field draws the grass (Rendering/GrassField.cs): no tuft-card instances are written.</summary>
+        public int NoGrassCards;
         /// <summary>foliage2 (2026-12-23): 1 with the F2 trees (autumn maps turn more of their woods, a tree here and there in the green ones).</summary>
         public int Foliage2;
         /// <summary>fb/treelook (2026-12-29): 1 for the tree variety (a small lean per tree, dead and winter-bare broadleaves, saplings
@@ -1566,7 +1568,7 @@ namespace SE.Runtime.Landscape
                             if (al > 1e-4f) plantRot = math.mul(quaternion.AxisAngle(axis / al, math.asin(math.min(al, 1f))), plantRot);
                         }
                         var plant = InstanceData.TRS(MapSpace.W(x, y - .0007f, z), plantRot, new float3(scale), color);
-                        if (grass < Grass.Length) Grass[grass++] = plant;
+                        if (grass < Grass.Length && NoGrassCards == 0) Grass[grass++] = plant;   // fb/grassgpu: none under the blade field
                         if (dense) color.xyz *= .78f;   // shaded forest floor
                         // 2026-12-19: the understory is the Blender shrub now (about 1 unit across: 3-6 m bushes; it was a 1/2-unit
                         // tuft of six bare stalks drawn at .55-.95)
