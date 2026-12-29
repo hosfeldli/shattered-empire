@@ -1568,7 +1568,7 @@ namespace SE.Runtime.App
                             float bt0 = Time.realtimeSinceStartup; int bfno = 0;
                             while (Time.realtimeSinceStartup - bt0 < 7f && bfno < 90)
                             {
-                                Cam(bAt, 1.25f, bYaw, 24f);
+                                Cam(bAt, 1.3f, bYaw, 42f);
                                 yield return Shot("flames_burnvid_" + bfno.ToString("000")); bfno++;
                             }
                         }
@@ -1577,7 +1577,7 @@ namespace SE.Runtime.App
                             foreach (var (bt, btag) in new[] { (.35f, "run"), (1.3f, "fall"), (3.2f, "down"), (7f, "char") })
                             {
                                 while (Time.realtimeSinceStartup - tb < bt) yield return null;
-                                Cam(bAt, 1.25f, bYaw, 24f); yield return Shot("flames_burndeath_" + btag);
+                                Cam(bAt, 1.3f, bYaw, 42f); yield return Shot("flames_burndeath_" + btag);
                             }
                         }
                     }

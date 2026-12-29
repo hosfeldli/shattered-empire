@@ -104,7 +104,7 @@ Shader "SE/Foliage"
             half field = n * .7h + saturate(h) * .3h;   // the lower crown goes first
             half progress = saturate(charA * 1.25h - .12h) * .74h;   // a burnt-out crown keeps a ragged black third (no bare poles)
             half d = progress - field;
-            rim = 1.0h - smoothstep(0.0h, .07h, -d);
+            rim = 1.0h - smoothstep(0.0h, .045h, -d);
             return d;
         }
         // a charring trunk or bough: black char with ember speckles (blaze: the hex burning now)
@@ -595,7 +595,7 @@ Shader "SE/Foliage"
                 color = clamp(color, 0, rock ? 4.0h : 1.0h);
                 // fb/firelook: the burning rim of the crown's holes and the trunk's embers glow past the clamp (HDR, held to one
                 // brightness through the day by _SE_BurnFront.y)
-                color += half3(1.0h, .36h, .07h) * ((half)saturate(fireV.g * 3.0h) * crownRim * 1.5h + trunkEmber * 1.8h) * (half)_SE_BurnFront.y;
+                color += half3(1.0h, .3h, .05h) * ((half)saturate(fireV.g * 3.0h) * crownRim * .9h + trunkEmber * 1.6h) * (half)_SE_BurnFront.y;
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), coverage);
             }
             ENDHLSL
