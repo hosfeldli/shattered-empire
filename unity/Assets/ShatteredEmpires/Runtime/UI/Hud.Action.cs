@@ -318,7 +318,8 @@ namespace SE.Runtime.UI
             if (site.IsBase && SiteDefinition(site) is JToken ruinDef)
             {
                 string perk = ProtocolDecoder.Str(ruinDef["name"], "Ruin") + " · " + ProtocolDecoder.Str(ruinDef["bonus"], "");
-                UiKit.Text(perk, "se-cmd-card-meta", card);
+                // wraps: on the narrow base card (Hud.BaseInfo) a long perk ran past the edge
+                UiKit.Text(perk, "se-cmd-card-meta", card).style.whiteSpace = WhiteSpace.Normal;
                 head.Portrait.tooltip += "\n" + perk;
             }
             string shownStatus = null;

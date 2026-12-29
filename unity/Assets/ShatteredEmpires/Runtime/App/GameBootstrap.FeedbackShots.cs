@@ -2532,9 +2532,9 @@ namespace SE.Runtime.App
                 else
                 {
                     reviewCapturing = false;
-                    // two processors first, so the card and the wedge show the taper
+                    // one processor first (a tier I base has two free pads), so the card and the wedge on the pad left show the taper
                     if (session.Objectives.TryGetValue(homeId, out var hs) && hs.Slots != null)
-                        for (int k = 0; k < 2 && k < hs.Slots.Length; k++) commander.BuildRingFacility(homeId, hs.Slots[k], "depot");
+                        for (int k = 0; k < 1 && k < hs.Slots.Length; k++) commander.BuildRingFacility(homeId, hs.Slots[k], "depot");
                     Cam(home, 9f, 30f, 52f); yield return Settle(26f);
                     commander.SelectObjective(homeId); yield return Wait(.4f);
                     hud.FbOpenBase(homeId); yield return Wait(2.5f);

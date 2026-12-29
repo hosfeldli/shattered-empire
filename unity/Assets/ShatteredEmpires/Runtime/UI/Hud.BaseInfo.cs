@@ -25,7 +25,7 @@ namespace SE.Runtime.UI
     public sealed partial class Hud
     {
         /// <summary>The card's docked size (panel px): the wheel keeps out of this rectangle at the bottom right.</summary>
-        public const float BaseInfoWidth = 360f, BaseInfoHeight = 240f;
+        public const float BaseInfoWidth = 360f, BaseInfoHeight = 280f;
         /// <summary>Hostile units this close to the base centre (beyond its zone radius) count as a threat.</summary>
         const float ThreatReach = 3.5f;
         bool baseInfoShown;
@@ -82,14 +82,14 @@ namespace SE.Runtime.UI
             card.Query<VisualElement>().ForEach(e => e.pickingMode = PickingMode.Ignore);
         }
 
-        /// <summary>"3 owned · each at 86 % · the next adds 61 %" for a kind (all the player's, not only this base's).</summary>
+        /// <summary>"3 at 86 % each · next 61 %" for a kind (all the player's, not only this base's).</summary>
         string TaperRowText(string type)
         {
             var def = Defs?["BUILDINGS"]?[type];
             int n = OwnOperational(type).count;
             if (def?["taper"] == null) return n + " owned";
-            string next = $"the next adds {TaperAt(def, n) * 100f:0} %";
-            return n == 0 ? "None yet · " + next : $"{n} owned · each at {TaperAverage(def, n) * 100f:0} % · {next}";
+            string next = $"next {TaperAt(def, n) * 100f:0} %";
+            return n == 0 ? "None yet · " + next : $"{n} at {TaperAverage(def, n) * 100f:0} % each · {next}";
         }
 
         /// <summary>A fixed one-line row: a muted key and a value that ellipsises instead of wrapping (the card never grows).</summary>
