@@ -94,9 +94,11 @@ function applyForest(g, t) {
   if (sum >= RUTS.clearSum) clearForest(g, t);
 }
 
+// dev: SE_FOREST_DRIVE=0 records no wear (the before captures; tools/fb-shots.mjs --scenario=forest)
+const WEAR_OFF = process.env.SE_FOREST_DRIVE === '0';
 /** A unit of definition def moved from hex a into hex b (actionOrders.unitMotion). Vehicles only. */
 export function notePassage(g, a, b, def) {
-  if (!g.ruts || def.air || def.move === 'infantry' || a < 0 || b < 0 || a === b) return;
+  if (WEAR_OFF || !g.ruts || def.air || def.move === 'infantry' || a < 0 || b < 0 || a === b) return;
   const w = g.world;
   if (isWater(w.terr[a]) || isWater(w.terr[b]) || w.lake[a] || w.lake[b]) return;
   if (w.road[a] && w.road[b] && g.roads?.usable(a, b)) return;   // along a road: the road takes the traffic

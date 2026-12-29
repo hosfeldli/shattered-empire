@@ -82,6 +82,8 @@ for (const biome of biomes) {
   // rcpolish (2026-12-28; server devRcPolishScenario.js, client GameBootstrap.RcPolishShots.cs): --scenario=samroof the HQ roof's
   // city AA launcher at defence level 2 and 3; --scenario=sitefog a construction site in the fog before and after it is finished;
   // --scenario=tidewalls a ~70 s camera run of the Black Tide breaking on your reinforced wall (for a recording, no stills)
+  // fb/forestdrive (2026-12-29; server devForestDriveScenario.js, client GameBootstrap.ForestDriveShots.cs): --scenario=forest a tank column through a wood, then the wood worn by a long match
+  if (arg('scenario', '') === 'forest') args.push('-battle', 'fbforest');
   if (arg('scenario', '') === 'samroof') args.push('-battle', 'fbsamroof2');
   if (arg('scenario', '') === 'sitefog') args.push('-battle', 'fbsitefog');
   if (arg('scenario', '') === 'tidewalls') args.push('-battle', 'fbwallstide', '-objective', 'horde');
