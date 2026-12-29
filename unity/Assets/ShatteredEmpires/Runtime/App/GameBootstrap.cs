@@ -47,6 +47,7 @@ namespace SE.Runtime.App
         FogField fog;
         Shroud shroud;
         GroundField ground;
+        ReliefField relief;   // fb/terrainlook: the lie of the land for the terrain shading
         CityRenderer city;
         WarzoneRenderer warzone;
         UnitRenderer units;
@@ -181,6 +182,7 @@ namespace SE.Runtime.App
             fog = new FogField();
             shroud = new Shroud();
             ground = new GroundField();
+            relief = new ReliefField();
             city = new CityRenderer(session.World, session.Structures) { CivColor = session.CivColor };   // a method group, so TeamPalette can find the session
             city.GateUnits = session.Units; city.GateFriends = session.SameSide;   // fb/unitexit: the wall gates open for friendly units (CityRenderer.Gates.cs)
             warzone = new WarzoneRenderer(session.World)
@@ -894,6 +896,7 @@ namespace SE.Runtime.App
             LogStartup();
             if (!reviewStarted && opts.Has("review") && time > 5 && (phase == Phase.Menu || phase == Phase.Playing && session.Snapshots >= 8))
             { reviewStarted = true; StartCoroutine(ReviewScenes()); }
+            if (!tlMenuStarted && opts.Has("tl-menu") && time > 8 && phase == Phase.Menu) { tlMenuStarted = true; StartCoroutine(TerrainLookMenuShots()); }   // fb/terrainlook
             stallPresent = Ms(tp);
             long th = Stopwatch.GetTimestamp();
             using (HudMarker.Auto()) hud?.Update(time);
@@ -959,6 +962,7 @@ namespace SE.Runtime.App
             PresentEvents();
             Mark(0, ref tq);
             fog.Update(world);
+            relief.Update(world);
             if (ground.Update(world, session.Battlefield, session.BattlefieldRevision, session.Weather, session.WeatherRevision, world.UrbanRevision))
             {
                 for (int i = 0; i < world.Grid.N; i++) if (ground.IsWasteland(i)) terrain.SetWasteland(i, true);   // its own bit: city recomposes no longer clear it (perf pass 2)
@@ -1733,7 +1737,7 @@ namespace SE.Runtime.App
 
         void OnDestroy()
         {
-            terrain?.Dispose(); city?.Dispose(); warzone?.Dispose(); units?.Dispose(); fx?.Dispose(); wildlife?.Dispose(); fog?.Dispose(); shroud?.Dispose(); ground?.Dispose();
+            terrain?.Dispose(); city?.Dispose(); warzone?.Dispose(); units?.Dispose(); fx?.Dispose(); wildlife?.Dispose(); fog?.Dispose(); shroud?.Dispose(); ground?.Dispose(); relief?.Dispose();
             atmosphere?.Dispose(); weather?.Dispose(); audioDirector?.Dispose(); commander?.Dispose(); DisposeHorde();
             net?.Dispose();
             session?.World.Dispose();

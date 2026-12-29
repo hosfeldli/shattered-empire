@@ -23,6 +23,22 @@ float SE_Visibility(float3 positionWS)
 // b = rain-wet ground, a = crater density
 TEXTURE2D(_SE_GroundTex); SAMPLER(sampler_SE_GroundTex);
 float4 SE_Ground(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_GroundTex, sampler_SE_GroundTex, SE_MapUV(positionWS), 0); }
+// fb/terrainlook (2026-12-28, Landscape/ReliefField.cs): the lie of the land per hex, r = the hex's height less its surround over
+// about two hexes, g = over about six (world units, negative in a hollow; 0 on water). _SE_ReliefParams: x on (0: unset or
+// -perf-off relief), y hillshade, z hollow shade, w height tint. Uses the ground texture's sampler: only for shaders that
+// sample SE_Ground too (Terrain, GroundOverlay through SERoads), or the unused sampler is stripped and the pass fails.
+TEXTURE2D(_SE_ReliefTex);
+float4 _SE_ReliefParams;
+half2 SE_LieOfLand(float3 positionWS)
+{
+    return _SE_ReliefParams.x < .5 ? half2(0, 0) : (half2)SAMPLE_TEXTURE2D_LOD(_SE_ReliefTex, sampler_SE_GroundTex, SE_MapUV(positionWS), 0).rg;
+}
+// Hollows hold shade, crests catch a little more light: the albedo factor for the lie of the land (1 with the relief off).
+half SE_HollowShade(half2 lie)
+{
+    half c = lie.x * .55h + lie.y * .45h;
+    return 1.0h + clamp(c * .95h, -.17h, .07h) * (half)_SE_ReliefParams.z;
+}
 // per-hex wildfire state (GroundField, feedback 2026-12-18 R1): r = burnt ash, g = burning now, b = felled timber / litter
 TEXTURE2D(_SE_FireTex);
 float4 SE_Fire(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sampler_SE_GroundTex, SE_MapUV(positionWS), 0); }
