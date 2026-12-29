@@ -53,6 +53,11 @@ PAL.update({
     'grass': ((.40, .47, .30), SOIL),
     # 0.8.1 polish: sod on the defences' berms and roofs (the 'grass' tufts read as bright green squares in game)
     'sod': ((.27, .28, .19), SOIL),
+    # fb/defpass3 (2026-12-28): the defences' wear and the SAM site (build_defense_bodies.py): pale worn edges on concrete, soot,
+    # the launchers' grey and the missiles (white, dark radome, red band), sand disruptive paint
+    'conc_edge': ((.71, .70, .66), CONCRETE), 'soot': ((.25, .24, .22), CONCRETE), 'lgrey': ((.58, .60, .56), ARMOR),
+    'lgrey2': ((.47, .49, .46), ARMOR), 'missile': ((.90, .90, .87), ARMOR), 'mnose': ((.22, .23, .24), ARMOR),
+    'mband': ((.70, .18, .12), PLAIN), 'sandpaint': ((.66, .58, .41), PLAIN), 'cable': ((.20, .20, .19), ARMOR),
     # per-type roof families, so the halls read apart by colour as well as shape
     'roof_bar': ((.44, .50, .36), SHEET),      # barracks: olive-green corrugated gables
     'roof_veh': ((.48, .53, .57), SHEET),      # vehicle works: blue-grey sawtooth

@@ -352,6 +352,20 @@ def d_bunker():
             px = math.sin(ang) * (rr + .01) + math.cos(ang) * s * .07; py = math.cos(ang) * (rr + .01) - math.sin(ang) * s * .07
             a.obox(px, py, .08, .132, .014, .036, ang + s * .5, 'conc_hq', bevel=.002, role='detail')
     a.cyl((0, R - .01, .1), 'y', .008, .007, .06, 'gun', segs=6, bevel=0, role='detail')     # MG barrel in the centre slit
+    # fb/defpass3 (2026-12-28: the defences must read apart from the command camera): MG barrels out of the flank slits too, soot
+    # blown up the visors over every slit, a pale worn edge round the roof slab and disruptive paint on its top (the faces the
+    # camera sees), so the bunker is a pale-rimmed, patterned pillbox from above and not a brown disc
+    for k in (-1, 1):
+        ang = k * math.tau / 8; rr = R * math.cos(math.pi / 8)
+        a.cyl((math.sin(ang) * (rr - .01), math.cos(ang) * (rr - .01), .1), (math.sin(ang), math.cos(ang), 0), .008, .007, .06, 'gun', segs=6, bevel=0, role='detail')
+    for k in (-1, 0, 1):
+        ang = k * math.tau / 8; rr = R * math.cos(math.pi / 8) + .0335
+        a.obox(math.sin(ang) * rr, math.cos(ang) * rr, .118, .1335, .1, .002, ang, 'soot', bevel=0, role='detail')
+    a.prism(polygon(0, 0, R + .02, 8, math.pi / 8), 'z', .181, .1862, 'conc_edge', bevel=.003, inset=(.97, .97), role='shell')
+    _pt = _dk_random.Random(33)
+    for k in range(8):
+        ang = k * math.tau / 8 + (_pt.random() - .5) * .3; rr = .245
+        a.obox(math.sin(ang) * rr, math.cos(ang) * rr, .1862, .1875, .07 + .04 * _pt.random(), .03 + .015 * _pt.random(), ang + math.pi / 2, 'olive2' if k % 2 else 'camo_brown', bevel=0, role='detail')
     for k in (-2, 2, 3, -3):                                                                 # small pistol ports on the flanks and rear
         ang = k * math.tau / 8
         a.obox(math.sin(ang) * (R * .925 - .004), math.cos(ang) * (R * .925 - .004), .1, .113, .04, .02, ang, 'slit', bevel=0, role='detail')
@@ -418,7 +432,8 @@ def d_at():
     front = dk_arc(.235, -2.25, 2.25, 14)
     dk_bag_run(a, front, rows=3, seed=51)
     # fb/defpass2: a poured-concrete revetment inside the bags (it stands proud of them, coped), with ready-round niches
-    dp2_revet(a, .198, -2.2, 2.2, .105, 12, .03, niches=(-1.1, 1.1))
+    dp2_revet(a, .198, -2.2, 2.2, .105, 12, .03, niches=(-1.1, 1.1), cap='conc_edge')   # fb/defpass3: a pale worn coping
+    a.obox(0, .135, .0094, .0102, .1, .045, 0, 'soot', bevel=0, role='detail')                    # fb/defpass3: muzzle blast on the apron
     a.obox(0, -.24, -.01, .05, .085, .045, 0, 'conc_hq2', bevel=.004, role='shell')               # ready-ammunition locker
     a.obox(0, -.215, .0, .042, .05, .004, 0, 'door', bevel=0, role='detail')
     for k in range(-2, 3):                                                                   # dragon's teeth across the field of fire
@@ -440,49 +455,80 @@ def d_at():
     return finish(a)
 
 
-# ------------------------------------------------------------------ 5. AA battery
+# ------------------------------------------------------------------ 5. AA battery: a SAM site
+# fb/defpass3 (2026-12-28, user: "the AA should look more like a SAM site"; all AA fires small guided missiles): a revetted
+# launch position. A horseshoe earth berm (sod on the crest, a sandbag lip on the inside), open at the rear; inside it the
+# launcher's poured pad with a pale worn edge, painted bearing marks and the scorch of launches behind the launcher; at the
+# rear, the fire-control shelter (a cabin on skids with its air-conditioner, antennas and camouflage paint on the roof), the
+# search radar on its trailer (the client turns the array on its mast head, CityRenderer.UpgradeKit MountSearch: Blender
+# (.17, -.30), top z .232), a generator, cable runs to the pad and a cradle of reload missiles. The launcher itself is the
+# head (Def_aa_head1..3, se_sam). Contract kept: mount (0, 0, .054), the two collision squares, the front plate.
+SAM_RADAR = (.17, -.30, .232)
+
+
 def d_aa():
     a = Rec('Bld_aa_battery', 'aa_battery')
     a.keep_detail_bevels = True
-    a.prism(polygon(0, 0, .31, 8, math.pi / 8), 'z', -.03, .04, 'conc_hq', bevel=.006, inset=(.97, .97), role='shell')
-    a.prism(polygon(0, 0, .2, 8, math.pi / 8), 'z', .04, .044, 'conc_d', bevel=0, role='detail')           # worn gun floor
-    # fb/defpass2: a poured-concrete parapet (coped, a ready-round niche in every other face) in place of the bag ring, so the
-    # battery reads as a hard gun platform; a sandbag course still tops the three faces toward the front
-    for k in range(8):                                                                       # 7 faces, rear open
-        if k == 4: continue
-        a0 = k * math.tau / 8 + .06; a1 = (k + 1) * math.tau / 8 - .06
-        dp2_revet(a, .272, a0, a1, .105, 2, .032, niches=((a0 + a1) / 2,) if k % 2 == 0 else (), z0=.035)
-        if k in (0, 7): dk_bag_run(a, dk_arc(.276, a0 + .05, a1 - .05, 3), rows=1, z0=.115, seed=60 + k)
-    for k in range(8):                                                                       # bearing marks painted on the floor
+    a.cyl((0, 0, -.02), 'z', .3, .3, .026, 'earth', segs=20, bevel=0, role='ground')                       # the floor
+    dk_berm(a, .2, .345, .105, segs=20, a0=-2.5, a1=2.5, seed=6)                                          # the horseshoe berm
+    dk_bag_run(a, dk_arc(.205, -2.35, 2.35, 16), rows=2, seed=61)                                         # a bag lip inside it
+    dk_stakes(a, [(x * .94, y * .94) for (x, y) in dk_arc(.205, -2.3, 2.3, 10)], step=.09, h=.05)
+    # the launcher's pad: an octagon of poured concrete, a pale worn edge, the turntable ring
+    a.prism(polygon(0, 0, .155, 8, math.pi / 8), 'z', -.03, .04, 'conc_hq', bevel=.006, inset=(.97, .97), role='shell')
+    a.prism(polygon(0, 0, .157, 8, math.pi / 8), 'z', .034, .042, 'conc_edge', bevel=.003, inset=(.95, .95), role='detail')
+    a.prism(polygon(0, 0, .135, 8, math.pi / 8), 'z', .04, .0425, 'conc_d', bevel=0, role='detail')         # the worn floor
+    a.cyl((0, 0, .04), 'z', .112, .112, .014, 'gun', segs=18, bevel=0, role='detail')
+    for k in range(8):                                                                                     # bearing marks
         ang = k * math.tau / 8 + math.tau / 16
-        a.obox(math.sin(ang) * .165, math.cos(ang) * .165, .044, .0465, .006, .03, ang, 'hazard', bevel=0, role='detail')
-    a.obox(-.15, -.25, .035, .1, .085, .065, -.3, 'conc_hq2', bevel=.004, role='shell')              # fire-control hut
-    a.obox(-.15, -.25, .1, .112, .1, .08, -.3, 'conc_hq', bevel=.003, role='detail')
-    a.obox(-.15 + math.sin(-.3) * .034, -.25 + math.cos(-.3) * .034, .07, .085, .05, .004, -.3, 'slit', bevel=0, role='detail')
-    for k in range(3):                                                                       # ready racks of upright shells
-        ang = math.pi + (k - 1) * .55
-        x, y = math.sin(ang) * .2, math.cos(ang) * .2
-        a.obox(x, y, .04, .07, .075, .03, ang, 'olive2', bevel=.002, role='detail')
-        for j in range(4):
-            u = (j - 1.5) * .016
-            dk_shells(a, x + u * math.cos(ang), y - u * math.sin(ang), 1, .07, .005, .036)
-    a.cyl((0, 0, .04), 'z', .11, .11, .014, 'gun', segs=16, bevel=0, role='detail')
-    # fire-control post at the rear gap: a lattice mast with a small radar dish, a tripod rangefinder
-    for s in (-1, 1): a.beam((s * .024, -.25, .04), (0, -.25, .4), .006, 'gun', segs=4, role='tall')   # fb/defpass2: heavier legs
-    a.beam((0, -.285, .04), (0, -.25, .4), .005, 'gun', segs=4, role='detail')
-    for k in range(4): a.beam((-.018 + .002 * k, -.25, .08 + k * .08), (.016 - .002 * k, -.255, .12 + k * .08), .0015, 'gun', segs=3, role='detail')
-    a.lathe([(0, 0), (.06, .012), (.075, .03)], 'z', 'conc_hq2', segs=14, center=(0, -.25, .38), role='detail')
-    a.cyl((0, -.25, .4), (0, .5, 1), .004, .004, .05, 'gun', segs=4, bevel=0, role='detail')
-    a.cyl((.14, -.2, .04), 'z', .004, .004, .07, 'gun', segs=4, bevel=0, role='detail')
-    a.box((.14, -.2, .115), (.07, .012, .012), 'olive', bevel=.002, role='detail')
-    dk_plate(a, 0, .3, .07, post=False)
-    a.blast_override = {1: [_B((.2, .14, .06), .1)], 2: [_B((.2, .14, .06), .14), _B((-.18, -.12, .06), .13), _B((-.05, .25, .05), .08)]}
+        a.obox(math.sin(ang) * .127, math.cos(ang) * .127, .0425, .0445, .006, .026, ang, 'hazard', bevel=0, role='detail')
+    a.obox(0, -.125, .0426, .0438, .14, .05, 0, 'soot', bevel=0, role='detail')                            # launch scorch
+    a.obox(.03, -.14, .0428, .044, .07, .03, .3, 'soot', bevel=0, role='detail')
+    # the fire-control shelter: a cabin on skids, door and steps, air-conditioner, two whip antennas, camouflage on the roof
+    cx, cy, cang = -.185, -.27, .35
+    def C(u, v): return (cx + u * math.cos(cang) + v * math.sin(cang), cy - u * math.sin(cang) + v * math.cos(cang))
+    for s in (-1, 1): a.obox(*C(s * .035, 0), -.005, .012, .012, .12, cang, 'gun', bevel=0, role='detail')   # skids
+    a.obox(cx, cy, .012, .085, .085, .115, cang, 'olive', bevel=.004, role='shell')
+    a.obox(cx, cy, .085, .092, .092, .122, cang, 'olive2', bevel=.002, role='detail')
+    for (u, v, w, d, key) in ((-.02, .03, .05, .04, 'sandpaint'), (.022, -.025, .04, .05, 'camo_brown'), (-.015, -.035, .03, .03, 'sandpaint')):
+        a.obox(*C(u, v), .092, .0935, w, d, cang + .3, key, bevel=0, role='detail')
+    a.obox(*C(.0435, -.01), .012, .07, .003, .03, cang, 'door', bevel=0, role='detail')
+    a.obox(*C(.06, -.01), -.005, .012, .02, .03, cang, 'conc_d', bevel=.001, role='detail')                # the step
+    a.obox(*C(-.044, .02), .03, .06, .012, .04, cang, 'gun', bevel=.002, role='detail')                    # air-conditioner
+    a.obox(*C(-.0505, .02), .034, .056, .002, .032, cang, 'slit', bevel=0, role='detail')
+    for (u, v) in ((-.03, -.05), (.03, .05)): a.beam((*C(u, v), .092), (*C(u, v), .19), .0015, 'gun', segs=3, role='detail')
+    a.mark(*C(0, .02), .0935, .05, .004, .05)
+    # the search radar on its trailer: bed, wheels, outriggers, the mast and its rotator (the array turns on the client)
+    rx, ry, rz = SAM_RADAR
+    a.obox(rx, ry, .018, .04, .07, .12, -.2, 'olive', bevel=.003, role='shell')
+    for sd in (-1, 1):                                                                                     # wheels, outriggers
+        a.cyl((rx + sd * .036 - .006, ry - .025, .014), 'x', .014, .014, .012, 'rubber', segs=10, bevel=0, role='detail')
+        a.beam((rx + sd * .03, ry + .035, .02), (rx + sd * .05, ry + .045, -.005), .003, 'gun', segs=4, role='detail')
+    a.obox(rx, ry + .055, .015, .025, .02, .05, -.2, 'gun', bevel=0, role='detail')                        # the drawbar
+    a.box((rx, ry, .055), (.05, .05, .03), 'olive2', bevel=.003, role='detail')                            # the equipment box
+    for s in (-1, 1): a.beam((rx + s * .014, ry, .07), (rx, ry, rz - .006), .0045, 'gun', segs=4, role='tall')
+    a.beam((rx, ry + .014, .07), (rx, ry, rz - .006), .0035, 'gun', segs=4, role='detail')
+    a.cyl((rx, ry, rz - .008), 'z', .012, .012, .008, 'lgrey2', segs=10, bevel=0, role='detail')            # the rotator
+    # the generator, cable runs to the pad, a cradle of reload missiles
+    a.obox(-.02, -.37, -.005, .04, .07, .045, .1, 'olive2', bevel=.003, role='detail')
+    a.cyl((.005, -.385, .04), 'z', .004, .004, .02, 'gun', segs=5, bevel=0, role='detail')
+    for (p, q) in (((-.14, -.24), (-.06, -.14)), ((.14, -.26), (.07, -.135)), ((-.02, -.35), (-.11, -.29))):
+        a.beam((p[0], p[1], .004), (q[0], q[1], .006), .003, 'cable', segs=4, role='detail')
+    for k in range(2):                                                                                     # reload rack
+        y0 = -.205 + k * .028
+        a.cyl((-.03, y0, .03), 'x', .0115, .0115, .16, 'missile', segs=10, bevel=0, role='detail')
+        a.cyl((.13, y0, .03), 'x', .0115, .0016, .04, 'mnose', segs=10, bevel=0, role='detail')
+        a.cyl((.08, y0, .03), 'x', .0121, .0121, .01, 'mband', segs=10, bevel=0, role='detail')
+    for x in (-.01, .09): a.obox(x, -.19, -.005, .025, .012, .075, 0, 'olive2', bevel=.002, role='detail')
+    dk_plate(a, 0, .36, .05, post=True)
+    a.blast_override = {1: [_B((.2, .14, .06), .1)], 2: [_B((.2, .14, .06), .14), _B((-.18, -.27, .06), .11), _B((-.05, .25, .05), .08)]}
 
     def ruin(b):
-        dk_gun_wreck(b, -.02, .02, .9, .22, .009, .05, -.1, .1)
-        b.new_pid(); b.a.beam((0, -.25, .045), (.3, -.05, .05), .005, 'gun~2', segs=4)                  # the mast across the platform
+        dk_gun_wreck(b, -.02, .02, .9, .2, .012, .05, -.1, .08)
+        b.new_pid(); b.a.beam((rx, ry, .045), (rx - .25, ry + .17, .02), .005, 'gun~2', segs=4)               # the radar mast down
+        b.new_pid(); b.a.cyl((.06, .09, .02), (.8, .5, -.1), .0115, .0115, .12, 'missile~2', segs=8, bevel=0)  # a missile thrown out
+        b.new_pid(); b.heap(cx, cy, .08, .07, .05, ['olive~2', 'scorch', 'rubble2'], 6)                       # the shelter burnt out
         for (x, y) in ((.2, .12), (-.2, .14), (.05, .26)): dk_spill(b, x, y, 4, .05)
-        dk_scorch(b, 0, 0, .16, .16)
+        dk_scorch(b, 0, 0, .17, .17)
     a.ruin_extra = ruin
     a.wall(0, 0, .56, .56); a.wall(0, 0, .56, .56, math.pi / 4)
     a.mount(0, 0, .054)
@@ -553,6 +599,10 @@ def d_mg2():
     # the emplacement: a battered octagonal drum, coping, race ring
     a.prism(polygon(0, 0, .148, 8, math.pi / 8), 'z', -.004, .058, 'conc_hq', bevel=.006, inset=(.9, .9), role='shell')
     a.prism(polygon(0, 0, .142, 8, math.pi / 8), 'z', .058, .07, 'conc_hq2', bevel=.004, role='shell')
+    a.prism(polygon(0, 0, .143, 8, math.pi / 8), 'z', .0675, .0706, 'conc_edge', bevel=.002, inset=(.98, .98), role='detail')   # fb/defpass3: worn edge
+    for k in range(16):                                                                                  # fb/defpass3: a hazard ring round the race
+        ang = (k + .5) * math.tau / 16
+        a.obox(math.sin(ang) * .108, math.cos(ang) * .108, .0706, .0716, .036, .022, ang + math.pi / 2, 'hazard' if k % 2 else 'gun', bevel=0, role='detail')
     a.cyl((0, 0, .07), 'z', .088, .086, .01, 'gun', segs=18, bevel=0, role='detail')
     for k in range(4):                                                                                   # buttresses on the diagonals
         ang = math.pi / 4 + k * math.pi / 2
@@ -936,6 +986,7 @@ def d_artillery():
     a.cyl((0, 0, .005), 'z', .205, .205, .003, 'conc_d', segs=20, bevel=0, role='ground')     # fb/defpass2: a pale gun apron
     a.cyl((0, 0, .004), 'z', .15, .15, .005, 'timber', segs=16, bevel=0, role='ground')
     a.cyl((0, 0, .008), 'z', .13, .13, .01, 'gun', segs=16, bevel=0, role='ground')
+    a.obox(0, .17, .0082, .009, .13, .06, 0, 'soot', bevel=0, role='detail')                      # fb/defpass3: muzzle blast on the apron
     front = dk_arc(.31, -2.35, 2.35, 18)
     dk_bag_run(a, front, rows=3, seed=101)
     # fb/defpass2: a plank revetment on posts inside the bags (it stands proud of them), shell niches either side of the gun
