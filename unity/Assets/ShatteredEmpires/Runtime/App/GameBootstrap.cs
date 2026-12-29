@@ -197,6 +197,7 @@ namespace SE.Runtime.App
             units.IsOwn = owner => owner == session.CivId;   // 0.8.1 friendly rings: yours vs allies
             units.Trees = terrain;   // men step round tree trunks (motion pass 3, UnitRenderer.Formation.cs)
             fx = new EffectsRenderer();
+            units.BurningBody = fx.BurningMan;   // fb/firelook: the flames on a man dying burning (UnitRenderer.BurnDeath.cs)
             wildlife = new Wildlife();
             fx.Blast += wildlife.Disturb;
             atmosphere = new Atmosphere(cam, sun);

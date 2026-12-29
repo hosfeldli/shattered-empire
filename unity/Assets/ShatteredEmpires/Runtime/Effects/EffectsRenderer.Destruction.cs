@@ -320,6 +320,8 @@ namespace SE.Runtime.Effects
                 float d = dx * dx + dz * dz;
                 if (d < best) { best = d; found = i; }
             }
+            // fb/firelook: a man burning to death near the view crackles too (EffectsRenderer.BurningMan.cs)
+            if (found < 0 && fxClock - burnBodyClock < .5f && math.distancesq(burnBodyAt.xz, focus.xz) < best) return burnBodyAt;
             if (found < 0) return null;
             var p = emitters[found].Point;
             if (viewPeriod > 0f) p.x = focus.x + (p.x - focus.x) - viewPeriod * math.round((p.x - focus.x) / viewPeriod);

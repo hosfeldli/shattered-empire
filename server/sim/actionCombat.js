@@ -269,7 +269,9 @@ export const DV = { SHOT: 0, BLAST: 1, BURN: 2, CRUSH: 3, CATASTROPHIC: 4 };
 const WRECK_BURN = [30, 35, 60, 20, 90];
 const HEAVY_KILL = new Set(['bombs', 'warhead', 'missile', 'drone_strike', 'himars']);
 function deathVariant(d, profile, weapon, blast, damage, maxHp, ar) {
-  if (d.move === 'infantry') return blast > 0 || (profile?.he || 0) >= 1 ? DV.BLAST : DV.SHOT;
+  // fb/firelook (2026-12-29): infantry killed by a flame weapon (the burst, its cone, or the burn it leaves: flames.js burnStep
+  // hits as 'flamer') die burning (the client's burning death: UnitRenderer.BurnDeath.cs)
+  if (d.move === 'infantry') return WEAPONS[weapon]?.flame ? DV.BURN : blast > 0 || (profile?.he || 0) >= 1 ? DV.BLAST : DV.SHOT;
   if (d.air) return DV.BLAST;
   if (HEAVY_KILL.has(weapon) || damage >= maxHp * .45 || ar === 3 && (profile?.pen || 0) >= 16) return DV.CATASTROPHIC;
   if (ar >= 2 || (profile?.pen || 0) >= 12) return DV.BURN;

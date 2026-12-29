@@ -400,7 +400,7 @@ export function damageUnit(g, u, amount, attackerCivId, cause) {
     civ.weariness += UNITS[u.type].pop * 2;
     if (attackerCivId != null && g.civs[attackerCivId]) g.civs[attackerCivId].kills++;
     if (cause === 'lava' || cause === 'flood' || cause === 'fuel') g.notify(civ.id, `${UNITS[u.type].name} lost ${cause === 'lava' ? 'to the lava' : cause === 'fuel' ? '(out of fuel)' : 'to the rising waters'}.`, { kind: 'loss', tile: u.tile, quiet: true });
-    emit(g, { k: 'kill', t: u.id, b: u.tile, ty: u.type, o: cause, ow: u.owner });
+    emit(g, { k: 'kill', t: u.id, b: u.tile, ty: u.type, o: cause, ow: u.owner, dv: cause === 'fire' ? 2 : undefined });   // fb/firelook: fire deaths burn
   }
 }
 
