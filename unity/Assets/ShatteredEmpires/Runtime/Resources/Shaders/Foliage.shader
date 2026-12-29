@@ -77,6 +77,46 @@ Shader "SE/Foliage"
         float4 _RockTex_TexelSize;
 
         float SE_NHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+
+        // ---------------------------------------------------------------- fb/firelook (2026-12-29) crown burn: begin
+        // Kept apart from the rest of the foliage look (lane treelook edits this shader too): two functions and three hook
+        // lines in frag marked fb/firelook. _SE_BurnFront.z (SECommon) switches it (-perf-off crownburn).
+        // A burning tree's crown burns away from the bottom up in ragged holes (a world-space noise against the char's
+        // progress), the leaves at each hole's edge glowing as a thin rim while the hex blazes and left as black, curled edges
+        // once it is out; its trunk and boughs char black with ember speckles that breathe while it burns.
+        float SE_FireLookNoise(float3 p)
+        {
+            float3 i = floor(p), f = frac(p);
+            f = f * f * (3 - 2 * f);
+            float2 o = float2(i.z * 17.13, i.z * 3.71);
+            float a = lerp(lerp(SE_NHash(i.xy + o), SE_NHash(i.xy + o + float2(1, 0)), f.x), lerp(SE_NHash(i.xy + o + float2(0, 1)), SE_NHash(i.xy + o + float2(1, 1)), f.x), f.y);
+            o += float2(17.13, 3.71);
+            float b = lerp(lerp(SE_NHash(i.xy + o), SE_NHash(i.xy + o + float2(1, 0)), f.x), lerp(SE_NHash(i.xy + o + float2(0, 1)), SE_NHash(i.xy + o + float2(1, 1)), f.x), f.y);
+            return lerp(a, b, f.z);
+        }
+        // the leaf's burn: > 0 burnt away (clip it), rim 0..1 on the burning edge. charA: the hex's char 0..1 (GroundField a),
+        // h: the leaf's height in the crown 0..1
+        half SE_CrownBurn(float3 wp, half h, half charA, out half rim)
+        {
+            rim = 0;
+            if (_SE_BurnFront.z < .5 || charA <= .02h) return -1;
+            half n = (half)(SE_FireLookNoise(wp * 38.0) * .65 + SE_FireLookNoise(wp * 97.0 + 5.3) * .35);
+            half field = n * .7h + saturate(h) * .3h;   // the lower crown goes first
+            half progress = saturate(charA * 1.25h - .12h) * 1.02h;
+            half d = progress - field;
+            rim = 1.0h - smoothstep(0.0h, .07h, -d);
+            return d;
+        }
+        // a charring trunk or bough: black char with ember speckles (blaze: the hex burning now)
+        half SE_TrunkEmbers(float3 wp, half charA, half blaze, inout half3 albedo)
+        {
+            if (_SE_BurnFront.z < .5 || charA <= .02h) return 0;
+            albedo = lerp(albedo, half3(.018h, .015h, .013h), saturate(charA * 1.4h - .2h) * .9h);
+            half sp = (half)SE_FireLookNoise(wp * float3(140.0, 60.0, 140.0));
+            half breathe = .5h + .5h * (half)sin(_Time.y * 2.3 + sp * 31.0);
+            return blaze * saturate(charA * 2.0h) * smoothstep(.72h, .86h, sp) * (.35h + .65h * breathe);
+        }
+        // ---------------------------------------------------------------- fb/firelook crown burn: end
         // bodycam2: with the body cam open, a tree's or shrub's leaves and twigs within a few metres of the lens dither away
         // (a bush beside the man filled the whole frame); its shadow stays. Rocks are left alone
         // bodycam4: interleaved gradient noise, re-seeded every frame (Jimenez 2014): a fine, even dither with no visible
@@ -344,6 +384,7 @@ Shader "SE/Foliage"
                 bool leaf = i.surface == 12u;
                 half coverage = 1;
                 half4 fireV = rock ? 0 : i.fireI;
+                half crownRim = 0, trunkEmber = 0;   // fb/firelook crown burn
                 half3 albedoS = saturate(i.color.rgb);     // sRGB-space tint x vertex colour
                 half3 albedo = SRGBToLinear(albedoS);      // linear from here on
                 half3 detail = 1;
@@ -376,9 +417,10 @@ Shader "SE/Foliage"
                 else if (leaf)
                 {
                     // sharpened alpha-to-coverage (see the header): a one-pixel ramp at the cutoff, never a dither
-                    half cut = (half)_Cutoff + fireV.a * .3h + fireV.r * .12h;   // a charring crown thins out (and a dying one, blightatmo)
+                    half cut = (half)_Cutoff + fireV.a * (_SE_BurnFront.z > .5 ? .1h : .3h) + fireV.r * .12h;   // a charring crown thins out (and a dying one, blightatmo)
                     half a = (tex.a - cut) / alphaWidth + .5h;
                     clip(a - .02h);
+                    clip(-SE_CrownBurn(i.positionWS, (half)(i.objectPos.y / max(i.vary.z, .05)), fireV.a, crownRim));   // fb/firelook: burnt away
                     coverage = saturate(a);
                     // the painted leaf light and shade, eased a quarter toward flat: at the tactical zoom a full-contrast card
                     // reads as dark speckle between the leaves (stylized realism: quiet crowns, the silhouette and light carry them)
@@ -471,6 +513,8 @@ Shader "SE/Foliage"
                     float3 sp = i.positionWS * 31.0;
                     half field = (half)(sin(sp.x + sin(sp.z * .83) * 2.1) * sin(sp.y * 1.17 + sin(sp.x * .71) * 2.3) * sin(sp.z * .93 + sp.y * .41));
                     ember = fireV.g * saturate(ch * 3.0h) * smoothstep(.82h, .95h, field) * (.25h + .45h * flick);
+                    if (!leaf && !grass) trunkEmber = SE_TrunkEmbers(i.positionWS, ch, fireV.g, albedo);   // fb/firelook
+                    if (leaf) albedo = lerp(albedo, half3(.02h, .014h, .01h), crownRim * (1.0h - saturate(fireV.g * 3.0h)) * .85h);   // fb/firelook: black curled edges once out
                 }
                 // blightatmo (as InstancedLit): a tree standing where the Mire's slick has held dies back to grey
                 UNITY_BRANCH if (!rock && fireV.r > .01h)
@@ -514,6 +558,7 @@ Shader "SE/Foliage"
                 // effect lights (fires, blasts, muzzle flashes: SECommon SE_FxLights, as SE_Shade); crowns pass the light through
                 // and round them, as InstancedLit's lighting pass
                 if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, n) + (leaf ? SE_FxLights(i.positionWS, half3(0, 1, 0)) * 1.4h : 0);
+                light += SE_FireLight(i.positionWS, leaf ? half3(0, 1, 0) : n) * (leaf ? 1.6h : 1.0h);   // fb/firelook: the fire light map (crowns pass it through)
                 half3 ambient = SE_Ambient(n);
                 if (leaf && v2) ambient *= lerp(half3(.22h, .26h, .32h), half3(1.04h, 1.04h, 1.0h), canopyAO);   // foliage round 2: canopy occlusion, cool in the shade
                 half3 color = albedo * (light + ambient);
@@ -548,6 +593,9 @@ Shader "SE/Foliage"
                 color += half3(1.0h, .30h, .05h) * ember * .5h;
                 if (any(isnan(color)) || any(isinf(color))) color = albedo * .35h;
                 color = clamp(color, 0, rock ? 4.0h : 1.0h);
+                // fb/firelook: the burning rim of the crown's holes and the trunk's embers glow past the clamp (HDR, held to one
+                // brightness through the day by _SE_BurnFront.y)
+                color += half3(1.0h, .36h, .07h) * ((half)saturate(fireV.g * 3.0h) * crownRim * 1.5h + trunkEmber * 1.8h) * (half)_SE_BurnFront.y;
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), coverage);
             }
             ENDHLSL

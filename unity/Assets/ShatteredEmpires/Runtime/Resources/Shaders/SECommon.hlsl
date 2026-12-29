@@ -46,6 +46,10 @@ float4 SE_Fire(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sam
 // char, 2026-12-19): borrowing sampler_SE_GroundTex there fails to compile, and the pass then draws nothing
 SAMPLER(sampler_SE_FireTex);
 float4 SE_FireOwn(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sampler_SE_FireTex, SE_MapUV(positionWS), 0); }
+// fb/firelook (2026-12-29): x 1 = the burn front look (the terrain's glowing front line and smoulder spots), y the fire's
+// emissive for the time of day (as Billboard's _SE_FireGrade.y), z 1 = the crown burn-away and ember-speckled trunks
+// (Foliage.shader). 0 when unset: the look before. Set by Atmosphere.
+float4 _SE_BurnFront;
 // blightatmo (2026-12-22): corruption of the land (Horde/MireCorruption.cs). r = how long the Mire's slick has held the hex
 // (0 clean .. 1 dead grey ground and trees), one texel per hex in map UV; _SE_BlightParams.x 1 while a Blight match draws
 // it, 0 everywhere else (both helpers return 0 without a texture read). No sampler of its own: SE_Corruption borrows the
@@ -310,6 +314,34 @@ half3 SE_FxLights(float3 positionWS, half3 normalWS)
     return sum;
 }
 
+// fb/firelook (2026-12-29): the fire light map (EffectsRenderer.FireLightMap.cs): all fires near the view splatted top-down
+// into a small texture (r: the summed fx-light falloff), a window in world xz (_SE_FireLightRect: xy its corner, z 1 / its
+// size, w 1 while live), lit in the fire's colour (_SE_FireLightColor rgb, w the particle clock for the flicker). Bilinear by
+// four loads (no sampler slot). 0 when off.
+TEXTURE2D(_SE_FireLightTex);
+float4 _SE_FireLightRect;
+float4 _SE_FireLightColor;
+half3 SE_FireLight(float3 positionWS, half3 normalWS)
+{
+    if (_SE_FireLightRect.w < .5) return 0;
+    float2 uv = (positionWS.xz - _SE_FireLightRect.xy) * _SE_FireLightRect.z;
+    if (any(uv <= 0) || any(uv >= 1)) return 0;
+    float2 q = uv * 128.0 - .5;
+    int2 c = (int2)floor(q);
+    float2 f = q - c;
+    int2 c1 = min(c + 1, 127); c = max(c, 0);
+    float k = lerp(lerp(LOAD_TEXTURE2D(_SE_FireLightTex, c).r, LOAD_TEXTURE2D(_SE_FireLightTex, int2(c1.x, c.y)).r, f.x),
+                   lerp(LOAD_TEXTURE2D(_SE_FireLightTex, int2(c.x, c1.y)).r, LOAD_TEXTURE2D(_SE_FireLightTex, c1).r, f.x), f.y);
+    float2 e = min(uv, 1 - uv);
+    k *= saturate(min(e.x, e.y) * 14.0);
+    // the flames' flicker, varying across the fire
+    float t = _SE_FireLightColor.w;
+    k *= .84 + .1 * sin(t * 11.3 + positionWS.x * 1.7 + positionWS.z * .9) + .06 * sin(t * 23.9 + positionWS.z * 2.3);
+    // the fires are low: lit from beside and above (as the fx lights' wrapped .7 ndl + .3)
+    half facing = saturate(normalWS.y * .4h + .6h);
+    return (half3)_SE_FireLightColor.rgb * (half)k * facing;
+}
+
 half3 SE_Shade(half3 albedo, float3 positionWS, half3 normalWS, half emission)
 {
     // The caller supplies linear reflectance, including decoded colour textures.
@@ -328,6 +360,7 @@ half3 SE_Shade(half3 albedo, float3 positionWS, half3 normalWS, half emission)
     LIGHT_LOOP_END
     #endif
     if (_SE_FxLightCount > 0) light += SE_FxLights(positionWS, normalWS);
+    light += SE_FireLight(positionWS, normalWS);   // fb/firelook: the fire light map
     half3 ambient = SE_Ambient(normalWS);
     half3 color = albedo * (light + ambient) + albedo * emission;
     return color;

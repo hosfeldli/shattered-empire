@@ -243,7 +243,7 @@ namespace SE.Runtime.Effects
         /// <summary>ACES's offsets to the grade that was tuned under the Neutral tonemapper: ACES darkens the mid-tones and
         /// adds its own contrast and saturation. -grade exposure,contrast,saturation overrides them (look reviews).</summary>
         static float AcesExposure = .55f, AcesContrast = -8f, AcesSaturation = -4f;
-        static readonly int FireGradeId = Shader.PropertyToID("_SE_FireGrade");   // fb/firelook
+        static readonly int FireGradeId = Shader.PropertyToID("_SE_FireGrade"), BurnFrontId = Shader.PropertyToID("_SE_BurnFront");   // fb/firelook
         static bool gradeArgsRead;
         static void ReadGradeArgs()
         {
@@ -543,6 +543,8 @@ namespace SE.Runtime.Effects
             Shader.SetGlobalVector(FireGradeId, new Vector4(SE.Runtime.PerfFlags.OffFireGrade ? 0f : 1f,
                 SE.Runtime.PerfFlags.OffFireGrade ? 1f : Mathf.Pow(2f, -T(TExposure)) * (1f - .1f * night),
                 SE.Runtime.PerfFlags.OffFlameFlow ? 0f : 1f, SE.Runtime.PerfFlags.OffFireSmoke6 ? 0f : 1f));
+            Shader.SetGlobalVector(BurnFrontId, new Vector4(SE.Runtime.PerfFlags.OffBurnFront ? 0f : 1f, Mathf.Pow(2f, -T(TExposure)) * (1f - .1f * night),
+                SE.Runtime.PerfFlags.OffCrownBurn ? 0f : 1f, 0f));
             grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + AcesContrast + 6f * night + 6f * winterK + 4f * springK);
             if (springK > 0f || winterK > 0f) grading.saturation.Override(grading.saturation.value + 5f * springK + 6f * winterK);
             // trailer pass 4 grade2 (user: "contrast, colour grading and bloom"): a firmer, richer grade (more contrast, a

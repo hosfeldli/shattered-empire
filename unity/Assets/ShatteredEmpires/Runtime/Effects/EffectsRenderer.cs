@@ -561,6 +561,7 @@ namespace SE.Runtime.Effects
         public void Draw(WrapImages images)
         {
             FlushDamage();   // stamps into the battle-damage mask, before the ground draws read it
+            UpdateFireLightMap();   // fb/firelook: every fire near the view in one light texture (EffectsRenderer.FireLightMap.cs)
             FlushLights();   // this frame's effect lights to the shaders (EffectsRenderer.Lights.cs)
             DrawFireGlow(images);   // the glowing ground under burning forest (EffectsRenderer.Wildfire.cs)
             craters.Draw(images);
