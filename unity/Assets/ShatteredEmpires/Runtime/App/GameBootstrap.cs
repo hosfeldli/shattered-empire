@@ -1551,6 +1551,7 @@ namespace SE.Runtime.App
                                 audioDirector?.Loss(p, e.Owner == session.CivId, rts.Distance);   // fb/music
                             }
                         }
+                        else if (IsAircraftType(t)) PresentShotDown(e, t, p, reach);   // airflight: an aircraft destroyed in the air (GameBootstrap.Air.cs)
                         else if (!t.Contains("drone") && t != "fighter" && t != "jet_fighter" && t != "bomber" && t != "helicopter" && Near(p, reach))
                         {
                             fx.Blood(p, .075f);

@@ -1983,16 +1983,19 @@ namespace SE.Runtime.Military
             // dead-reckoning on the server velocity had it already flying off from the first frame
             if (store.EmergingCount > 0 && !PerfFlags.OffDoors && store.EmergeHeading(store.Records[s].Id, out float ehx, out float ehz))
             {
-                airX[s] = tx; airZ[s] = tz; airH[s] = Mathf.Atan2(ehx, ehz); flTurn[s] = 0f;
+                airX[s] = tx; airZ[s] = tz; airH[s] = Mathf.Atan2(ehx, ehz); flTurn[s] = 0f; flTrackH[s] = airH[s]; flTrackW[s] = 0f;
                 airBank[s] = Mathf.Lerp(airBank[s], 0f, 1f - Mathf.Exp(-dt * 6f));
                 airAlt[s] = Mathf.Lerp(airAlt[s], Mathf.Min(store.SmoothAltitude(s), .06f), 1f - Mathf.Exp(-dt * 4f));
                 speed[s] = Mathf.Lerp(speed[s], v, 1f - Mathf.Exp(-dt * 6f));
                 px[s] = airX[s]; pz[s] = airZ[s];
                 return;
             }
+            // airflight (2026-12-29): fixed-wing aircraft fly the track nose first (UnitRenderer.Flight.cs WingTrack)
+            bool wing = (kind == Kind.Fighter || kind == Kind.Jet || kind == Kind.Bomber) && !PerfFlags.OffJetFlight;
             float px1 = airX[s] + vx * dt, pz1 = airZ[s] + vz * dt;
             float ex = grid.DxWrap(px1, tx), ez = tz - pz1;
-            if (ex * ex + ez * ez > Mathf.Max(1.5f, v * 1.2f) * Mathf.Max(1.5f, v * 1.2f)) { airX[s] = tx; airZ[s] = tz; }   // teleported (respawn, long gap)
+            if (wing) WingTrack(s, kind, tx, tz, vx, vz, v, store.Facing(s), grid, dt);
+            else if (ex * ex + ez * ez > Mathf.Max(1.5f, v * 1.2f) * Mathf.Max(1.5f, v * 1.2f)) { airX[s] = tx; airZ[s] = tz; }   // teleported (respawn, long gap)
             else
             {
                 float pull = 1f - Mathf.Exp(-dt * 4.5f);
@@ -2011,6 +2014,19 @@ namespace SE.Runtime.Military
                 case Kind.Bomber: limit = 1.6f; bankMax = .8f; break;
                 case Kind.Heli: limit = 3.5f; bankMax = .45f; break;   // motion pass 3: a gunship banks ~24° in a hard turn (it sat at 18° in every turn)
                 default: limit = 4f; bankMax = .55f; break;
+            }
+            if (wing)
+            {
+                // airflight: the heading and turn rate are WingTrack's (the nose along the drawn path); the bank is the
+                // coordinated-turn angle for that turn rate and speed (server AIR_G = 4), rolled in and out briskly
+                float wr = flTurn[s];
+                if (IsPov(s)) { povTurn = Mathf.Lerp(povTurn, wr, 1f - Mathf.Exp(-dt / 1.1f)); wr = povTurn; }
+                float wingBank = Mathf.Clamp(Mathf.Atan(wr * Mathf.Max(.3f, v) * .25f), -bankMax, bankMax);
+                airBank[s] = Mathf.Lerp(airBank[s], wingBank, 1f - Mathf.Exp(-dt * 8f));
+                NoseAim(s, dt);   // airflight: the Warthog's nose on its gun's impacts (UnitRenderer.Flight.cs)
+                speed[s] = Mathf.Lerp(speed[s], v, 1f - Mathf.Exp(-dt * 6f));
+                px[s] = airX[s]; pz[s] = airZ[s];
+                return;
             }
             // fb/heli: a helicopter's nose is the server's (it hovers and side-slips with its nose on the target it lines up)
             float want = kind == Kind.Heli || v <= .05f ? store.Facing(s) : Mathf.Atan2(vx, vz);
