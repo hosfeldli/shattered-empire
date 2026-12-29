@@ -55,11 +55,17 @@ namespace SE.Runtime.Effects
         {
             if (!bodyIndex.TryGetValue(key, out int i))
             {
+                // a new flame only near the view (a body is drawn and smokes only there; one off-view comes back up in ~2 s
+                // when the view reaches it): a burning city far off costs nothing
+                float vx = mapRoot.x - ViewFocus.x, vz = mapRoot.z - ViewFocus.z;
+                if (viewPeriod > 0f) vx -= viewPeriod * math.round(vx / viewPeriod);
+                if (vx * vx + vz * vz > ViewDistance * ViewDistance * 2.2f + 4f) return;
                 if (bodyCount == MaxBodies)
                 {
-                    int low = 0;   // the coolest gives way
-                    for (int k = 1; k < bodyCount; k++) if (bodies[k].Heat + bodies[k].Target < bodies[low].Heat + bodies[low].Target) low = k;
-                    if (bodies[low].Heat + bodies[low].Target >= level) return;
+                    // the coolest gives way: found once a tick (TickBodies), not per call
+                    if (bodyLow < 0 || bodyLow >= bodyCount || bodyLowValue >= level) return;
+                    int low = bodyLow;
+                    bodyLow = -1;
                     RemoveBody(low);
                 }
                 i = bodyCount++;
@@ -81,6 +87,7 @@ namespace SE.Runtime.Effects
         void TickBodies(float dt)
         {
             if (dt <= 0f) return;
+            bodyLow = -1; bodyLowValue = float.MaxValue;
             for (int i = 0; i < bodyCount; i++)
             {
                 ref var b = ref bodies[i];
@@ -89,9 +96,17 @@ namespace SE.Runtime.Effects
                 float rate = target > b.Heat ? .55f : (fed ? .3f : .13f);
                 b.Heat += (target - b.Heat) * math.saturate(dt * rate * 2f);
                 if (!fed && b.Heat < .02f) { RemoveBody(i); i--; continue; }
+                if (b.Heat + b.Target < bodyLowValue) { bodyLowValue = b.Heat + b.Target; bodyLow = i; }
                 BodySmoke(b, dt);
             }
+            // a budget on all the bodies' smoke together (a city of burning buildings must not fill the screen with billows)
+            bodySmokeBudget = math.min(BodySmokePerSecond * .5f, bodySmokeBudget + dt * BodySmokePerSecond);
         }
+
+        const float BodySmokePerSecond = 40f;
+        float bodySmokeBudget;
+        int bodyLow = -1;
+        float bodyLowValue = float.MaxValue;
 
         /// <summary>Smoke continuing the flame's motion from its tips: dark over a crown or a building, grey over a smoulder
         /// (a hull keeps its own white-grey smoke, VehicleBurn). Thin, lazy, six-way lit; near the view only.</summary>
@@ -99,11 +114,12 @@ namespace SE.Runtime.Effects
         {
             if (b.Kind == BodyHull || b.Heat < .1f || ViewDistance > 70f) return;
             // about three times the flame's volume in smoke: a burning crown or building pours it out
-            float rate = b.Kind == BodyCrown ? .8f : b.Kind == BodySeat ? 1.2f : b.Kind == BodySmoulder ? .35f : .35f;
-            if (R() > rate * b.Heat * dt * math.max(.4f, Intensity)) return;
+            float rate = b.Kind == BodyCrown ? .8f : b.Kind == BodySeat ? .8f : b.Kind == BodySmoulder ? .35f : .35f;
+            if (bodySmokeBudget < 1f || R() > rate * b.Heat * dt * math.max(.4f, Intensity)) return;
             float dx = b.Pos.x - ViewFocus.x, dz = b.Pos.z - ViewFocus.z;
             if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
             if (dx * dx + dz * dz > ViewDistance * ViewDistance * 1.4f) return;
+            bodySmokeBudget -= 1f;
             bool dark = b.Kind == BodyCrown || b.Kind == BodySeat;
             float g = dark ? .07f + R() * .05f : .38f + R() * .08f;
             float s = math.max(b.Radius, .12f) * (dark ? 1.3f : .9f);
@@ -129,12 +145,18 @@ namespace SE.Runtime.Effects
             if (bodyMaterial == null || !EnsureTongues()) return;
             // the volume ends its own rays at the scene depth, so with the depth texture it needs no depth test (a trunk in the
             // fire hides only the flame behind it)
-            bodyMaterial.SetFloat(ZTestId, Shader.GetGlobalFloat(SoftParticlesId) > .5f ? (float)CompareFunction.Always : (float)CompareFunction.LessEqual);
+            // (measured: with no depth test every hidden flame pixel ran the volume; the depth test keeps early-Z)
+            bodyMaterial.SetFloat(ZTestId, (float)CompareFunction.LessEqual);
+            float cullR2 = ViewDistance * ViewDistance * 2.2f + 4f;
             int n = 0;
             for (int i = 0; i < bodyCount && n < MaxBodyShells - 2; i++)
             {
                 var b = bodies[i];
                 if (b.Heat < .01f) continue;
+                // only what can be on screen
+                float cx = b.Pos.x - ViewFocus.x, cz = b.Pos.z - ViewFocus.z;
+                if (viewPeriod > 0f) cx -= viewPeriod * math.round(cx / viewPeriod);
+                if (cx * cx + cz * cz > cullR2) continue;
                 var root = MapSpace.W(b.Pos);
                 if (wrapNow && periodNow > 0f) root.x += periodNow * math.round((camXNow - root.x) / periodNow);
                 // a wide low body (burning grass and litter, a smoulder bed): three narrower, taller tongues spread across it, so
