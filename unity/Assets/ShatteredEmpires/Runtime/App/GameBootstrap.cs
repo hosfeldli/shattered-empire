@@ -1656,7 +1656,8 @@ namespace SE.Runtime.App
                         // or a fallen section (fb/trailer2)
                         float lift = b.WallRadius > 0f ? .015f : .12f;
                         var p = b.HasPosition ? new float3(b.X, world.GroundHeight(b.X, b.Z) + lift, b.Z) : TileCentre(b.Tile, lift);
-                        if (Near(p, reach)) fx.Fire(p + Jitter(0.25f), 0.35f);
+                        // fb/firelook: in stages by its damage, over its footprint (EffectsRenderer.BuildingFire.cs)
+                        if (Near(p, reach)) { if (b.WallRadius > 0f) fx.Fire(p + Jitter(0.25f), 0.35f); else fx.BuildingFire(p, EffectsRenderer.BuildingRadius(b.Type, .3f), SE.Core.World.StructureStore.DamageBand(b.Hp), b.Id); }
                         continue;
                     }
                     // working industry breathes: soot from stacks, steam from cooling towers

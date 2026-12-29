@@ -22,6 +22,7 @@ namespace SE.Runtime.Effects
                 EmitBlast(back + new float3((R() - .5f) * .06f, .01f, (R() - .5f) * .06f), Wind * .08f - velocity * .15f + new float3(0, .03f, 0),
                     .09f + .06f * R(), .12f, 2.2f + R(), c0, c1, .22f * math.min(1f, speed * 2f), 0f, 1.6f, .004f, 24f + R() * 12f, true, .15f, point.y - .01f);
             }
+            if (!PerfFlags.OffBurnStages && hp < 70f) { VehicleBurn(point, hp); return; }   // fb/firelook: lit smoke and a real deck fire
             if (hp < 70f && hp >= 35f && R() < .35f)   // stage 1: grey smoke from the engine deck
                 Emit(point + new float3(0, .1f, 0), Wind * .1f + new float3(0, .1f, 0), .03f, .1f, 2f, new float3(.42f), new float3(.6f), .25f, false, 0, .5f, .03f);
             else if (hp < 35f)                       // stage 2: thick black smoke and fire on the deck, lighting the hull
@@ -32,6 +33,31 @@ namespace SE.Runtime.Effects
                         new float3(1f, .7f, .3f), new float3(.9f, .25f, .05f), .9f, true, 2f, .6f, .1f);
                 if (CloseView && R() < .25f) FlashLight(point, .5f, .35f, .08f, .3f, 4f, FireColor);
             }
+        }
+
+        /// <summary>fb/firelook (fire item 7): a hurt vehicle's damage stages. Hit (hp under 70): grey smoke curls off the
+        /// engine deck (six-way lit). Badly hurt (under 35): the deck is on fire: a small flame volume that flares and gutters,
+        /// sparks, oily black smoke glowing over it and its heat light on the hull.</summary>
+        void VehicleBurn(float3 point, float hp)
+        {
+            float ground = point.y;
+            if (hp >= 35f)
+            {
+                if (R() < .3f) FireSmoke6(point + new float3((R() - .5f) * .03f, .1f, (R() - .5f) * .03f), Wind * .1f + new float3(0, .1f, 0), .03f, .1f, 2f,
+                    new float3(.4f), new float3(.6f), .22f, .5f, .03f, 0f, ground);
+                return;
+            }
+            float k = math.saturate((35f - hp) / 30f);   // the lower, the bigger the fire
+            if (R() < .5f) FireSmoke6(point + new float3(0, .13f, 0), Wind * .12f + new float3(0, .14f, 0), .04f, .16f, 2.6f, new float3(.06f), new float3(.22f), .42f, .5f, .04f, .7f, ground);
+            // (called once a .15 s fire tick: two volumes keep the deck alight)
+            for (int n = 0; n < 2; n++)
+            {
+                if (R() > .85f) continue;
+                var deck = point + new float3((R() - .5f) * .06f, .06f, (R() - .5f) * .06f);
+                FlameVolume(deck, (.05f + .04f * k) * (.8f + .4f * R()), .6f + .4f * k, new float3(Wind.x * .05f, .06f, Wind.z * .05f), .4f + R() * .25f, CloseView, .9f);
+            }
+            if (CloseView && R() < .25f) FlashLight(point, .5f + .3f * k, .35f + .15f * k, .08f, .3f, 4f, FireColor);
+            if (R() < .1f) FlameSpot(new float3(point.x, ground, point.z), .1f + .05f * k, .5f);
         }
     }
 }
