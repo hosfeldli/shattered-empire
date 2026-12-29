@@ -103,7 +103,8 @@ namespace SE.Runtime.Effects
         {
             if (PerfFlags.OffPlumes) { Fire(p, .15f); return; }
             // fb/firelook: the hull burns as one persistent smooth flame from its hatches and deck (FireBodies.cs)
-            if (BodiesOn) { KeepFlame(0x20000000 ^ (int)(seed * 1e6f), BodyHull, p - new float3(0, .01f, 0), .05f, .15f, .6f); if (R() < .3f) Fire(p, .12f); }
+            if (BodiesOn && !PerfFlags.OffVehFire2) HullFire(0x20000000 ^ ((int)(seed * 1e6f) << 2), new float3(p.x, GroundOr(p), p.z), float.NaN, null, .8f);   // fb/buildingfire: from its deck and hatches (VehFx.cs)
+            else if (BodiesOn) { KeepFlame(0x20000000 ^ (int)(seed * 1e6f), BodyHull, p - new float3(0, .01f, 0), .05f, .15f, .6f); if (R() < .3f) Fire(p, .12f); }
             else Fire(p, .19f);
             // spilt fuel burning on the ground beside the hull (two fixed patches per wreck, flickering in and out)
             if (R() < .45f)
