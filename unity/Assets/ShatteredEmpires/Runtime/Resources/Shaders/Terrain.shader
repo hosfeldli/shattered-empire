@@ -708,6 +708,20 @@ Shader "SE/Terrain"
                     half coalPts = smoothstep(.93h, .985h, fine) * smoothstep(.45h, .2h, an);
                     emberGlow = fireG.g * coalPts * .7h * (.45h + flick * .9h) * burnt;
                     albedo = lerp(albedo, half3(.02h, .015h, .012h), saturate(fireG.g * 1.5h) * .6h * burnt);
+                    // fb/firelook (fire item 4): the burn front. A thin, ragged glowing line where the blaze meets unburnt ground
+                    // (the outer edge of the blaze, not its burnt-out back), singed dark just behind it; and on freshly burnt
+                    // ground a few dim smoulder spots breathing in the ash (g's weak smoulder glow, GroundField SmoulderGlow)
+                    UNITY_BRANCH if (_SE_BurnFront.x > .5)
+                    {
+                        half bn = fireG.g + edgeN * 1.3h + (fine - .5h) * .12h;
+                        half band = smoothstep(.07h, .17h, bn) * (1.0h - smoothstep(.2h, .38h, bn));
+                        band *= (1.0h - smoothstep(.5h, .8h, fireG.r)) * (1.0h - apron) * smoothstep(.2h, .5h, fireG.g * 4.0h);
+                        albedo = lerp(albedo, half3(.05h, .035h, .025h), saturate(band * 1.6h) * .7h);
+                        half sm = saturate(fireG.g * 9.0h) * (1.0h - smoothstep(.13h, .26h, fireG.g)) * smoothstep(.55h, .85h, fireG.r);
+                        half spot = smoothstep(.955h, .99h, (half)SE_NoiseRound(wp.xz * 17.0 + 2.9)) * sm;
+                        half breathe = .55h + .45h * (half)sin(_Time.y * 1.3 + an * 23.0);
+                        emberGlow = max(emberGlow, (band * (.55h + flick * .75h) * .9h + spot * breathe * .5h) * (half)_SE_BurnFront.y);
+                    }
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
                 albedo = lerp(albedo, earth * half3(.82h, .93h, .73h), woodland * nearDetail * .26h * (1.0h - apron));

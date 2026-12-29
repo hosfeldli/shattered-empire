@@ -161,7 +161,10 @@ namespace SE.Runtime.Landscape
         }
 
         /// <summary>g of the fire texture: the blaze, or the glow of smouldering ash.</summary>
-        byte FireGlow(int t) => (byte)(Mathf.Max(blaze[t], smoulder[t] * SmoulderGlow) * 255);
+        byte FireGlow(int t) => (byte)(Mathf.Max(blaze[t], smoulder[t] * (PerfFlags.OffBurnFront ? SmoulderGlow : SmoulderSpots)) * 255);
+        /// <summary>fb/firelook: a weak smoulder value in g (below any blaze's third) that the terrain draws only as a few
+        /// dim spots breathing in fresh ash (Terrain.shader burn front), never as the glowing sheet the user disliked.</summary>
+        const float SmoulderSpots = .12f;
 
         /// <summary>Is the hex burning (as last drawn)? For effects that react to the fire.</summary>
         public float BlazeAt(int tile) => tile >= 0 && tile < blaze.Length ? blaze[tile] : 0f;
