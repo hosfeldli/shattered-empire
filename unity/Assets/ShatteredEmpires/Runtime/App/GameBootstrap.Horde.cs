@@ -865,13 +865,17 @@ namespace SE.Runtime.App
             int flameLevel = turret && session.Structures.Buildings.TryGetValue(e.Shooter, out var flameTurret) ? Mathf.Clamp(flameTurret.Level, 1, 3) : 0;
             float flameReach = turret ? (flameLevel >= 2 ? 2.85f : 2.45f) : 2.55f, flameBulk = turret ? 1.1f + .15f * flameLevel : 1f;
             // fb/firelook: a turret's jet leaves the nozzle along the barrel as drawn (the head may still be slewing round)
+            bool turretTurning = false;
             if (turret && !SE.Runtime.PerfFlags.OffFlameSpread && city.TryMuzzleAsDrawn(e.Shooter, target, out var drawnMuzzle, out float barrel))
             {
-                float dist = math.min(math.length(new float2(session.World.Grid.DxWrap(drawnMuzzle.x, target.x), target.z - drawnMuzzle.z)), flameReach);
+                float tdx = session.World.Grid.DxWrap(drawnMuzzle.x, target.x), tdz = target.z - drawnMuzzle.z;
+                // a head still swinging round to its target (more than ~20 degrees off) holds this jet: never a jet sideways
+                turretTurning = math.abs(Mathf.DeltaAngle(barrel * Mathf.Rad2Deg, math.atan2(tdx, tdz) * Mathf.Rad2Deg)) > 20f;
+                float dist = math.min(math.length(new float2(tdx, tdz)), flameReach);
                 muzzle = drawnMuzzle;
                 target = new float3(muzzle.x + math.sin(barrel) * dist, target.y, muzzle.z + math.cos(barrel) * dist);
             }
-            if (men == 0) fx.FlamerJet(turret ? muzzle : muzzle + new float3(0, -.02f, 0), target, turret ? flamerCone * .8f : flamerCone, turret ? 1.25f : 1.1f, true, flameReach, flameBulk);
+            if (men == 0 && !turretTurning) fx.FlamerJet(turret ? muzzle : muzzle + new float3(0, -.02f, 0), target, turret ? flamerCone * .8f : flamerCone, turret ? 1.25f : 1.1f, true, flameReach, flameBulk);
             // fb/firelook (2026-12-29, user: "make sure they only leave the direction the unit is facing and from the actual
             // unit"): each stream leaves the man's own wand and runs along the way he faces (the renderer turns a flame trooper
             // to his target), reaching as far as the target. A man still turning (more than ~55 degrees off) holds his fire this

@@ -71,15 +71,15 @@ namespace SE.Runtime.Effects
                     SplatFire(s.xyz, .08f + s.w * .6f, (.35f + s.w * 1.4f) * fade, .45f + s.w * 2.4f, minX, minZ, texel);
                 }
             // summed over a whole forest the inverse squares pile up (a burning wood lit its floor white at night): a soft
-            // knee, 1 gives .45, nothing passes .9
-            for (int k = 0; k < fireMapPx.Length; k++) { float sk = fireMapSum[k]; fireMapPx[k] = Mathf.FloatToHalf(.9f * sk / (1f + sk)); }
+            // knee, 1 gives .6, nothing passes 1.2
+            for (int k = 0; k < fireMapPx.Length; k++) { float sk = fireMapSum[k]; fireMapPx[k] = Mathf.FloatToHalf(1.2f * sk / (1f + sk)); }
             fireMap.SetPixelData(fireMapPx, 0);
             fireMap.Apply(false, false);
             Shader.SetGlobalVector(FireLightRectId, new Vector4(minX, minZ, 1f / size, 1f));
             float emis = Shader.GetGlobalVector(FireGradeLightId).y;
             // by day the sun drowns a fire's light: under half of it shows (Atmosphere's gloom in _SE_BurnFront.w)
             float gloom = math.saturate(Shader.GetGlobalVector(BurnFrontLightId).w);
-            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.35f, .75f, gloom);
+            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.5f, .8f, gloom);
             Shader.SetGlobalVector(FireLightColorId, new Vector4(c.x, c.y, c.z, fxClock));
         }
 

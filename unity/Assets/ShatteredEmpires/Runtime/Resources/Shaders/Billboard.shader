@@ -344,7 +344,7 @@ Shader "SE/Billboard"
                 float t = fmod(_Time.y, 900.0);   // small arguments keep the hash exact (a long match made it blocky)
                 float sp = 1.35 + frac(seed * .13) * .8;                  // its rise
                 float sc = .85 + frac(seed * .71) * .35;                  // its grain
-                float y = uv.y * 1.15;   // the tongue ends a little below the card's top
+                float y = uv.y * 1.28;   // the tongue ends well below the card's top
                 float sway = (SE_PNoise(float2(seed * 3.1, t * .7 + uv.y * .9)) - .5) * .3 + lean * .3;
                 float x = uv.x - .5 - sway * uv.y * uv.y;
                 float2 p = float2(x * 4.6, y * 2.6) * sc + seed * 7.13;
@@ -352,13 +352,13 @@ Shader "SE/Billboard"
                 float n = SE_PFbm(p * 1.7 + w * 1.9 + float2(0, -t * sp * 2.1));
                 n = n * .78 + SE_PNoise(p * 5.1 + w * 2.3 + float2(0, -t * sp * 3.4)) * .22;
                 // the body: a soft column, pinched at its foot, swelling, then narrowing; bent by the turbulence toward its top
-                float sig = .28 * (1 - .75 * y * y) * (.7 + .3 * smoothstep(0, .3, y)) + .02;
+                float sig = .26 * (1 - .75 * y * y) * (.7 + .3 * smoothstep(0, .3, y)) + .02;
                 float xx = (x + w.x * .6 * y) / sig;
                 float shape = exp(-xx * xx) * smoothstep(0, .18, y + (n - .5) * .08);
                 // erosion: the noise eats more the higher it goes, so the edges tear and the top breaks into licks
                 float dens = saturate((shape * 1.2 - y * 1.15 + (n - .5) * (.75 + 1.1 * y)) * 2.0);
                 // heat: from the eroded density, cooling with height, the noise's lobes hotter than its troughs
-                float heat = saturate(dens * .8 * (1 - .5 * y) * (.45 + .9 * n) + shape * shape * shape * saturate(1 - y * 2.5) * .2);
+                float heat = saturate(dens * .92 * (1 - .5 * y) * (.45 + .9 * n) + shape * shape * shape * saturate(1 - y * 2.2) * .38);
                 // no cold, dark-red wisps standing above the fire: what has cooled has gone
                 return float3(heat, smoothstep(0, .6, dens) * smoothstep(.05, .25, heat), 0);
             }
@@ -671,7 +671,7 @@ Shader "SE/Billboard"
                 if (fireRoot >= 0)
                     emis = (_DstBlend > 5 ? min(emis, 1.2) : 1 + min(i.shape.w, 1.6) * lerp(.35, 1, fireRoot)) * _SE_FireGrade.y;
                 // fb/firelook: a procedural tongue is already linear (the additive core pass adds a softer copy of it)
-                half3 outRgb = procCol.x >= 0 ? (half3)(procCol * (_DstBlend > 5 ? 1.0 : .45) * _SE_FireGrade.y) : SRGBToLinear(saturate(color)) * emis;
+                half3 outRgb = procCol.x >= 0 ? (half3)(procCol * (_DstBlend > 5 ? 1.0 : .75) * _SE_FireGrade.y) : SRGBToLinear(saturate(color)) * emis;
                 return half4(SE_MixFog(outRgb, i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));   // fog lit toward the sun, as on the ground
             }
             ENDHLSL
