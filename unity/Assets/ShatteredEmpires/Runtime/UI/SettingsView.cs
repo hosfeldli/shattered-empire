@@ -354,7 +354,7 @@ namespace SE.Runtime.UI
 
             // ---- every other button: interface buttons and wheel commands, discovered as they appear (ButtonHotkeys)
             UiKit.Text("BUTTONS", "se-menu-section", c);
-            UiKit.Text("Any button can have a key: those of the interface (top bar, panels, menus) and every command on the unit, base and build wheels. " +
+            UiKit.Text("Any button can have a key: those of the interface (top bar, panels, menus) and every command on the unit, base, defense and infrastructure wheels. " +
                 "Buttons appear here once they have been shown. Click a key, then press the key (with Ctrl, Shift or Alt if you like); Escape keeps the old one, Delete removes it. " +
                 "A wheel command's key works while that wheel is open.", "se-settings-note", c);
             var filterRow = UiKit.El("se-setting-row", c);
