@@ -105,7 +105,10 @@ export function blightShape(P, x, z, e, m, sSeed) {
     e += .05 * smooth(1 - rr / Rw);
     // woods for cover between the bases and the wall (not on the ways to the gates, nor on the expansions)
     const belt = smooth((rr - P.Rs - 13) / 5) * smooth((Rw - P.wallW - 3 - rr) / 4);
-    m += belt * .3 * smooth((fbm(along / 6, lat / 6, sSeed + 46, 3) - .48) / .1);
+    m += belt * .42 * smooth((fbm(along / 6, lat / 6, sSeed + 46, 3) - .46) / .1);
+    // and knolls in the belt: cover hills and dead ground for a second line behind the gates
+    const kn = Math.max(0, fbm(along / 4.5, lat / 4.5, sSeed + 47, 2) - .56) * 1.6;
+    if (kn > 0) e = Math.max(e, Math.min(.42, e + kn * belt));
     const dI = Math.hypot(along - P.Re * Math.cos(P.sg / 2), lat - P.Re * Math.sin(P.sg / 2));
     if (dI < 10) m = Math.min(m, .44 + .1 * smooth((dI - 7) / 3));
     const way = segDist(along, b, Math.max(0, P.Rs - 2), 0, Rw - P.wallW, 0);
@@ -186,13 +189,14 @@ export function blightWilds(h, W, H, elev = null) {
   const SQ3 = Math.sqrt(3), N = W * H, out = new Uint8Array(N);
   const gate = h.lanes.reduce((a, L) => a + Math.hypot(L.gx - h.cx, L.gz - h.cz), 0) / h.lanes.length;
   const spawn = h.lanes.reduce((a, L) => a + Math.hypot(L.x - h.cx, L.z - h.cz), 0) / h.lanes.length;
-  const r0 = gate + 13, r1 = Math.max(r0 + 8, spawn - 4);   // (the gate point is inside the wall: the wall is ~8.5 out)
+  // (the gate point is inside the wall: the wall is ~8.5 out); full grey a little over half way out to the spawns
+  const r0 = gate + 12, r1 = r0 + Math.max(7, (spawn - 4 - r0) * .55);
   for (let t = 0; t < N; t++) {
     const q = t % W, r = (t / W) | 0, x = SQ3 * (q + .5 * (r & 1)), z = 1.5 * r;
     let k = smooth((Math.hypot(x - h.cx, z - h.cz) - r0) / (r1 - r0));
     for (const L of h.lanes) { const d = Math.hypot(x - L.x, z - L.z); if (d < 16) k = Math.max(k, smooth(1 - (d - 7) / 9)); }
     if (k <= 0 || elev && elev[t] < 0) continue;   // (land only)
-    const patch = .5 + .5 * smooth((fbm(x / 7, z / 7, 5153, 3) - .4) / .2);
+    const patch = .62 + .38 * smooth((fbm(x / 7, z / 7, 5153, 3) - .4) / .2);
     out[t] = Math.round(clamp(k * patch, 0, 1) * 15);
   }
   return out;

@@ -65,7 +65,7 @@ const spread = (v) => (v.length ? (Math.max(...v) - Math.min(...v)) / Math.max(1
 export function checkBlightMap(game) {
   const w = game.world, plan = w.layout?.blight, errors = [], warnings = [];
   const m = { layout: w.layoutName, gates: plan?.gates || 0 };
-  if (!plan) return { ok: false, errors: ['not a Blight world (no layout.blight)'], warnings, metrics: m };
+  if (!plan) return { ok: false, errors: ['not a walled lane world (no layout.blight)'], warnings, metrics: m };
   const lanes = game.mapHints?.lanes || [];
   m.lanes = lanes.length;
   if (lanes.length !== plan.gates) errors.push(`${lanes.length} of ${plan.gates} lanes resolved`);
