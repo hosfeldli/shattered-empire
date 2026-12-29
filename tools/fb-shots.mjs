@@ -84,6 +84,9 @@ for (const biome of biomes) {
   // --scenario=tidewalls a ~70 s camera run of the Black Tide breaking on your reinforced wall (for a recording, no stills)
   // fb/forestdrive (2026-12-29; server devForestDriveScenario.js, client GameBootstrap.ForestDriveShots.cs): --scenario=forest a tank column through a wood, then the wood worn by a long match
   if (arg('scenario', '') === 'forest') args.push('-battle', 'fbforest');
+  // fb/groundfix (2026-12-29; server devGroundFixScenario.js, client GameBootstrap.GroundFixShots.cs): --scenario=crater tanks in shell craters
+  // by the base walls (court, yard, gate, approach road, open ground) close and tactical; add --perf-off=groundfix for the before frames
+  if (arg('scenario', '') === 'crater') args.push('-battle', 'fbcrater');
   if (arg('scenario', '') === 'samroof') args.push('-battle', 'fbsamroof2');
   if (arg('scenario', '') === 'sitefog') args.push('-battle', 'fbsitefog');
   if (arg('scenario', '') === 'tidewalls') args.push('-battle', 'fbwallstide', '-objective', 'horde');

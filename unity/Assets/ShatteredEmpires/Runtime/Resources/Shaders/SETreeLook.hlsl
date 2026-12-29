@@ -21,7 +21,9 @@ float4 _SE_TreeImpulse[8];    // xyz blast centre (Unity world, base image), w a
 float4 _SE_TreeImpulseK[8];   // x strength (lean at the centre), y radius
 float4 _SE_TreePush[16];      // x, z pusher (Unity world, base image), y strength (lean in its path), w reach ahead
 float4 _SE_TreePushDir[16];   // xy heading (Unity xz, unit), z path half-width (the hull's), w reach behind
-float4 _SE_TreeCut[8];        // xyz selected unit (Unity world), w radius
+float4 _SE_TreeCut[8];        // xyz selected unit (Unity world), w its radius
+float4 _SE_TreeCutEye;        // groundfix (canopy cut): xyz the camera the cuts were made for (the shadow pass has the light's), w unused
+float4 _SE_TreeCrown;         // groundfix: the broadleaf model's crown, object space: x bottom, y top, z radius (TreeInteraction)
 float4 _SE_ImpParams;         // per draw (InstanceBatch.Extra): x impostor set, y bare set, z 1 = blend three frames
 float4 _SE_ImpShape[12];      // per set: xyz bounds centre (object space), w radius
 TEXTURE2D_ARRAY(_SE_ImpAlbedo); SAMPLER(sampler_SE_ImpAlbedo);
@@ -102,25 +104,40 @@ float2 SE_TreeFxLean(float3 rootWS, out float drop)
 }
 
 // ---------------------------------------------------------------- canopy cutout
-void SE_CanopyCut(float3 positionWS, float2 pixel)
+// groundfix (2026-12-29, review of the treelook captures: a whole stand left of a selected tank vanished, its shadows left on
+// the ground): per tree, not per pixel. A crown is thinned only when it really stands between a selected unit and the camera:
+// the ray from the unit to the eye passes through the core of the crown (within about .55-.9 of its radius, plus the unit's) of the trunk's axis, at a height inside
+// the crown (closest approach of the ray and the axis), in front of the unit. Its leaves then dither down to about half
+// (the trunk, the limbs and some foliage stay, so the tree still reads and its shadow, thinned the same way in the shadow
+// pass, still fits it). rootWS: the tree's root (Unity world); scaleY: its instance height scale; leaf: a leaf card.
+float SE_CanopyCutAmount(float3 rootWS, float scaleY)
 {
     int n = (int)_SE_TreeFx.z;
-    if (n == 0) return;
-    float keep = 1;
-    float3 p = positionWS - float3(_SE_ImageOffset.x, 0, 0);
+    if (n == 0) return 0;
+    float3 r = rootWS - float3(_SE_ImageOffset.x, 0, 0);
+    float s0 = _SE_TreeCrown.x * scaleY, s1 = max(_SE_TreeCrown.y * scaleY, s0 + .05), cr = max(_SE_TreeCrown.z * scaleY * .85, .06);
+    float cut = 0;
     [loop] for (int k = 0; k < n; k++)
     {
         float3 u = _SE_TreeCut[k].xyz;
         float R = _SE_TreeCut[k].w;
-        float3 d = normalize(_WorldSpaceCameraPos - u);
-        float3 q = p - u;
-        float t = dot(q, d);
-        if (t <= 0) continue;
-        float perp = length(q - d * t);
-        float a = (1.0 - smoothstep(R * .55, R, perp)) * saturate(t / (R * .35));
-        keep = min(keep, 1.0 - a);   // clean hole in the middle, dithered rim
+        float3 d = normalize(_SE_TreeCutEye.xyz - u);
+        float3 w0 = u - r;
+        float b = d.y, den = max(1.0 - b * b, 1e-4);
+        float h = clamp((w0.y - b * dot(d, w0)) / den, s0, s1);   // the height on the axis nearest the ray, inside the crown
+        float t = max(0, dot(r + float3(0, h, 0) - u, d));
+        float dist = length(u + d * t - r - float3(0, h, 0));
+        if (t < R + cr * .5) continue;                             // beside or behind the unit: it hides nothing
+        cut = max(cut, 1.0 - smoothstep(cr * .55 + R * .3, cr * .9 + R, dist));   // the ray through the crown's core, not its rim
     }
-    clip(keep - SE_StaticIGN(pixel) * .999 - .0005);
+    return cut;
+}
+void SE_CanopyCut(float3 rootWS, float scaleY, bool leaf, float2 pixel)
+{
+    if (!leaf || _SE_TreeFx.z < .5) return;
+    float cut = SE_CanopyCutAmount(rootWS, scaleY);
+    if (cut <= 0) return;
+    clip((1.0 - cut * .5) - SE_StaticIGN(pixel) - .0005);
 }
 
 // ---------------------------------------------------------------- impostors

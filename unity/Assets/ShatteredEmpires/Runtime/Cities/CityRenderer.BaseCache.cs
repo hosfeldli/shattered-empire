@@ -52,6 +52,9 @@ namespace SE.Runtime.Cities
             // roads: only those around this compound (below), not the map-wide road revision, which every
             // road built anywhere bumped, so every base recomposed whenever anyone paved a hex (perf 2026-11-17)
             h = Mix(h, world.Epoch);
+            // fb/groundfix: the hard ground applied under it (CityRenderer.HardGround.cs): composed before it was, the paving dipped into
+            // the craters then under it; once applied, one recompose drapes it on the crater-free ground the units now stand on
+            h = Mix(h, world.HardSiteKey.TryGetValue(site.Id, out long hard) ? hard : 0L);
             // the passive development stage (time held, in stages: not the raw tenure, which ticks every snapshot)
             h = Mix(h, DevelopmentStage(site.Tenure));
             var team = CivColor(site.Owner);

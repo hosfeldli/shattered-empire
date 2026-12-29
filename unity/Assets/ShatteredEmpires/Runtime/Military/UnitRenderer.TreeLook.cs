@@ -54,7 +54,9 @@ namespace SE.Runtime.Military
                     TreeInteraction.Push(MapSpace.W(new float3(x, ground, z)), new Vector2(math.sin(uy), math.cos(uy)), d * .75f, d * .45f, d * .36f, heavy ? .45f : .30f);
                 }
             }
-            if (selected) TreeInteraction.Cut(MapSpace.W(new float3(x, ground + .06f, z)), .38f + math.min(d, .4f) * .35f);   // a crown or two over the unit, never a stand
+            // groundfix: the unit's own body (centre and radius), so only the crowns actually over it on screen thin (SETreeLook.hlsl);
+            // it was a .4-.5 cut down the whole ray, which cleared a stand round a selected squad
+            if (selected) TreeInteraction.Cut(MapSpace.W(new float3(x, ground + math.min(d, .4f) * .2f, z)), math.clamp(d * .5f, .10f, .30f));
             if (!own || PerfFlags.OffXray || !EnsureXray()) return;
             var c = new float4(math.saturate(team.xyz * 1.15f + .08f), selected ? .62f : .46f);
             if (foot) xraySquads.Add(InstanceData.TRS(MapSpace.W(new float3(x, ground + d * .17f, z)), 0f, new float3(d * .72f, d * .36f, d * .72f), c));

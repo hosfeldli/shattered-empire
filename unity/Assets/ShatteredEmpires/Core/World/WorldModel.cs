@@ -90,6 +90,14 @@ namespace SE.Core.World
         readonly HashSet<int> padTiles = new HashSet<int>();
         readonly HashSet<int> trenchTiles = new HashSet<int>();
         readonly HashSet<int> impactTiles = new HashSet<int>();
+        /// <summary>fb/groundfix: hard ground per hex, [start, count] into <see cref="HardData"/> (see TerrainView.HardIndex).</summary>
+        public int[] HardIndex = Array.Empty<int>();
+        /// <summary>fb/groundfix: hard ground records, TerrainView.HardStride floats each; a fixed pool (never re-pinned).</summary>
+        public float[] HardData = Array.Empty<float>();
+        public const int HardCapacity = 24576;
+        /// <summary>fb/groundfix: per site, a hash of the hard ground last applied for it (the base compose cache keys on it).</summary>
+        public readonly Dictionary<int, long> HardSiteKey = new Dictionary<int, long>();
+        readonly HashSet<int> hardTiles = new HashSet<int>();
 
         // tile records (protocol 1)
         public byte[] Terrain = Array.Empty<byte>();
@@ -139,6 +147,7 @@ namespace SE.Core.World
                 TrenchGeometry = new float[n * 4];
                 GeometryStamp = new int[n];
                 PadGeometry = new float[n * TerrainView.PadSlots * 4];
+                HardIndex = new int[n * 2]; HardData = new float[HardCapacity * TerrainView.HardStride];   // fb/groundfix
                 Terrain = new byte[n];
                 Owner = new int[n];
                 Road = new int[n];
@@ -162,11 +171,13 @@ namespace SE.Core.World
                 Array.Clear(TrenchGeometry, 0, TrenchGeometry.Length);
                 Array.Clear(GeometryStamp, 0, GeometryStamp.Length);
                 Array.Clear(PadGeometry, 0, PadGeometry.Length);
+                Array.Clear(HardIndex, 0, HardIndex.Length);   // fb/groundfix
                 Array.Clear(Rocks, 0, Rocks.Length); view.ServerRocks = 0;   // fb/citywalls
             }
             impactTiles.Clear();
             padTiles.Clear();
             trenchTiles.Clear();
+            hardTiles.Clear(); HardSiteKey.Clear();   // fb/groundfix
             for (int i = 0; i < Owner.Length; i++) Owner[i] = -1;
             for (int i = 0; i < Water.Length; i++) Water[i] = TerrainView.NoWater;
             ChunksW = (Grid.W + ChunkSize - 1) / ChunkSize;
@@ -186,6 +197,7 @@ namespace SE.Core.World
                 Trenches = (float*)PinArray(TrenchGeometry),
                 Pads = (float*)PinArray(PadGeometry),
                 Rocks = (float*)PinArray(Rocks),   // fb/citywalls
+                HardIndex = (int*)PinArray(HardIndex), HardData = (float*)PinArray(HardData),   // fb/groundfix
             };
             GeoPtr = (byte*)PinArray(Geo);
             DensePtr = (byte*)PinArray(Dense);
@@ -325,6 +337,97 @@ namespace SE.Core.World
                 Array.Copy(padValues, 0, PadGeometry, offset, Stride);
                 GeometryStamp[tile] = GeometryRevision + 1;
                 chunks.Add(ChunkOf(tile)); cells.Add(ChunkOf(tile));
+            }
+            if (changed) GeometryRevision++;
+        }
+
+        /// <summary>fb/groundfix: a hard-ground shape for <see cref="ApplyHardGround"/>: a capsule a to b of half-width Half (map units), of site Site.</summary>
+        public struct HardShape { public int Site; public float Ax, Az, Bx, Bz, Half; }
+
+        readonly Dictionary<int, List<float>> hardNext = new Dictionary<int, List<float>>();
+        readonly Stack<List<float>> hardLists = new Stack<List<float>>();
+        readonly HashSet<int> hardCandidates = new HashSet<int>();
+        readonly HashSet<int> hardReach = new HashSet<int>();
+
+        /// <summary>
+        /// fb/groundfix (2026-12-29): the hard ground (TerrainView.HardIndex), rewritten from the whole shape list: every hex a shape
+        /// reaches (with the blend) holds it, local to its centre. Only hexes whose records changed AND that carry a crater near
+        /// (their ground actually changes) are marked dirty; <see cref="HardSiteKey"/> gets each site's hash of its shapes.
+        /// Shapes past <see cref="HardCapacity"/> records are dropped.
+        /// </summary>
+        public void ApplyHardGround(List<HardShape> shapes, Action beforeChange, HashSet<int> chunks, HashSet<int> cells)
+        {
+            if (!Ready || HardIndex.Length == 0) return;
+            foreach (var l in hardNext.Values) { l.Clear(); hardLists.Push(l); }
+            hardNext.Clear();
+            HardSiteKey.Clear();
+            const int S = TerrainView.HardStride;
+            int total = 0;
+            foreach (var sh in shapes)
+            {
+                unchecked
+                {
+                    HardSiteKey.TryGetValue(sh.Site, out long key);
+                    key = key * 31 + (long)Math.Round(sh.Ax * 1000); key = key * 31 + (long)Math.Round(sh.Az * 1000);
+                    key = key * 31 + (long)Math.Round(sh.Bx * 1000); key = key * 31 + (long)Math.Round(sh.Bz * 1000);
+                    key = key * 31 + (long)Math.Round(sh.Half * 1000) + 1;
+                    HardSiteKey[sh.Site] = key;
+                }
+                float bx = sh.Ax + Grid.DxWrap(sh.Ax, sh.Bx), reach = sh.Half + TerrainView.HardBlend + 1.02f;
+                // every hex whose centre lies within reach of the capsule (sampled finer than a hex's inradius)
+                hardReach.Clear();
+                float x0 = Math.Min(sh.Ax, bx) - reach, x1 = Math.Max(sh.Ax, bx) + reach, z0 = Math.Min(sh.Az, sh.Bz) - reach, z1 = Math.Max(sh.Az, sh.Bz) + reach;
+                for (float z = z0; z <= z1 + .3f; z += .6f)
+                    for (float x = x0; x <= x1 + .3f; x += .6f)
+                    {
+                        int t = Grid.TileAt(Grid.BaseX(x), z);
+                        if (t >= 0) hardReach.Add(t);
+                    }
+                foreach (int t in hardReach)
+                {
+                    float lax = Grid.DxWrap(Grid.CenterX(t), sh.Ax), laz = sh.Az - Grid.CenterZ(t);
+                    float lbx = lax + (bx - sh.Ax), lbz = sh.Bz - Grid.CenterZ(t);
+                    float ux = lbx - lax, uz = lbz - laz, len2 = ux * ux + uz * uz;
+                    float u = len2 > 1e-8f ? Math.Max(0f, Math.Min(1f, -(lax * ux + laz * uz) / len2)) : 0f;
+                    float qx = lax + ux * u, qz = laz + uz * u;
+                    if (qx * qx + qz * qz > reach * reach || total >= HardCapacity) continue;
+                    if (!hardNext.TryGetValue(t, out var list)) hardNext[t] = list = hardLists.Count > 0 ? hardLists.Pop() : new List<float>(S * 4);
+                    list.Add(lax); list.Add(laz); list.Add(lbx); list.Add(lbz); list.Add(sh.Half);
+                    total++;
+                }
+            }
+            // which hexes change (their records differ) and need re-meshing (a crater near)
+            bool changed = false, differs = false;
+            var candidates = hardCandidates; candidates.Clear(); candidates.UnionWith(hardTiles); candidates.UnionWith(hardNext.Keys);
+            foreach (int t in candidates)
+            {
+                hardNext.TryGetValue(t, out var list);
+                int count = list == null ? 0 : list.Count / S, oldCount = HardIndex[t * 2 + 1], o = HardIndex[t * 2] * S;
+                bool same = count == oldCount;
+                for (int k = 0; k < count * S && same; k++) same = HardData[o + k] == list[k];
+                if (same) continue;
+                differs = true;
+                bool craterNear = ImpactCounts[t] != 0;
+                for (int d = 0; d < 6 && !craterNear; d++) { int n = Grid.Nb[t * 6 + d]; craterNear = n >= 0 && ImpactCounts[n] != 0; }
+                if (!craterNear) continue;
+                if (!changed) { beforeChange?.Invoke(); changed = true; }
+                GeometryStamp[t] = GeometryRevision + 1;
+                chunks.Add(ChunkOf(t)); cells.Add(ChunkOf(t));
+            }
+            if (!differs) return;
+            if (!changed) beforeChange?.Invoke();   // the pool is rewritten in place below
+            // rewrite the pool: tiles in index order
+            foreach (int t in hardTiles) { HardIndex[t * 2] = 0; HardIndex[t * 2 + 1] = 0; }
+            hardTiles.Clear();
+            int at = 0;
+            foreach (var kv in hardNext)
+            {
+                var list = kv.Value; int count = list.Count / S;
+                if (count == 0) continue;
+                HardIndex[kv.Key * 2] = at; HardIndex[kv.Key * 2 + 1] = count;
+                list.CopyTo(HardData, at * S);
+                at += count;
+                hardTiles.Add(kv.Key);
             }
             if (changed) GeometryRevision++;
         }

@@ -42,6 +42,9 @@ namespace SE.Runtime.Military
         float HullGround(in SE.Core.World.TerrainView view, float x, float z, bool roads)
         {
             float g = view.GroundHeight(x, z);
+            // fb/groundfix: the drawn ground, the terrain mesh's crater relief included (broken floor, lip, thrown clods): a track on a
+            // crater's lip rests on the lip, not inside it
+            if (!PerfFlags.OffGroundFix) { int cell = SE.Core.World.HexMath.TileAt(x, z, view.W, view.H, view.Wrap != 0); if (cell >= 0) g += SE.Runtime.Landscape.ChunkMeshJob.CraterRelief(view, cell, x, z, out _, out _); }
             if (!roads || attWorld == null) return g;
             int t = attWorld.Grid.TileAt(x, z);
             if (t < 0 || t >= attWorld.Road.Length || attWorld.Road[t] == 0) return g;
@@ -155,7 +158,7 @@ namespace SE.Runtime.Military
             bool tracked = kind == Kind.Tank || kind == Kind.AutoTank || kind == Kind.SpGun || kind == Kind.Ifv;
             // the ground under the footprint: nose and tail, left and right track
             float h = scale * .43f, w = scale * (tracked ? .3f : .26f);
-            float pitch, roll;
+            float pitch, roll, bridge = 0f;
             if (LegacyTilt || PerfFlags.OffTilt)
             {
                 float f = view.GroundHeight(p.x + sn * h, p.z + cs * h) - view.GroundHeight(p.x - sn * h, p.z - cs * h);
@@ -183,6 +186,15 @@ namespace SE.Runtime.Military
                 float rise = (fr + fl - br - bl) * .5f, side = (fr + br - fl - bl) * .5f;
                 pitch = Mathf.Clamp(-Mathf.Atan2(rise, h * 2), -.42f, .42f);
                 roll = Mathf.Clamp(Mathf.Atan2(side, w * 2), -.4f, .4f);
+                // fb/groundfix (user: "tanks can sit in [craters] and appear under the ground"): the hull rests on its tracks, not on
+                // the one point under its centre. Over a dip narrower than the footprint (a shell hole, the bowl of a crater it is
+                // in) its corners stand higher than that point: the hull sits on the plane through them (their mean), never lower
+                // than the drawn ground under its centre. On a plane or a crest this is 0.
+                if (!PerfFlags.OffGroundFix)
+                {
+                    float centre = HullGround(view, p.x, p.z, roads);
+                    bridge = Mathf.Clamp(Mathf.Max((fr + fl + br + bl) * .25f, centre) - p.y, 0f, .22f * scale + .02f);
+                }
             }
             float dt = frameDt, rideHeave = 0f;
             if (fresh || dt <= 0f)
@@ -239,6 +251,7 @@ namespace SE.Runtime.Military
                 heaveY[slot] += heaveV[slot] * sdt;
             }
             heave = float.IsNaN(heaveY[slot]) ? 0f : Mathf.Clamp(heaveY[slot] - p.y, -.008f, .012f);   // fb/polishmove: room for the ride (was -.004 .. .008)
+            heave += bridge;   // fb/groundfix: resting on its tracks over a dip (above)
             var rot = quaternion.EulerZXY(suspensionPitch[slot], MapSpace.Yaw(facing), suspensionRoll[slot]);
             attitudeRot[slot] = rot; attitudeHeave[slot] = heave;
             return rot;
