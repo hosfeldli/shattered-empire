@@ -110,6 +110,24 @@ namespace SE.Runtime.App
             Application.Quit();
         }
 
+        /// <summary>-mix-rec FILE.wav (rc check, 2026-12-28; dev only): records the whole session's final mix at the default
+        /// sliders (Settings' reset values, not saved; -music-keep-volume keeps this machine's), for clips cut from an external
+        /// window recording. The recording's wall-clock start goes to FILE.wav.utc.txt; the WAV header is kept current, so
+        /// the file stays readable if the player is closed hard.</summary>
+        IEnumerator MixRec()
+        {
+            string path = opts.Get("mix-rec");
+            if (string.IsNullOrEmpty(path) || path == "1") path = Path.Combine(Application.persistentDataPath, "mix-rec.wav");
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
+            while (audioDirector == null) yield return null;
+            if (!opts.Has("music-keep-volume")) { audioDirector.Master = 1f; audioDirector.Effects = 1f; audioDirector.Ambience = .65f; audioDirector.MusicVolume = .6f; }
+            var rec = audioDirector.ListenerObject.AddComponent<MixRecorder>();
+            rec.KeepHeader = true;
+            rec.Begin(path);
+            File.WriteAllText(path + ".utc.txt", DateTime.UtcNow.ToString("O"));
+            Debug.Log("mix-rec: recording " + path);
+        }
+
         IEnumerator Segment(MixRecorder rec, string dir, string name, float seconds, Action each)
         {
             musicShotsLog.AppendLine($"seg {name} utc {DateTime.UtcNow:O}");

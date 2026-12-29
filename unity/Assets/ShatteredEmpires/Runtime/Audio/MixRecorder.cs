@@ -45,7 +45,16 @@ namespace SE.Runtime.Audio
             pending.Enqueue(copy);
         }
 
-        void Update() { if (file != null) Flush(); }
+        /// <summary>Rewrite the header every 2 s (-mix-rec), so a hard-closed player still leaves a readable file.</summary>
+        public bool KeepHeader;
+        float headerAt;
+
+        void Update()
+        {
+            if (file == null) return;
+            Flush();
+            if (KeepHeader && Time.realtimeSinceStartup - headerAt > 2f) { headerAt = Time.realtimeSinceStartup; WriteHeader(); file.Seek(0, SeekOrigin.End); }
+        }
         void OnDestroy() => End();
 
         void Flush()

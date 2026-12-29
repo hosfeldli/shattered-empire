@@ -278,6 +278,7 @@ namespace SE.Runtime.App
             }
             if (opts.Has("audio-probe")) StartCoroutine(AudioProbe());
             if (opts.Has("music-shots")) StartCoroutine(MusicShots());   // fb/music
+            if (opts.Has("mix-rec")) StartCoroutine(MixRec());   // rc check: the whole session's mix to a WAV (GameBootstrap.MusicShots.cs)
             CrashReportStart();   // automatic crash reports (GameBootstrap.CrashReport.cs)
             // a Steam invite accepted, "Join Game" in the friends list, or +connect_lobby: join that match
             SocialPlatform.Current.JoinRequested += code =>
