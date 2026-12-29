@@ -127,13 +127,11 @@ namespace SE.Runtime.Horde
             var decal = Resources.Load<Shader>("Shaders/GroundDecal");
             if (decal == null) return;
             var quad = SE.Runtime.Effects.FadingMarks.Quad("SE blight pack quad");
-            splatTexture = SplatTexture(); massTexture = MassTexture(); haloTexture = HaloTexture();
+            splatTexture = SplatTexture(); massTexture = MassTexture();   // tideclean: no halo rings under the specials (the user: no rings on the ground)
             splatMaterial = new Material(decal) { name = "SE blight splat", enableInstancing = true }; splatMaterial.SetTexture("_MainTex", splatTexture);
             massMaterial = new Material(decal) { name = "SE blight mass", enableInstancing = true }; massMaterial.SetTexture("_MainTex", massTexture);
-            haloMaterial = new Material(decal) { name = "SE blight halo", enableInstancing = true }; haloMaterial.SetTexture("_MainTex", haloTexture);
             splats = new InstanceBatch(quad, splatMaterial, 1024) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3, Shadows = ShadowCastingMode.Off, ReceiveShadows = true };
             masses = new InstanceBatch(quad, massMaterial, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3, Shadows = ShadowCastingMode.Off, ReceiveShadows = true };
-            halos = new InstanceBatch(quad, haloMaterial, 32) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3, Shadows = ShadowCastingMode.Off, ReceiveShadows = false };
         }
 
         // ------------------------------------------------------------------ events (call before Update in the frame)
@@ -1017,7 +1015,7 @@ namespace SE.Runtime.Horde
 
         // ------------------------------------------------------------------ specials
 
-        /// <summary>A pulsing ground ring under a special so it reads out of the crowd (Leaper amber, Bloater acid, Screamer violet, Colossus red).</summary>
+        /// <summary>A pulsing ground ring under a special so it reads out of the crowd (Leaper amber, Bloater acid, Screamer violet, Colossus red). fb/tideclean: off (the batch is no longer made), no rings on the ground.</summary>
         /// <summary>One creature from outside the snapshot (HordeBench's staged specials; call from ExtraPacks): full detail, with its halo.</summary>
         public void ExtraCreature(WorldModel world, CreatureKind kind, float x, float z, float yaw, float speed, float time, int id)
         {
