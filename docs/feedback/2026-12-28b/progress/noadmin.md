@@ -52,7 +52,22 @@ or `-NoBundleNode`). A ZIP already made for the same sha before this change is r
 
 ## Verification
 
-See the final report; filled in below once the runs are done.
+- **Tests:** full run `node --test --test-concurrency=2 test/*.test.js`: 1060 tests, 1059 pass, 0 fail, 1 skipped
+  (admin.test.js's 2 tests are gone). `npm run test:load` passes (average tick 10.1-10.5 ms).
+- **Server on Node 22:** this branch's server started with the bundled `node.exe` v22.24.0; /api/health answered and
+  `{ t: 'admin' }` got `Unknown message`.
+- **Hosted server from Settings with the bundled runtime:** bundle-node.ps1 put Node 22 into
+  `D:/Projects/se_scratch/fb/player_aabal/ServerHost/node` (this branch's `server/` copied in too). A `-review` run of
+  that player (on DISPLAY2) hit `settings_server_on`: the log says `[host] server started on port 8137 (bundled Node)`,
+  the running process was `player_aabal\\ServerHost\\node\\node.exe`, /api/health answered on 8137, an admin login got
+  `Unknown message`, and on quit `[host] stopped` with no node.exe left. player_aabal's ServerHost was then put back as
+  it was. Screenshot: `D:/Projects/se_scratch/shots/noadmin/menu_settings_server_on_hud.png` (Status: Running).
+- **Not run:** no Unity build (the C# change is three deleted lines in LocalServerHost.cs and a comment in
+  BuildScript.cs), no release.ps1 run (its -DryRun skips the stage step; the script parses with 0 errors).
+
+## Check in Play Mode
+1. A release ZIP holds `ServerHost/node/node.exe` (v22.24.0) and `LICENSE`.
+2. Settings › Server › switch on, on a PC without Node.js installed: Running on port 8137.
 
 ## Release notes
 
