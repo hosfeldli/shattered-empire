@@ -33,19 +33,8 @@ jobs:
       - name: npm test
         run: npm test || { echo "::warning::npm test failed once; rerunning the whole suite"; npm test; }
 
-  e2e:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
-
   deploy:
-    needs: [test, e2e]
+    needs: [test]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

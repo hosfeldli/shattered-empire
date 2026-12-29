@@ -2,29 +2,20 @@
   "name": "shattered-empires",
   "version": "0.1.0",
   "private": true,
-  "description": "Grand-scale RTS on a continent that tears itself apart. Server-authoritative simulation, thin PixiJS client.",
+  "description": "Grand-scale RTS on a continent that tears itself apart. Server-authoritative Node simulation; Unity desktop client.",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "start": "node server/index.js",
-    "start:dev": "SERVE_CLIENT=1 node server/index.js",
-    "dev": "SERVE_CLIENT=1 node --watch server/index.js",
     "test": "node --test --test-reporter=spec test/*.test.js && npm run test:load",
     "test:load": "node --test --test-reporter=spec test/perf/load.test.js",
-    "bench:pixi": "node test/perf/pixi-bench.mjs",
-    "bench:godot": "node test/perf/godot-bench.mjs",
     "soak": "node test/headless.mjs 7 30 2",
     "preview": "node test/preview.mjs",
-    "test:e2e": "node --test test/e2e/*.test.js",
     "demo": "node test/make-demo.mjs 25 demo01"
   },
   "dependencies": {
-    "pixi.js": "8.6.6",
     "ws": "^8.18.0"
-  },
-  "devDependencies": {
-    "playwright": "1.48.2"
   }
 }
