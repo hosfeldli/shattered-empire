@@ -70,8 +70,8 @@ test('beats: a wave builds from a vanguard through the main body to the crest; e
   for (let g = 0; g < count; g++) { const [b, t] = beatOf(8, g, count, window); beats.push(b); times.push(t); }
   assert.deepEqual([...new Set(beats)], [0, 1, 2], 'three beats in order');
   for (let i = 1; i < count; i++) assert.ok(times[i] >= times[i - 1], 'in time order');
-  const lastVan = times[beats.lastIndexOf(0)], firstMain = times[beats.indexOf(1)], lastMain = times[beats.lastIndexOf(1)], firstCrest = times[beats.indexOf(2)];
-  assert.ok(firstMain - lastVan > 2 && firstCrest - lastMain > 2, 'a gap between the beats');
+  // fb/tidemass: no staged trickle - the beats come back to back and the whole wave is out within ~.4 of its window
+  assert.ok(times[count - 1] <= window * .4, 'the whole wave rises together: ' + times[count - 1]);
   for (let g = 0; g < count; g++) assert.equal(beatOf(2, g, count, window)[0], 1, 'wave 2: one body');
 });
 

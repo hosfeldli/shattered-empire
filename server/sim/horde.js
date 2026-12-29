@@ -887,15 +887,19 @@ function mireCount(wave, players, budgetMul) {
  * fb/mire (2026-12-28): a wave builds in three beats instead of a flat stream. Of its `count` groups the first fifth is
  * the vanguard (thin streams that make first contact), the next half the main body (with the strains), the rest the
  * crest (the heaviest push, with the last brutes) that lands after the defence has spent itself on the main body.
- * Returns [beat 0-2, seconds after the wave's start]. Before wave 3 a wave comes as one body (beat 1, the old spread).
+ * Returns [beat 0-2, seconds after the wave's start]. Before wave 3 a wave comes as one body (beat 1).
+ * fb/tidemass (2026-12-29; the user: "they should continue all surging together, non-stop, they seem to hang back"):
+ * the beats no longer wait on each other (the crest came 1.7 windows after the start, the main body ~.4 after the
+ * vanguard: a staged trickle). The whole wave now rises within ~.36 of its window, vanguard, main body and crest back
+ * to back, so it lands as one surge with the rear pushing the front; and an early wave rises within half its window.
  */
-export const BEATS = { from: 3, vanguard: .2, main: .72, span: 1.7, mainAt: .42, crestAt: 1 };
+export const BEATS = { from: 3, vanguard: .2, main: .72, span: 1, mainAt: .06, mainLen: .18, crestAt: .26, crestLen: .1, early: .5 };
 export function beatOf(wave, g, count, window) {
-  if (wave < BEATS.from || count < 3) return [1, window * g / count];
+  if (wave < BEATS.from || count < 3) return [1, window * BEATS.early * g / count];
   const f = g / count, W = window * BEATS.span, B = BEATS;
-  if (f < B.vanguard) return [0, W * f * .4];
-  if (f < B.main) return [1, W * (B.mainAt + (f - B.vanguard) / (B.main - B.vanguard) * .3)];
-  return [2, W * (B.crestAt + (f - B.main) / (1 - B.main) * .2)];
+  if (f < B.vanguard) return [0, W * f * .2];
+  if (f < B.main) return [1, W * (B.mainAt + (f - B.vanguard) / (B.main - B.vanguard) * B.mainLen)];
+  return [2, W * (B.crestAt + (f - B.main) / (1 - B.main) * B.crestLen)];
 }
 
 /**

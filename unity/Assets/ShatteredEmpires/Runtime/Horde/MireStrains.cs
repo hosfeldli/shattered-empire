@@ -36,6 +36,19 @@ namespace SE.Runtime.Horde
             new Color(1f, .78f, .25f, 1f), new Color(.45f, 1f, .12f, 1f), new Color(.3f, .62f, 1f, 1f), new Color(.78f, .32f, 1f, 1f), new Color(.15f, 1f, .9f, 1f),
         };
         static readonly int StrainId = Shader.PropertyToID("_Strain");
+        readonly HordeBatch[] rings = new HordeBatch[Kinds];
+        readonly Material[] ringMats = new Material[Kinds];
+        Mesh ringMesh;
+        MireFlock flock;
+        /// <summary>Whether the Swarm flies as a flock of birds (MireFlock) this frame.</summary>
+        bool Flocking => flock != null && flock.Ok && !PerfFlags.OffTideFlock;
+
+        void AddRing(int kind, float3 feet, float groundY, float radius, float strength, float seed)
+        {
+            if (rings[kind] == null || PerfFlags.OffStrainRing) return;
+            var c = new float3(feet.x, groundY, feet.z);
+            rings[kind].Add(new HordeInstance { PosYaw = new float4(c, 0f), Motion = new float4(radius, 0f, 0f, seed), Events = new float4(0f, strength, 0f, 0f) }, c, radius);
+        }
         /// <summary>Model scale per kind (server STRAIN_KINDS order).</summary>
         static readonly float[] Scales = { 2.9f, 2.3f, 3.2f, 2.2f, 1.9f };   // fb/tidemass: the Spitter and the Swarm a size up, to read in the mass
         static readonly string[] TypeNames = { "blight_brute", "blight_spitter", "blight_bulwark", "blight_delver", "blight_swarm" };
@@ -47,7 +60,7 @@ namespace SE.Runtime.Horde
         struct Body
         {
             public int Id, Kind;
-            public float X, Z, Yaw, Speed, Phase, Clip, Rate, AttackAt, BornAt, DeadAt, Seen, Seed;
+            public float X, Z, Yaw, Speed, Phase, Clip, Rate, AttackAt, BornAt, DeadAt, Seen, Seed, Hp;
         }
         readonly Body[] bodies = new Body[Max];
         int count;
@@ -86,6 +99,20 @@ namespace SE.Runtime.Horde
                 }
             }
             for (int k = 0; k < Kinds; k++) ok |= batches[k * 2] != null;
+            // fb/tidemass: a ground ring of each strain's colour, and the Swarm as a flock of birds
+            var ringShader = Resources.Load<Shader>("Shaders/MireStrainRing");
+            if (ringShader != null && ringShader.isSupported)
+            {
+                ringMesh = new Mesh { name = "MireStrainRing" };
+                ringMesh.SetVertices(new Vector3[] { new(-1, 0, -1), new(1, 0, -1), new(1, 0, 1), new(-1, 0, -1), new(1, 0, 1), new(-1, 0, 1) });
+                ringMesh.SetIndices(new[] { 0, 1, 2, 3, 4, 5 }, MeshTopology.Triangles, 0);
+                for (int k = 0; k < Kinds; k++)
+                {
+                    rings[k] = new HordeBatch(ringMesh, ringMats[k] = new Material(ringShader) { name = "MireStrainRing " + k }, 32, ShadowCastingMode.Off);
+                    ringMats[k].SetColor(StrainId, Accent[k]);
+                }
+            }
+            flock = new MireFlock();
         }
 
         /// <summary>Same layout as MireBodies' VATs ('MVT1'); the clip lengths (seconds at rate 1) go into `lens` from `at`.</summary>
@@ -242,12 +269,13 @@ namespace SE.Runtime.Horde
 
         static float Sink(int kind) => kind == Brute || kind == Bulwark ? .55f : kind == Delver ? .4f : .8f;   // how far up the heap a strain stands (the Brute wades in it)
 
-        public void Clear() { count = 0; sightings = 0; for (int k = 0; k < Kinds; k++) FirstSeen[k] = -1f; for (int l = 0; l < Kinds * 2; l++) batches[l]?.Clear(); }
+        public void Clear() { count = 0; sightings = 0; for (int k = 0; k < Kinds; k++) FirstSeen[k] = -1f; for (int l = 0; l < Kinds * 2; l++) batches[l]?.Clear(); for (int k = 0; k < Kinds; k++) rings[k]?.Clear(); flock?.Clear(); }
 
         public void Update(UnitStore store, WorldModel world, MireBodies heap, Camera cam, float camX, float time, float dt)
         {
             Drawn = 0;
             for (int l = 0; l < Kinds * 2; l++) batches[l]?.Clear();
+            for (int k = 0; k < Kinds; k++) rings[k]?.Clear();
             if (!ok || store == null || world == null || !world.Ready || cam == null) return;
             Types(store.Types);
             // ---- the store: positions, speeds, headings of the living
@@ -275,6 +303,7 @@ namespace SE.Runtime.Horde
                     float turn = Mathf.DeltaAngle(b.Yaw * Mathf.Rad2Deg, yaw * Mathf.Rad2Deg) * Mathf.Deg2Rad;
                     b.Yaw += turn * (1f - Mathf.Exp(-dt * (kind == Brute || kind == Bulwark ? 3.5f : kind == Swarm ? 8f : 6f)));
                     b.Seen = time;
+                    b.Hp = u.Hp;
                 }
             }
             // ---- forget the unseen (out of sight a quarter second, never a death event) and the long dead
@@ -286,7 +315,7 @@ namespace SE.Runtime.Horde
                 bodies[keep++] = b;
             }
             count = keep;
-            if (count == 0) return;
+            if (count == 0) { if (Flocking) flock.Step(cam, time, dt); for (int k = 0; k < Kinds; k++) rings[k]?.Upload(); return; }
 
             GeometryUtility.CalculateFrustumPlanes(cam, planes);
             Vector3 eye = cam.transform.position;
@@ -305,13 +334,25 @@ namespace SE.Runtime.Horde
                 float lift = kind == Swarm ? (b.DeadAt >= 0 ? SwarmAlt * Mathf.Clamp01(1f - (time - b.DeadAt) * 1.4f) : SwarmAlt + .03f * Mathf.Sin(time * 3.1f + b.Seed)) : top * Sink(kind);
                 var feet = MapSpace.W(world.Grid.NearX(b.X, camX), ground + lift, b.Z);
                 float dist = Mathf.Max(.01f, Vector3.Distance(eye, feet));
+                float perPx = (orthoPx > 0 ? 1f / orthoPx : dist / Mathf.Max(1f, pixK)) * pxScale;   // world units a 1080p pixel spans here
                 float px = (orthoPx > 0 ? orthoPx : pixK / dist) * baseScale / Mathf.Max(.2f, pxScale);
                 // fb/tidemass: a kind new to this match stands out for its first seconds (larger on screen, brighter)
                 float intro = FirstSeen[kind] >= 0f ? Mathf.Clamp01(1f - (time - FirstSeen[kind]) / IntroTime) : 0f;
                 float scale = baseScale * Mathf.Clamp(MinPixels * (1f + .5f * intro) / Mathf.Max(.01f, px), 1f, MaxGrow + intro);
                 var center = (Vector3)feet + Vector3.up * scale * .7f;
+                // fb/tidemass (the user: "For the flying tide unit I'm thinking more of a swarm of birds"): the Swarm is a flock
+                // of birds round its server position (MireFlock), diving while it attacks, thinning as it is shot down
+                if (kind == Swarm && Flocking)
+                {
+                    var vel = new Vector2(Mathf.Sin(b.Yaw), -Mathf.Cos(b.Yaw)) * b.Speed;
+                    flock.Feed(b.Id, new Vector3(feet.x, ground + SwarmAlt + .08f, feet.z), vel, b.DeadAt < 0 && time - b.AttackAt < 2.5f, ground, b.DeadAt >= 0 ? 0f : b.Hp, b.Seed, time);
+                    if (b.DeadAt < 0) AddRing(kind, feet, ground, Mathf.Max(.2f, 22f * perPx), .5f, b.Seed);
+                    Drawn++;
+                    continue;
+                }
                 if (!GeometryUtility.TestPlanesAABB(planes, new Bounds(center, Vector3.one * scale * 3f))) continue;
                 int lod = px >= 26f ? 0 : 1;
+                if (b.DeadAt < 0) AddRing(kind, feet, ground, Mathf.Max(scale * (kind == Bulwark ? .8f : kind == Spitter ? .9f : .7f), 18f * perPx), 1f, b.Seed);   // at least ~18 px across at any zoom
 
                 // ---- the clip
                 int clip; float start, rate, glow, agit = kind == Brute || kind == Bulwark ? .12f : kind == Swarm ? 0f : .2f, burn = 0f, sinkBy = 0f;
@@ -367,12 +408,16 @@ namespace SE.Runtime.Horde
                 Drawn++;
             }
             for (int l = 0; l < Kinds * 2; l++) batches[l]?.Upload();
+            for (int k = 0; k < Kinds; k++) rings[k]?.Upload();
+            if (Flocking) flock.Step(cam, time, dt);
         }
 
         public void Draw()
         {
             if (!ok) return;
             for (int l = 0; l < Kinds * 2; l++) batches[l]?.Draw();
+            for (int k = 0; k < Kinds; k++) rings[k]?.Draw();
+            if (Flocking) flock.Draw();
         }
 
         public void Dispose()
@@ -383,6 +428,9 @@ namespace SE.Runtime.Horde
                 if (materials[l] != null) UnityEngine.Object.Destroy(materials[l]);
                 if (vats[l] != null) UnityEngine.Object.Destroy(vats[l]);
             }
+            for (int k = 0; k < Kinds; k++) { rings[k]?.Dispose(); rings[k] = null; if (ringMats[k] != null) UnityEngine.Object.Destroy(ringMats[k]); }
+            if (ringMesh != null) UnityEngine.Object.Destroy(ringMesh);
+            flock?.Dispose(); flock = null;
             ok = false;
         }
     }

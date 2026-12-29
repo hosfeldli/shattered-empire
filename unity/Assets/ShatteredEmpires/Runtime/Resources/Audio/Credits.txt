@@ -71,10 +71,8 @@ https://freesound.org/people/stuniverso/sounds/761559/
 https://freesound.org/people/szczur_banshee/sounds/380769/
 https://freesound.org/people/c64cosmin/sounds/828623/
 https://freesound.org/people/magzlurban/sounds/506687/
-Dry clicks and taps cut from these recordings, scattered and layered with synthesized chitin clicks, rasps and rumble
-into carapace crunches and the Worm's grinding (tools/blight-swarm-audio.mjs).
-The Blight's arrival drone, distant horn and ground rumble, and the wet bursts of shells in the Mire, are original
-sounds synthesized in the game (Horde/HordeAudio.cs, 2026-12-22); they use no recordings.
+Dry clicks and taps cut from these recordings, scattered, pitched and layered into carapace crunches and the Worm's
+grinding (tools/blight-swarm-audio.mjs). The Blight uses recorded sound effects only: no sound of it is synthesized.
 
 Ground and military materials — ambientCG / Lennart Demes. CC0 1.0.
 Ground 037: https://ambientcg.com/view?id=Ground037

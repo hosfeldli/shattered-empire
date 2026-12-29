@@ -353,7 +353,7 @@ void Steer(uint3 tid : SV_DispatchThreadID)
     float2 c0 = Centre(home);
     int ahead = dir < 6 ? _Nb[home * 6 + dir] : -1;
     float lean = dir < 6 ? saturate(1.35 - FillOf(ahead)) * saturate(.4 + asfloat(hinfo.x) * .6) : 0;
-    float2 spot = c0 + Spot(a.c.w, home, T, asfloat(hinfo.w)) + flow * (.12 + .3 * lean);
+    float2 spot = c0 + Spot(a.c.w, home, T, asfloat(hinfo.w)) + flow * (.25 + .3 * lean);   // fb/tidemass: every body leans into the surge, the front most
     float2 d = float2(Dx(P.x, spot.x), spot.y - P.y);
     float dl = length(d);
     float2 want;
@@ -361,7 +361,7 @@ void Steer(uint3 tid : SV_DispatchThreadID)
     else
     {
         float ang = T * (.4 + .7 * r1) + r2 * 6.2832;
-        want = d * 1.1 + float2(cos(ang), sin(ang)) * .1 * speed + flow * speed * .35 * lean;
+        want = d * 1.1 + float2(cos(ang), sin(ang)) * .1 * speed + flow * speed * (.3 + .35 * lean);   // the whole hex presses on (the rear pushing the front), never milling
         if (dot(want, want) < .02) mode = 3;
     }
     if (burning)

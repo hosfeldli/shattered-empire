@@ -80,7 +80,7 @@ namespace SE.Runtime.Audio
             // fb/music: building-site recordings replace the synthesized hammer and welder (AudioSynth.Construction.cs fills the rest)
             Shot("cn_hammer", "cn_hammer_01", "cn_hammer_02", "cn_hammer_03", "cn_hammer_04", "cn_hammer_05");
             Shot("cn_weld", "cn_weld_01", "cn_weld_02", "cn_weld_03");
-            // the Mire's creatures: recordings that HordeAudio.Register mixes with its synthesized calls
+            // the Mire's creatures: recordings only (fb/tidemass: HordeAudio no longer synthesizes any; it reuses these for its telegraphs)
             Shot("blight_growl", "mire_growl_01", "mire_growl_02", "mire_growl_03", "mire_growl_04");
             Shot("blight_spit", "mire_hiss_01", "mire_hiss_02");
             // stingers from the generated score

@@ -3,6 +3,10 @@
 // bodies climbing over each other. Built from dry click and scrabble "grains" cut out of four CC0 freesound recordings
 // (insects, a crab, nails on rock), scattered and layered by this script with synthesized chitin clicks, rasps and a
 // churning rumble. No wet or liquid layer: grains whose decay is long or whose energy sits low are rejected.
+// fb/tidemass (2026-12-29; the user: "remove all the synth audio and stick with the audio effects"): recordings only.
+// The synthesized chitin clicks, rasps, sine thumps and sub swells are gone, and so are the swarm loops and the
+// chitters (removed from the game). What it builds now - the carapace crunches and the Worm's leap, dive and
+// eruption - is made only of the recorded grains, re-pitched, layered and filtered.
 //
 //   node tools/blight-swarm-audio.mjs <download-dir> [ffmpeg] [out-dir]
 //
@@ -143,7 +147,7 @@ let G = [], S = [];
 const pick = (r, list) => list[Math.floor(r() * list.length)];
 /** A leg scrabble: 3-7 taps of one grain, 14-38 ms apart, a little pitch and level wander; added at `at` (samples). */
 function scrabble(buf, at, gain, r, opt = {}) {
-  const legs = 3 + Math.floor(r() * 5), base = r() < (opt.synth ?? .3) ? pick(r, S) : pick(r, G);
+  const legs = 3 + Math.floor(r() * 5), base = (r(), pick(r, G));   // fb/tidemass: recorded grains only
   const rate0 = (opt.rate ?? 1) * (.85 + r() * .35);
   let t = at;
   for (let k = 0; k < legs; k++) {
@@ -228,7 +232,8 @@ function crunch(v) {
   const k = 4 + Math.floor(r() * 6);
   for (let i = 0; i < k; i++) add(o, resample(pick(r, G), .7 + r() * .45), N(r() * .028), 1 - i / k * .6);
   for (let i = 0; i < 2; i++) add(o, resample(pick(r, G), .3 + r() * .12), N(.002 + r() * .01), .8);
-  for (let i = 0; i < N(.05); i++) { const t = i / R; o[i] += Math.sin(2 * Math.PI * (115 - 500 * t) * t) * Math.exp(-t / .012) * .35; }
+  // fb/tidemass: no sine thump: the weight comes from two grains pitched far down
+  add(o, resample(pick(r, G), .18 + r() * .06), 0, .7);
   return fadeEdges(normPeak(hp(o, 70)), .3, 60);
 }
 const env3 = (t, a, h, d) => t < a ? t / a : t < a + h ? 1 : Math.max(0, 1 - (t - a - h) / d);
@@ -244,12 +249,11 @@ function bigCrunch(r, count, spreadSec) { const o = new Float32Array(N(spreadSec
 function wormLeap(v) {
   const r = rng(500 + v), sec = 2.6, n = N(sec);
   const raw = new Float32Array(n);
-  for (let k = 0; k < sec * 900; k++) add(raw, resample(pick(r, r() < .7 ? G : S), .16 + r() * .22), Math.floor(r() * n), .3 + r() * .7);
+  for (let k = 0; k < sec * 900; k++) add(raw, resample(pick(r, G), .16 + r() * .22), Math.floor(r() * n), .3 + r() * .7);
   const grd = normPeak(hp(lp(raw, i => 400 + 2200 * Math.min(1, i / N(1.3))), 50));
-  const sb = sub(n, 34 + v * 3, 52 + v * 4, t => env3(t, 1.2, .3, 1.0));
-  const cas = cascade(sec, 160, r), tear = rasp(.45, r, 1900);
+  const cas = cascade(sec, 160, r), tear = cascade(.45, 300, r);
   const o = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const t = i / R; o[i] = grd[i] * env3(t, 1.15, .35, 1.1) + sb[i] * .55 + cas[i] * .4 * env3(t, 1.4, .2, 1.0); }
+  for (let i = 0; i < n; i++) { const t = i / R; o[i] = grd[i] * env3(t, 1.15, .35, 1.1) + cas[i] * .4 * env3(t, 1.4, .2, 1.0); }
   add(o, tear, N(1.05), .5);
   return fadeEdges(normPeak(o), 5, 120);
 }
@@ -257,9 +261,8 @@ function wormLeap(v) {
 function wormDive(v) {
   const r = rng(600 + v), sec = 2.4, n = N(sec), o = new Float32Array(n);
   add(o, bigCrunch(r, 45, .07), N(.01), 1);
-  add(o, sub(N(.9), 58 + v * 4, 26, t => Math.exp(-t / .22)), 0, .9);
   const raw = new Float32Array(n);
-  for (let k = 0; k < sec * 700; k++) add(raw, resample(pick(r, r() < .7 ? G : S), .15 + r() * .22), Math.floor(r() * n), .3 + r() * .7);
+  for (let k = 0; k < sec * 700; k++) add(raw, resample(pick(r, G), .15 + r() * .22), Math.floor(r() * n), .3 + r() * .7);
   const grd = normPeak(hp(lp(raw, i => 2400 * Math.exp(-i / N(.6)) + 220), 45));
   const cas = cascade(.8, 220, r);
   for (let i = 0; i < n; i++) { const t = i / R; o[i] += grd[i] * .7 * env3(t, .06, .5, 1.7); }
@@ -270,13 +273,11 @@ function wormDive(v) {
 function wormErupt(v) {
   const r = rng(700 + v), sec = 2.8, n = N(sec), burst = .55, o = new Float32Array(n);
   const raw = new Float32Array(n);
-  for (let k = 0; k < sec * 850; k++) add(raw, resample(pick(r, r() < .7 ? G : S), .15 + r() * .25), Math.floor(r() * n), .3 + r() * .7);
+  for (let k = 0; k < sec * 850; k++) add(raw, resample(pick(r, G), .15 + r() * .25), Math.floor(r() * n), .3 + r() * .7);
   const bi = N(burst);
   const grd = normPeak(hp(lp(raw, i => i < bi ? 260 + 400 * i / bi : 3200 * Math.exp(-(i - bi) / N(.9)) + 300), 45));
   for (let i = 0; i < n; i++) { const t = i / R; o[i] = grd[i] * (t < burst ? .25 + .5 * t / burst : .9 * env3(t - burst, .01, .3, 1.8)); }
   add(o, bigCrunch(r, 55, .09), N(burst), 1);
-  add(o, sub(N(1.1), 62 + v * 4, 30, t => Math.exp(-t / .3)), N(burst - .01), .85);
-  add(o, sub(N(burst), 26, 40, t => t / burst), 0, .35);
   add(o, cascade(1.8, 240, r), N(burst + .08), .4);
   return fadeEdges(normPeak(o), 30, 200);
 }
@@ -292,13 +293,11 @@ for (const s of SOURCES) {
   G.push(...gs); sourcesUsed.push({ ...s, grains: gs.length });
 }
 if (G.length < 40) throw new Error('too few grains');
-{ const r = rng(7); for (let i = 0; i < 64; i++) S.push(chitinClick(r)); }
+// fb/tidemass: no synthesized chitin clicks (S stays empty)
 
 // level targets (EBU R128 integrated for loops, peak for one-shots); the importer does not normalize these clips
 const jobs = [
-  ['blight_swarm_far', swarmFar, { lufs: -20, ceiling: -3, loop: true }],
-  ['blight_swarm_near', swarmNear, { lufs: -24, ceiling: -3, loop: true }],
-  ...[0, 1, 2, 3].map(v => ['blight_chitter_' + v, () => chitter(v), { ceiling: -3 }]),
+  // fb/tidemass: the swarm loops and the chitters are no longer built (removed from the game)
   ...[0, 1, 2, 3].map(v => ['blight_crunch_' + v, () => crunch(v), { ceiling: -1.5 }]),
   ...[0, 1].flatMap(v => [['blight_worm_leap_' + v, () => wormLeap(v), { ceiling: -1 }], ['blight_worm_dive_' + v, () => wormDive(v), { ceiling: -1 }], ['blight_worm_erupt_' + v, () => wormErupt(v), { ceiling: -1 }]]),
 ];

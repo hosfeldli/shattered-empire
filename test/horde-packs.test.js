@@ -76,7 +76,8 @@ test('damage is conserved on a knot: bodies killed match the damage dealt and th
 test('the Mire: save and restore keep the field (every hex and its mass), its knots and the horde state (v, civ)', () => {
   const g = create({ hordePrep: 15 });
   const h = g.horde;
-  run(g, 330);
+  // fb/tidemass: the wave now rises as one surge (beatOf) and meets the defence sooner: stop while its mass is out
+  run(g, 330, (i) => !(i > 200 && h.phase === 'wave' && h.m.total > 50));
   assert.equal(h.phase, 'wave');
   assert.ok(h.m.total > 50 && h.m.nAct > 0, `the field holds ${h.m.total} creatures`);
   const cells = (x) => Array.from(x.horde.m.ACT.subarray(0, x.horde.m.nAct)).sort((a, b) => a - b).map((t) => [t, x.horde.m.D[t]]);

@@ -136,8 +136,8 @@ checked on each sound's page; the HQ previews were used, SHA-256 checksums in `R
 | Claws on smooth rock.wav | magzlurban | [freesound 506687](https://freesound.org/people/magzlurban/sounds/506687/) |
 
 Only short dry transients are taken from them (clicks and taps that fall 12 dB within 22 ms, with their energy above
-1.6 kHz: no wet or sliding sounds), then scattered, pitched and layered with synthesized chitin clicks, carapace rasps and
-a low rumble. Outputs: `blight_crunch_0..3` and `blight_worm_leap|dive|erupt_0..1`. The importer does not normalize these clips; their levels
+1.6 kHz: no wet or sliding sounds), then scattered, pitched and layered (fb/tidemass, 2026-12-29: from the recordings only,
+with no synthesized clicks, rasps, thumps or sub swells). Outputs: `blight_crunch_0..3` and `blight_worm_leap|dive|erupt_0..1`. The importer does not normalize these clips; their levels
 are set by the script (one-shots peak-limited) and the playback gains in code. fb/tidemass (2026-12-29): the swarm loops
 (`blight_swarm_far` / `_near`) and the chitters (`blight_chitter_0..3`) the script also writes are no longer shipped or played
 (the user found the chittering annoying), nor are the `mire_screech_01..03` recordings.

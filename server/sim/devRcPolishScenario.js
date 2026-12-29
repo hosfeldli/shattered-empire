@@ -109,7 +109,8 @@ function stageTide(game) {
   // the tide: a broad pour out beyond the wall, the strains walking in with it
   mireState(h);
   const tide = at(R + 14);
-  for (let left = 3000; left > 0; left -= 1500) mirePour(game, h, tide.x, tide.z, 1500, 2.4);
+  // fb/tidemass (2026-12-29; "they should continue all surging together"): a whole wave at once (9,000), so the clip shows one surge
+  for (let left = 9000; left > 0; left -= 1500) mirePour(game, h, tide.x, tide.z, 1500, 3);
   h.wave = Math.max(h.wave, 3); h.phase = 'wave'; h.waveStart = game.time; h.waveLimit = 1e9; h.waveTotal = Math.round(mireTotal(h)); h.clockAt = game.time;
   const t0 = game.time;
   const task = { name: 'fbtidewalls', every: 1, phase: 0, budget: 5, deferrable: false, fn: () => {

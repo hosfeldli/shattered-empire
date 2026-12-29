@@ -123,10 +123,12 @@ namespace SE.Runtime.App
                         Debug.Log($"FB-SHOTS tide {names[k]} {Time.realtimeSinceStartup - t0:0.0}");
                         var focus = new Vector3(x, 0, z);
                         float start = Time.realtimeSinceStartup;
-                        while (Time.realtimeSinceStartup - start < 6.5f)
+                        float dur = k == 4 ? 14f : 6.5f; bool dove = false;   // the Swarm's flock: long enough to see it dive on the guns and the AA tear it
+                        while (Time.realtimeSinceStartup - start < dur)
                         {
                             if (mireStrains.TryFirst(k, out x, out z)) focus = Vector3.Lerp(focus, new Vector3(x, 0, z), Mathf.Min(1f, Time.deltaTime * 3f));
-                            float e = (Time.realtimeSinceStartup - start) / 6.5f;
+                            float e = (Time.realtimeSinceStartup - start) / dur;
+                            if (k == 4 && !dove && Time.realtimeSinceStartup - start > 7f) { dove = true; yield return shot("rc_tidespecials_swarm_dive"); }
                             cam(focus, dist[k] * (1.15f - .25f * e), outward + 150f + 40f * e + k * 25f, 18f + 6f * e);
                             yield return null;
                         }
@@ -136,6 +138,7 @@ namespace SE.Runtime.App
                         cam(focus, 5.5f, outward + 150f + k * 25f, 48f);
                         yield return settle(.5f);
                         yield return shot("rc_tidespecials_" + names[k] + "_mid");
+                        if (k == 4) { cam(focus, 14f, outward + 150f + k * 25f, 55f); yield return settle(.5f); yield return shot("rc_tidespecials_swarm_far"); }
                     }
                     Debug.Log($"FB-SHOTS tide end {Time.realtimeSinceStartup - t0:0.0}");
                     yield break;
