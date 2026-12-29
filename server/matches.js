@@ -602,7 +602,6 @@ export class MatchManager {
         this.toWorker(m, { t: 'obsCmd', cmd: msg.cmd || {}, rid: msg.rid });
         return;
       }
-      case 'admin': if (!this.admin) throw new Error('Administration is not available'); return this.admin.handle(ws, msg);
       default: throw new Error('Unknown message');
     }
   }
