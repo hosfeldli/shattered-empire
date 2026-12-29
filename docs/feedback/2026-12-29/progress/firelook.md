@@ -6,7 +6,7 @@ User: "I'm just tired of fire and trees looking so poor, they should look much b
 infantry that are on fire when they die".
 
 Every new piece has a `-perf-off` switch (PerfFlags block "fb/firelook", all of them at once with `-perf-off firelook`):
-`firegrade flameflow firesmoke6 burnfront crownburn firelightmap burnstages firefar burndeath flamespread flameproc`.
+`firegrade flameflow firesmoke6 burnfront crownburn firelightmap burnstages firefar burndeath flamespread flameproc flametongue firevolume firebody`.
 
 ## Items
 
@@ -23,7 +23,66 @@ Every new piece has a `-perf-off` switch (PerfFlags block "fb/firelook", all of 
 | + | Burning death for infantry | done | server `actionCombat.js` (`deathVariant`: flame weapons → `DV.BURN`), `military.js` (fire kills carry `dv: 2`); client `UnitRenderer.BurnDeath.cs` (new), `UnitRenderer.Casualties.cs` (marked hooks), `EffectsRenderer.BurningMan.cs` (new), `GameBootstrap.cs` one line |
 | + | Flamethrowers spaced out, jets only from the man and along his facing (coordinator, from the user) | done | `UnitRenderer.cs` (`FlameMan`, the flamer men face their target, wands registered at the far zoom too), `GameBootstrap.Horde.cs` `Flamer()`, `CityRenderer.FlameAim.cs` (new: `TryMuzzleAsDrawn`) |
 | + | Procedural flames by default (coordinator, from the user: "is there any way to use the shader implementation?") | done | `Billboard.shader` block `fb/firelook procedural flame: begin … end` (`SE_ProcFlame`), the flame branch's `procFlame` lines, the ribbon's `procFlame` block, the final `outRgb`; `EffectsRenderer.FlameAtlas.cs` (`_SE_FlameProc`); `PerfFlags` `flameproc` |
+| + | Flame redesign: persistent fire bodies as volumes, 3D tongue shells, raymarched volumes for big fires, the nine changes (coordinator, from the user) | done (6 and 9 handed to buildingfire) | see below |
 | + | Captures | done | `devFeedbackScenario.js` `stageFlames` (a third flame squad on an ordinary enemy squad), `GameBootstrap.FeedbackShots.cs` group `flames` (burning-death stills + frame sequence, far and night shots) |
+
+## Scope split (2026-12-29, coordinator)
+
+Lane **buildingfire** (worktree `polishmove`) took over building and vehicle fire (nine-change items 6 and 9: window glow,
+flames out of openings, soot streaks, char spreading from the origin, the building smoke column and collapse sparks; the
+vehicle hatch/deck flame and its smoke) from checkpoint `829afdf8`. After that commit this lane did not edit
+`BuildingFire.cs`, `VehFx.cs` `VehicleBurn`, `Plumes.cs` `WreckBurn` (one size line before the split: see below), or
+InstancedLit's building burn block. The flame API they spawn through is unchanged and written up in
+`docs/agents/REQUESTS.md` (main checkout, appended): `KeepFlame(key, kind, mapRoot, radius, height, level)`,
+`RequestFireVolume(...)`, `EmitFlipbook*` → shell tongues, `SE_FireHeat`.
+
+## The flame redesign: how fire is built now
+
+The user: the fire "still looks like flat sprites"; "fires don't die they surge and smoulder ... the same flame licks and
+grows"; then the lead's nine changes from a comparison with real fire photographs. The fire is now built from three layers
+(close and middle zoom), with cards only far out:
+
+* **Persistent fire bodies** (`EffectsRenderer.FireBodies.cs`, `FireBody.shader`): every burning tree, front cell,
+  smouldering patch, building seat and hull is ONE long-lived flame kept alive by its fuel (`KeepFlame`, keyed per
+  tree/hex/seat; heat eases up and down on sim time, a smoulder can flare back). No spawn-and-die churn.
+  Each body is a **true volume**: the instanced lathe mesh only bounds a sheared ellipsoid; the fragment intersects the view
+  ray with it and samples a world-fixed rising noise field at two depths along the chord. So a flame thins to nothing at
+  every outline (no rim, ring or crescent), has depth and parallax when the camera orbits, and neighbouring flames merge.
+  One draw for all bodies (≤1400 instances), ZTest off with the depth texture (the ray ends at the scene depth).
+* **3D flame-tongue shells** (`EffectsRenderer.FlameTongues.cs`, `FlameTongue.shader/.hlsl`): every flipbook flame emit
+  (napalm, the flamer's landing fire, burning men, small fires) becomes an instanced teardrop shell at close and middle zoom.
+* **Raymarched volumes** (`EffectsRenderer.FireVolumes.cs`, `FireVolume.shader`): high tier only, at most 8 nearest, for
+  big fires near the camera (a gutted building).
+* Far out (`FireFar.cs`): per-hex bodies; cards only where bodies are off.
+
+### The nine changes (what changed for each)
+
+1. **Tempo from size**: the puffing law `f = 1.68/√D` Hz (D the flame's width in metres, ~12 m a map unit) drives each
+   body's swell and the field's rise; one large slow octave and a mid octave; fine detail only near the camera. A tree
+   pulses at ~.6 Hz, a front cell ~.45 Hz. Card flames were slowed 3–5× earlier (`Billboard.shader` time ×.45, far cards
+   life ×2.2).
+2. **Sheets, not shapes**: the field is anchored in the world and scaled to the flame's size, so a stand reads as one
+   ragged mass; the root is a solid bed on the fuel line; erosion grows with height into tongues and detached pockets.
+   Wide ground bodies draw as three narrower tongues across the front.
+3. **Trees burn as themselves**: a crown body rises from each burning tree's foot through its crown; the trunk stands dark
+   against the flame behind it (the ray stops at it). Burnt trees: charcoal grey-black with bark detail, ash grey on the
+   lit side, some rust-brown (`Foliage.shader`, `InstancedLit` vegetation char); burnt ground grey-black ash, the ember
+   line only at the live front.
+4. **Long-lived flames with a smoulder that can flare back**: bodies live while fed (fed again within 1.2 s), die back
+   over seconds; smoulder tiles keep a small body whose level breathes slowly.
+5. **Smoke from the tips**: each body emits six-way-lit smoke from its top, a grey-black column over crowns and buildings,
+   grey over smoulder; it climbs fast, spreads little, and its fire underglow was cut (it browned the whole haze).
+6. **Buildings** (before the split, now buildingfire's): object-space char from the fire (no vein pattern), deep orange
+   window glow with slow flicker, bodies at window tops and along the roof line late, heavy smoke; see their lane.
+7. **Fire light**: the light map flickers at the flame's slow rate (`SE_FireLight`: ~.6 and ~.9 Hz), warmer and stronger
+   at night, falling off fast.
+8. **Colour**: mostly deep saturated orange, yellow-white only in the dense core near the root, dark red edges, then smoke;
+   emissive and semi-transparent (premultiplied), ACES graded.
+9. **Vehicles** (now buildingfire's): the smoulder kept; a small hull body instead of the grainy cone; grey smoke.
+
+Look development ran in a live Unity Editor on this worktree (play mode, camera parked by `script eval`, shader edits hot
+reloaded, game-view captures in seconds): `D:/Projects/se_scratch/fb/firelook_shots/ed/` (v1 … v5: the shell bug found by a
+debug pass, the volume fix, then the colour, smoke and ground-band passes).
 
 ### Burning death (detail)
 
@@ -110,6 +169,22 @@ actual unit."
   (FlameSoot / Fire smoke), `VehFx.cs` (one early line + `VehicleBurn`), `GroundField.cs` (`FireGlow`).
 * Server: `actionCombat.js` `deathVariant` one line, `military.js` the kill emit, `devFeedbackScenario.js` `stageFlames`.
 
+* Redesign (after `11b87ea6`), new files: `EffectsRenderer.FireBodies.cs`, `EffectsRenderer.FlameTongues.cs`,
+  `EffectsRenderer.FireVolumes.cs`, `FireBody.shader`, `FlameTongue.shader`, `FlameTongue.hlsl`, `FireVolume.shader` (+ metas).
+  Shared files, small marked edits: `EffectsRenderer.cs` (`ParticleRing.Draw` optional mesh; tongue ring clear/rebase/retire;
+  draw order alpha → tongues → bodies → volumes → additive; dispose; `ClearPersistent`; `TickBodies` after `markClock`),
+  `FlameAtlas.cs` (`EmitFlipbook*` → `EmitTongue` when `TonguesOn`), `FireFar.cs`, `Wildfire.cs` (`BodiesOn` lines in the
+  flame loop and `Smoulder`, one smoke glow), `FireLightMap.cs` (`SplatBodies`, night colour), `SECommon.hlsl`
+  (`SE_FireHeat`, slow `SE_FireLight` flicker), `Billboard.shader` (`SE_ProcFlame` time ×.45), `InstancedLit.shader` (the
+  building burn block — now lane buildingfire's — and the vegetation char), `Foliage.shader` (char lines inside my marked
+  block), `CityRenderer.Footprints.cs` (`FootRect.Top` appended), `GameBootstrap.cs` (`BuildingFire` gets type and yaw),
+  `GameBootstrap.FeedbackShots.cs` (`FireVideo` clips), `PerfFlags.cs` (`OffFlameTongue`, `OffFireVolume`, `OffFireBody` at
+  the end of my line; keys `flametongue firevolume firebody`, all in `firelook`).
+* Expected conflicts: **buildingfire** (branched from `829afdf8`) edits `BuildingFire.cs`, `VehFx.cs`, `Plumes.cs`,
+  InstancedLit's building block; after the split this lane changed only `FireBodies.cs` (bodies, smoke, ground-band split,
+  `MaxBodyShells` 1400), `FireBody.shader`, `Wildfire.cs` (one smoke line). If both touch `FireBody.shader`, take mine for
+  the volume code. **treelook**: `Foliage.shader` (my lines are marked). **infantryanim**: `UnitRenderer.Casualties.cs`.
+
 ## Infantry poses and animation (for lane infantryanim)
 
 * **Where poses are defined**: `tools/blender/build_soldiers.py` bakes every clip (`clip('kneel', 40, True, …)`,
@@ -136,9 +211,43 @@ actual unit."
   seed)`: 0 shot, 1 blast, 2 burning, 3 crushed), `DrawCasualties` plays it (`age = life * Rate`), lays it on the slope
   (`LieOnSurface`), caches a settled body's instance. The burning variant now goes through `UnitRenderer.BurnDeath.cs`.
 
+## Decisions
+
+* The fire is bodies + shells + volumes by default; every layer has its own switch (`-perf-off firebody`, `flametongue`,
+  `firevolume`, `flameproc`; `-perf-off firelook` = all of the lane, the old card fire).
+* Fire bodies are analytic volumes (one ellipsoid per flame, intersected per pixel) rather than ray-marched boxes: the
+  shells read as hollow sheets from the RTS camera (rings, crescents), boxes cost too much fill for hundreds of flames.
+  The raymarched `FireVolume` stays for big building fires only (high tier, ≤8).
+* New bodies are made only near the view; one that comes into view grows in over ~2 s (the stress scene's burning city
+  scanned the whole table per call).
+* Vehicles keep their smoulder (the user liked it); the grainy cone became a small hull body (vehicles are buildingfire's now).
+* No scream exists in the licensed audio; the burning death uses the fire crackle.
+* Night light from a forest fire is moderate (crowns now feed the light map at under half a building seat's strength, so
+  a whole stand does not sum to white); stronger night light is a tuning knob (`SplatBodies` `k`).
+
 ## Verification
 
-(filled in below after the build: tests, FPS, screenshots)
+* **Tests**: area server tests passed earlier in the lane (overhaul, combat, buildfeel-defences, defence-slots,
+  horde-packs). Full `npm test` on `7d3ed33a` (the redesign; later commits are client-only): 1061 tests, 1060 pass,
+  0 fail, 1 skipped (631 s); `test:load` 1/1 pass (four 12-empire matches within the 100 ms tick budget).
+* **Unity build**: `D:/Projects/se_scratch/fb/player_firelook/` (build 27, `fc9c3dcc`), 0 errors.
+* **FPS**, 8k stress scene (`farfps_runs/run.sh`: 8000 units, 4000 buildings, far / middle / close), the PC shared with
+  other lanes' editors and players, so the fair numbers are back-to-back pairs on the same build:
+  | run | far | middle | close |
+  |---|---|---|---|
+  | base `3bdb0285` (earlier run `fl_base`, quieter PC) | 35.7 | 30.4 | 33.8 |
+  | final, `-perf-off firelook` (`fl_q_off`) | 32.6 | 28.8 | 32.1 |
+  | **final** (`fl_q_on`) | **32.4** | **25.3** | **29.7** |
+  | first redesign build, before the perf pass (`fl_final`) | 20.8 | 13.2 | 14.8 |
+  Far holds; middle −3.5 and close −2.4 FPS against the flags off. At middle the main thread is +1.7 ms (city phase
+  +0.76 ms: the building fire path, now lane buildingfire's) and the GPU 1.7 ms lower. The perf pass (`fc9c3dcc`) took the
+  redesign from 13–21 FPS back to this: early-Z kept, one chord sample away from the camera, a 40/s budget on body smoke,
+  new bodies only near the view, the coolest body found once a tick instead of a 480-body scan per call.
+* **Captures** (`D:/Projects/se_scratch/fb/firelook_shots/`): `z_day/`, `z_night/` (final build), `f_before/` (the same
+  group with `-perf-off firelook`: the old card fire), `ed/` (the live-editor look development), videos in `video_final/`: `<clip>_after_day.mp4`, `<clip>_after_night.mp4`,
+  `<clip>_before_day.mp4` and `<clip>_before_LEFT_after_RIGHT.mp4` for clip = `vidfire` (forest front), `vidbld` (building),
+  `vidwreck` (vehicle), `orbitfire` / `orbitbld` (orbits), plus `singletree_after_day.mp4` / `singletree_before_day.mp4`;
+  15 fps real time (`Time.captureFramerate` 30, 2 frames a shot).
 
 ## Release notes
 
@@ -146,15 +255,14 @@ actual unit."
 * Infantry killed by flamethrowers, flame turrets, napalm or wildfire now die a horrifying burning death: some run a few flailing steps engulfed in flame, some beat at the flames, some drop at once, then the body burns on and chars black.
 
 ### Visuals
-* Flames are now drawn procedurally: every tongue has its own torn, flickering shape with licks breaking off its tip, a bright yellow core and deep red edges, and leans with the wind. Flamethrower streams tear at their edges the same way.
-* Fire has been regraded: flame bodies keep their colour instead of blowing out into orange blobs, only the hot root glows white, and fires keep one brightness from noon to midnight.
-* Flames move smoothly: the flame animation now flows between frames along its own motion instead of cross-fading.
-* All fire smoke is now properly lit by the sun on every effects setting, and glows warm from the fire beneath it.
-* Forest fires burn with a thin glowing front where they meet unburnt woods, with dim smouldering spots in the fresh ash.
-* Burning trees lose their crowns in ragged, glowing holes, and their trunks char black with breathing embers.
-* Fires light their surroundings far better: a forest or city fire now lights all the ground, trees, buildings and units around it.
-* Buildings burn in stages, from window fires under heavy smoke to a roaring, gutted roof; badly damaged vehicles burn on the deck.
-* Forest fires read from far out as big flame tongues with embers carried on the wind, instead of orange specks.
+* Fire is now built in 3D: every burning tree and patch of ground burns as one lasting volume of flame that licks, surges and dies back with its fuel, instead of a swarm of quick flat sprites. It holds its shape as the camera turns.
+* Flames move at a real fire's pace: big fires roll slowly, small ones flicker faster, and a smouldering patch can flare back up.
+* Fire colour now matches real fire: deep orange, a yellow-white core only low in the flame, dark red edges, then smoke.
+* Forest fires burn up through the trees' crowns and leave charcoal-grey trunks with ash and rust tones on grey-black ash ground; the glowing ember line shows only where the fire is still advancing.
+* Burning woods pour a dark smoke column from the flame tips, lit by the sun on every effects setting.
+* Fires light their surroundings with a slow, warm flicker, much stronger at night.
+* From far out a forest fire reads as a ragged front of flame under dark smoke instead of orange specks in a brown haze.
+* Napalm, the flamethrower's landing fire and burning men burn as 3D flame tongues.
 
 ### Fixes
 * Flamethrower men are now spread across their squad, turn to face the target, and every jet leaves the man's own nozzle in the direction he faces. Flame turrets fire along their barrel. No more flames from the squad's centre or sideways.
