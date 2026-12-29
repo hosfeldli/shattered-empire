@@ -258,7 +258,7 @@ export function roadBuild(game, civ, points, preview = false, opts = {}) {
   }
   // rcpolish 2026-12-28: a click on one spot (every point in the same hex) is no route, not an existing road
   if (!opts.crossing && points.every((p) => tileAt(p.x, p.z) === tileAt(points[0].x, points[0].z))) {
-    return { error: 'Pick a second point for the road: click where it should end, or drag along its route.', code: 'single' };
+    return { error: 'Pick a second point for the road, or drag along its route.', code: 'single' };
   }
   const edges = new Map(), skipped = [], why = {}, labels = {};
   let seenTiles = 0;
