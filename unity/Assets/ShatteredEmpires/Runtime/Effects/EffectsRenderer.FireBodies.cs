@@ -172,9 +172,12 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < bodyCount; i++)
             {
                 var b = bodies[i];
-                if (b.Heat < .05f || (b.Kind != BodySeat && b.Kind != BodyHull)) continue;
+                if (b.Heat < .05f || (b.Kind != BodySeat && b.Kind != BodyHull && b.Kind != BodyCrown)) continue;
                 float s = b.Radius * 2f;
-                SplatFire(b.Pos + new float3(0, b.Height * .4f, 0), .08f + s * .5f, (.4f + s * 1.6f) * b.Heat, .6f + s * 2.6f, minX, minZ, texel);
+                // a burning tree lights the trunks and the ash round it (the lead: "fire lights its surroundings ... strong at
+                // night"); weaker than a seat, the light map's knee keeps a whole stand from summing to white
+                float k = b.Kind == BodyCrown ? .45f : 1f;
+                SplatFire(b.Pos + new float3(0, b.Height * .4f, 0), .08f + s * .5f, (.4f + s * 1.6f) * b.Heat * k, .6f + s * 2.6f, minX, minZ, texel);
             }
         }
 
