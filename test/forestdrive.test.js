@@ -118,8 +118,10 @@ test('traffic wears an edge up to a dirt road (heavy 1, light .35, infantry 0); 
   assert.equal(g.trackLvl[b], 3, 'both ends of the edge');
   // the track helps vehicles below a built dirt road (+19 %), and smooths rough ground for everyone
   const dirtRoadCost = .84;
-  assert.ok(trackCost(1, 1, 3, true) > dirtRoadCost);
-  assert.ok(trackCost(1, 1, 3, true) < 1);
+  const forest = 1 / FOREST_DRIVE.pace;
+  assert.ok(trackCost(forest, 1, 3, true) > dirtRoadCost);
+  assert.ok(trackCost(forest, 1, 3, true) < 1);
+  assert.equal(trackCost(1, 1, 3, true), 1, 'on open ground a track is only drawn (no route change)');
   assert.equal(trackCost(1.13, 1, 3, false), 1 + .13 * TRACK.rough[3]);
   const c3 = g.nav.cost(b, centerOf(b).x, centerOf(b).z, tank) / OPEN_COST.tracked;
   assert.ok(c3 < 1, `a worn dirt road through forest is quicker than open ground for a hull (${c3.toFixed(3)})`);

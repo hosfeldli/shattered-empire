@@ -6,8 +6,8 @@ import { RUBBLE } from './battlefield.js';   // fb/rubble: rubble is a route pri
 import { readFileSync } from 'node:fs';
 import { wallDepth } from './wallShape.js';   // fb/citywalls: wall pieces are arcs
 import { staticBlocks, staticObstacles } from './staticObstacles.js';
-import { RIVER_CLASS, ROAD_LEVEL_COST, edgeLevel } from './infrastructure.js';
-import { forestCost, trackCost } from './forestDrive.js';   // fb/forestdrive: forest pace of the hulls, worn tracks   // fb/infra: road qualities, bridge types, river classes   // fb/citywalls: large rocks and settlement centres
+import { RIVER_CLASS, ROAD_LEVEL_COST, edgeLevel } from './infrastructure.js';   // fb/infra: road qualities, bridge types, river classes   // fb/citywalls: large rocks and settlement centres
+import { forestCost, trackCost } from './forestDrive.js';   // fb/forestdrive: forest pace of the hulls, worn tracks
 import { gateBlocks, nearestOpening, sideKey, walledAt, wallBlocksShot, wallEdgeBlocked, wallIndex } from './cityWalls.js';   // fb/citywalls2: walls in the graph
 
 // Building walls as drawn by the client (exported from CityRenderer.ExportJson):
@@ -1596,7 +1596,7 @@ export class ActionNavigation {
     let base = TERRAIN_COST[def.move][terrain];
     // fb/forestdrive: vehicles in standing forest at the hulls' pushing pace (open cost / .6, a dense core / .5); a worn
     // track smooths rough ground toward open ground and gives vehicles a small bonus (forestDrive.js)
-    if (terrain === T.FOREST && def.move !== 'infantry') base = forestCost(OPEN_COST[def.move], !!w.dense?.[t]);
+    if (terrain === T.FOREST && def.move !== 'infantry') base = forestCost(OPEN_COST[def.move]);
     { const tl = this.game.trackLvl ? this.game.trackLvl[t] : 0; if (tl) base = trackCost(base, OPEN_COST[def.move], tl, def.move !== 'infantry'); }
     // NAV_BRIDGES (2026-11-18): a wide river (flow >= 94) is road-only for vehicles over the WHOLE hex, as the coarse
     // graph (roadOnly) has it. Before, only the drawn channel was impassable: a vehicle nudged onto the dry part of a

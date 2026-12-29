@@ -7,7 +7,7 @@
 // the trees as before (their forest pace stays at the 0.8 floor of actionOrders TERRAIN_PACE) and wear the ground a third
 // as much; infantry wear nothing. exo_infantry (a walker in the tracked class) is not a hull: it keeps its old pace.
 //
-// Forest pace: a heavy hull pushing through standing forest moves at FOREST_DRIVE.pace (0.6), in a dense core at .5.
+// Forest pace: a heavy hull pushing through standing forest moves at FOREST_DRIVE.pace (0.6), a dense core included (dense only bars infantry).
 // The navigation prices forest for every vehicle class at the same ratio (cost = open cost / pace), so routes and the
 // AI go through a wood only where that is worth it. A heavy hull's pace is read from that cost without the 0.8 floor.
 //
@@ -17,7 +17,8 @@
 //   2 track, 3 dirt road. A level drops only below RUTS.keep of its threshold (no flicker), and wear decays slowly once
 //   an edge is unused for RUTS.idle seconds (RUTS.decay a second; a dirt road takes about 40 minutes to fall back).
 // A hex's track level is the best level of its six edges (game.trackLvl, game.trackMask holds 2 bits per direction).
-// Effects of a hex's level (ground cost, actionNavigation costRaw): rough ground is smoothed toward the class's open cost
+// Effects of a hex's level (ground cost, actionNavigation costRaw; rough ground only, over 1.1x the class's open cost: on
+// open grass a track is only drawn, so a big army crossing a field does not churn routes): rough ground is smoothed toward the class's open cost
 // by TRACK.rough[level] (forest, desert, hills ...; every class), and vehicles get TRACK.cost[level] on top (at most +11%
 // speed, below a built dirt road's +19%). A felled lane in a dense core opens it (world.dense cleared: infantry and every
 // vehicle may follow it); a hex whose edges add up to RUTS.clearSum levels is driven bare (battlefield.clearForest: grass).
@@ -29,7 +30,7 @@ import { NB } from './hex.js';
 import { clearForest } from './battlefield.js';
 
 export const HEAVY_HULLS = Object.freeze(['tank', 'autonomous_tank', 'sp_artillery', 'mech_infantry', 'air_defense', 'missile_battery', 'field_gun']);
-export const FOREST_DRIVE = Object.freeze({ pace: .6, densePace: .5, minPace: .4 });
+export const FOREST_DRIVE = Object.freeze({ pace: .6, minPace: .4 });
 export const RUTS = Object.freeze({
   weight: Object.freeze({ heavy: 1, light: .35 }),
   levels: Object.freeze([3, 12, 30]),   // trail, track, dirt road (heavy-hull passes)
@@ -40,7 +41,7 @@ export const RUTS = Object.freeze({
   maxEdges: 16000,                      // bound on worn edges kept (new edges are refused past it)
 });
 /** Per hex track level 0..3: rough ground smoothed toward open ground (all classes); vehicles' extra cost factor. */
-export const TRACK = Object.freeze({ rough: Object.freeze([1, .7, .4, .1]), cost: Object.freeze([1, .97, .94, .9]) });
+export const TRACK = Object.freeze({ rough: Object.freeze([1, .7, .4, .1]), cost: Object.freeze([1, .97, .94, .9]), roughAbove: 1.1 });
 
 const key = (a, b) => (a < b ? a * N + b : b * N + a);
 const dirTo = (a, b) => { const o = a * 6; for (let d = 0; d < 6; d++) if (NB[o + d] === b) return d; return -1; };
@@ -77,7 +78,7 @@ function refreshHex(g, t) {
   g.trackMask[t] = mask;
   if (mask) g.trackTiles.add(t); else g.trackTiles.delete(t);
   g.trackVer++;
-  if (g.trackLvl[t] !== best) { g.trackLvl[t] = best; g.forestNavDirty = true; }
+  if (g.trackLvl[t] !== best) { g.trackLvl[t] = best; const k = g.world.terr[t]; if (k !== T.GRASS && k !== T.PLAINS) g.forestNavDirty = true; }
   if (g.world.terr[t] === T.FOREST) g.trackPending.add(t);
 }
 
@@ -143,13 +144,13 @@ export function rutsStep(g, dt) {
  * vehicles) smoothed toward `open` (the class's open-ground cost), and for vehicles the track's own bonus.
  */
 export function trackCost(base, open, lvl, vehicle) {
-  if (!lvl) return base;
+  if (!lvl || base <= open * TRACK.roughAbove) return base;   // open ground: a worn track is only drawn (no route churn)
   const b = base > open ? open + (base - open) * TRACK.rough[lvl] : base;
   return vehicle ? b * TRACK.cost[lvl] : b;
 }
 
 /** A vehicle class's forest cost (actionNavigation costRaw): its open cost over the heavy hulls' forest pace. */
-export const forestCost = (open, dense) => open / (dense ? FOREST_DRIVE.densePace : FOREST_DRIVE.pace);
+export const forestCost = (open) => open / FOREST_DRIVE.pace;   // a dense core costs vehicles the same (dense only bars infantry)
 
 /** The pace a heavy hull gets from cost ratio c (cost / open cost): no 0.8 floor (actionOrders TERRAIN_PACE has one). */
 export const heavyPace = (c) => !Number.isFinite(c) || c >= 1 && c <= 1.1 ? 1 : 1 / Math.min(1 / FOREST_DRIVE.minPace, Math.max(.83, c));
