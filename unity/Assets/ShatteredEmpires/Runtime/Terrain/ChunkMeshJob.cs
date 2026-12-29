@@ -132,6 +132,9 @@ namespace SE.Runtime.Landscape
         public int Grass2;
         /// <summary>foliage2 (2026-12-23): 1 with the F2 trees (autumn maps turn more of their woods, a tree here and there in the green ones).</summary>
         public int Foliage2;
+        /// <summary>fb/treelook (2026-12-29): 1 for the tree variety (a small lean per tree, dead and winter-bare broadleaves, saplings
+        /// and shrubs along the wood's open edge); off with -perf-off treeshape.</summary>
+        public int TreeLook;
         public NativeArray<int> Counts;                    // trees A/B, grass, understory, trees C/D
         public NativeArray<float> BoundsOut;               // min xyz, max xyz
 
@@ -601,6 +604,32 @@ namespace SE.Runtime.Landscape
                 best = math.max(best, math.smoothstep(.35f, .95f, t));
             }
             return best;
+        }
+
+        /// <summary>
+        /// fb/treelook: per tree a lean of up to about four degrees (most nearly upright), a few dead broadleaves in open woods and
+        /// most broadleaves bare in winter (instance alpha -1: SE/Foliage drops their leaf cards, the impostor shows the bare set),
+        /// and along a wood's open edge a sapling or shrub at the foot of some trees, so the forest has a skirt instead of a wall.
+        /// </summary>
+        void TreeVariety(in TerrainView v, int i, int t, int b, float x, float y, float z, float cx, float cz, float s, bool conifer, bool dense, float4 col, ref InstanceData inst, ref int understory)
+        {
+            float lh = Hash(i * 59 + t, Seed + 19), la = Hash(i * 61 + t, Seed + 20) * 6.283f;
+            var axis = new float3(math.cos(la), 0, math.sin(la));
+            var q = math.mul(quaternion.AxisAngle(axis, lh * lh * .075f), quaternion.RotateY(MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f)));
+            float3 sc = new float3(math.length(new float3(inst.Row0.x, inst.Row1.x, inst.Row2.x)), math.length(new float3(inst.Row0.y, inst.Row1.y, inst.Row2.y)), math.length(new float3(inst.Row0.z, inst.Row1.z, inst.Row2.z)));
+            if (!conifer && (Season == 2 ? Hash(i * 67 + t, Seed + 21) < .72f : !dense && Hash(i * 67 + t, Seed + 21) < .03f))
+                col = new float4(.36f, .33f, .29f, -1f);   // bare (the bark keeps its own colour)
+            inst = InstanceData.TRS(MapSpace.W(x, y - 0.01f, z), q, sc, col);
+            if (b != 4 || dense || understory >= Understory.Length) return;
+            float edge = EdgeOpen(i, x, z, cx, cz);
+            float h = Hash(i * 71 + t, Seed + 22);
+            if (edge < .35f || h > .6f) return;
+            float a = Hash(i * 73 + t, Seed + 23) * 6.283f, rr = .10f + .12f * h;
+            float sx = x + math.cos(a) * rr, sz = z + math.sin(a) * rr;
+            float sy = v.GroundHeight(sx, sz);
+            float k = .75f + Hash(i * 79 + t, Seed + 24) * .5f;
+            Understory[understory++] = InstanceData.TRS(MapSpace.W(sx, sy - .004f, sz), MapSpace.Yaw(h * 41f), new float3(s * .52f, s * .44f, s * .52f) * k,
+                new float4(.31f + h * .08f, .40f + h * .06f, .23f, 0));
         }
 
         /// <summary>R13: tree size by biome look: scrubby in the rocky desert, tall spruce in the boreal woods.</summary>
@@ -1444,6 +1473,7 @@ namespace SE.Runtime.Landscape
                         float th = TreeHeight > 0 ? TreeHeight : 1f, tw = 1f + (th - 1f) * .5f;   // Ticket 4: taller trees grow a little wider too
                         if (Foliage2 != 0) tw *= .88f + Hash(i * 53 + t, Seed + 17) * .26f;   // foliage round 2: crowns of different widths, so a stand's outline varies
                         var inst = InstanceData.TRS(MapSpace.W(x, y - 0.01f, z), MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f), new float3(s * tw, s * (0.9f + g * 0.4f) * th, s * tw), col);
+                        if (TreeLook != 0) TreeVariety(v, i, t, b, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref understory);   // fb/treelook
                         int species = conifer ? 1 : BroadleafSpecies(i, t, b, dense, lined);
                         if (species == 1) { if (treeB < TreesB.Length) TreesB[treeB++] = inst; }
                         else if (species == 2) { if (treeC < TreesC.Length) TreesC[treeC++] = inst; }
