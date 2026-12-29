@@ -34,7 +34,7 @@ test('a Blight match on a random map uses the Blight world generator; other matc
 });
 
 test('gates and lane openings', () => {
-  assert.deepEqual([1, 2, 3, 4, 6, 8].map(blightGates), [3, 4, 3, 4, 6, 8]);
+  assert.deepEqual([1, 2, 3, 4, 6, 8].map(blightGates), [3, 3, 3, 4, 6, 8]);
   for (const G of [3, 4, 6, 8]) {
     const opens = Array.from({ length: G }, (_, j) => laneOpens(j, G));
     assert.equal(opens[0], 1); assert.equal(opens[G - 1], 12);

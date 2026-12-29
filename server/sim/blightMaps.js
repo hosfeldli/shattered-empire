@@ -4,7 +4,7 @@
 // A random map with the 'blight' layout (procMaps.js, the default for a Blight match on a random map) is planned around a
 // walled heartland instead of a ring of rival seats:
 //   - the co-op seats stand close together on a small ring about the map centre (one player: in the middle);
-//   - a mountain wall rings the heartland, broken by G gates (G = the seats, at least 3; two seats get 4): each gate faces a
+//   - a mountain wall rings the heartland, broken by G gates (G = the seats, at least 3; one or two seats get 3): each gate faces a
 //     seat (n >= 3) or lies between them, so every player stands the same march from a gate. A gate is a 4-6 hex
 //     corridor through the wall (its cheeks run out along the lane), with a hill platform either side of its inner mouth:
 //     a wall and turret line can hold it, but there are several and they open one after another;
@@ -25,7 +25,8 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const COMPASS = ['East', 'South-East', 'South', 'South-West', 'West', 'North-West', 'North', 'North-East'];
 
 /** Gates for n co-op seats: one per seat, at least 3; two seats get 4 (one each, and two between them). At most 8. */
-export const blightGates = (n) => (n <= 1 ? 3 : n === 2 ? 4 : Math.min(8, n));
+// The user (2026-12-29): two players get three gates (four was too many for two seats to hold on Veteran).
+export const blightGates = (n) => (n <= 2 ? 3 : Math.min(8, n));
 
 /** The sector (of G) seat i stands in front of. */
 export const seatSector = (i, n, G) => (n <= 1 ? 0 : Math.round(i * G / n) % G);
