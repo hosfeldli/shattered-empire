@@ -1172,6 +1172,7 @@ namespace SE.Runtime.App
             float wind = Mathf.Clamp01(atmosphere.WindMap.x * atmosphere.WindMap.x + atmosphere.WindMap.z * atmosphere.WindMap.z + atmosphere.Gust * .25f);
             var audioFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z);
             audioDirector.BattleNear = fx.BattleIntensityNear(audioFocus, Mathf.Max(12f, rts.Distance * .8f));
+            audioDirector.BattleView = fx.BattleIntensityNear(audioFocus, Mathf.Max(7f, rts.Distance * .4f));   // fb/music: the score's view-local heat
             audioDirector.MyCiv = session.Spectator ? -1 : session.CivId; audioDirector.MireMatch = hordeState.Active && phase == Phase.Playing;   // fb/music
             audioDirector.Update(dt, session.Units, id => units.TryGetPosition(session.Units, id, out var p) ? p : (Vector2?)null, w,
                 audioFocus, rts.Distance, n > 0 ? urban / n : 0, river, atmosphere.Rain * (1f - Mathf.Clamp01((atmosphere.Cold - .4f) * 5f)), wind, session.Structures, warzone.BurningWrecks);

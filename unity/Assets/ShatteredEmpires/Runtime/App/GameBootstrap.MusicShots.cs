@@ -39,6 +39,8 @@ namespace SE.Runtime.App
             Directory.CreateDirectory(dir);
             string scene = opts.Get("music-scene"); if (string.IsNullOrEmpty(scene)) scene = "war";
             while (audioDirector == null) yield return null;
+            // the default mix (Settings' reset values), not this machine's saved sliders; not saved
+            if (!opts.Has("music-keep-volume")) { audioDirector.Master = 1f; audioDirector.Effects = 1f; audioDirector.Ambience = .65f; audioDirector.MusicVolume = .4f; }
             var rec = audioDirector.ListenerObject.AddComponent<MixRecorder>();
             float t0 = Time.realtimeSinceStartup;
             if (scene == "menu")
@@ -75,17 +77,23 @@ namespace SE.Runtime.App
                         float h = fx.BattleIntensityNear(new float3(xz.x, 0, xz.y), 6f);
                         if (h > hottest) { hottest = h; battle = new Vector3(xz.x, rts.Focus.y, xz.y); }
                     }
-                    // quiet ground ~70 units away, on land
-                    var w = session.World; Vector3 quiet = battle;
-                    foreach (var dir2 in new[] { new Vector2(1, 0), new Vector2(-1, 0), new Vector2(0, 1), new Vector2(0, -1), new Vector2(.7f, .7f), new Vector2(-.7f, -.7f) })
+                    // quiet ground: the land tile with the least fighting around it, then the farthest (up to 100 units)
+                    var w = session.World; Vector3 quiet = battle; float bestScore = float.NegativeInfinity, quietHeat = 0f;
+                    for (int tile = 0; tile < w.Grid.N; tile += 7)
                     {
-                        var q = battle + new Vector3(dir2.x, 0, dir2.y) * 70f;
-                        int tile = w.Grid.TileAt(q.x, q.z);
-                        if (tile >= 0 && !w.IsSea(tile)) { quiet = q; break; }
+                        // (the sandbox shows only what its troops have seen: unexplored ground reads as sea, so it is allowed, at a cost)
+                        bool seen = w.IsSeen(tile);
+                        if (seen && w.IsSea(tile)) continue;
+                        float qx = w.Grid.CenterX(tile), qz = w.Grid.CenterZ(tile);
+                        float d = Mathf.Min(100f, new Vector2(qx - battle.x, qz - battle.z).magnitude);
+                        float heat = fx.BattleIntensityNear(new float3(qx, 0, qz), 20f);
+                        float score = d * .02f - heat - (seen ? 0f : .5f);   // the least fighting first, then distance
+                        if (score > bestScore) { bestScore = score; quietHeat = heat; quiet = new Vector3(qx, rts.Focus.y, qz); }
                     }
-                    musicShotsLog.AppendLine($"battle {battle.x:F1},{battle.z:F1} heat {hottest:F2}  quiet {quiet.x:F1},{quiet.z:F1}");
+                    musicShotsLog.AppendLine($"battle {battle.x:F1},{battle.z:F1} heat {hottest:F2}  quiet {quiet.x:F1},{quiet.z:F1} heat there {quietHeat:F2} (of {w.Grid.N} tiles)");
                     rts.Focus = quiet; rts.Distance = rts.TargetDistance = 22f;
-                    yield return new WaitForSecondsRealtime(4f);
+                    // let the score settle on quiet ground (the layer falls only after ~20 s well below its threshold)
+                    yield return new WaitForSecondsRealtime(50f);
                     yield return Segment(rec, dir, "quiet", 25f, () => rts.Focus = quiet);
                     float start = Time.realtimeSinceStartup;
                     yield return Segment(rec, dir, "pan_to_battle", 20f, () =>
@@ -116,7 +124,7 @@ namespace SE.Runtime.App
                     next += 1f;
                     var (layer, region, intensity, track) = audioDirector.ScoreState;
                     var (voices, engines, beds) = audioDirector.MatchAudioState();
-                    musicShotsLog.AppendLine($"t {name} {t:F0} layer {layer} region {region} intensity {intensity:F2} track {track} battleNear {audioDirector.BattleNear:F2} voices {voices} engines {engines} focus {rts.Focus.x:F0},{rts.Focus.z:F0}");
+                    musicShotsLog.AppendLine($"t {name} {t:F0} layer {layer} region {region} intensity {intensity:F2} track {track} battleNear {audioDirector.BattleNear:F2} battleView {audioDirector.BattleView:F2} voices {voices} engines {engines} focus {rts.Focus.x:F0},{rts.Focus.z:F0}");
                 }
                 yield return null;
             }

@@ -46,11 +46,14 @@ namespace SE.Runtime.Audio
         ScoreLayer layer = ScoreLayer.Calm;
         float contextAt, threatAt, regionHold;
         string region = "plains", regionCandidate = "plains";
-        bool mireScore;
+        bool mireScore, steppingDown;
         bool scoreEnded;   // victory or defeat played: the score rests until the next match
         string overrideKey;
         float overrideGain = 1f;
 
+        /// <summary>The fighting inside the view itself (the effects' heat within ~0.4 of the camera distance, set per frame by
+        /// the game): tighter than <see cref="BattleNear"/>, which also hears a battle next door for the rumble bed.</summary>
+        public float BattleView;
         /// <summary>Blight match running (set per frame by GameBootstrap.Horde): the Mire set replaces the war score where it is near.</summary>
         public bool MireMatch;
         /// <summary>How close the Blight's mass is to the view (0 far .. 1 on top of it).</summary>
@@ -88,7 +91,7 @@ namespace SE.Runtime.Audio
                 : name == "cannon" || name == "launch" || name == "flak" ? .22f : name == "explosion" ? .35f : name == "explosion_big" ? .7f
                 : name == "strategic" ? 3f : name.StartsWith("blight_", StringComparison.Ordinal) ? .06f : 0f;
             if (w <= 0f) return;
-            float view = 10f + camDistance * .9f;
+            float view = 6f + camDistance * .5f;
             float k = d <= view ? 1f : Mathf.Clamp01(1f - (d - view) / view);
             combatNear += w * k;
         }
@@ -97,7 +100,7 @@ namespace SE.Runtime.Audio
         public void Loss(float3 mapPos, bool mine, float camDistance)
         {
             float d = Vector3.Distance(listener.position, MapSpace.W(mapPos));
-            float view = 10f + camDistance * .9f;
+            float view = 6f + camDistance * .5f;
             float k = d <= view ? 1f : Mathf.Clamp01(1f - (d - view) / view);
             lossNear += (mine ? 1.4f : .7f) * k;
         }
@@ -136,8 +139,8 @@ namespace SE.Runtime.Audio
 
         void ResetScore()
         {
-            combatNear = lossNear = threatNear = intensity = 0;
-            layer = ScoreLayer.Calm; aboveFor = belowFor = 0; layerSince = time;
+            combatNear = lossNear = threatNear = intensity = BattleView = 0;
+            layer = ScoreLayer.Calm; aboveFor = belowFor = 0; layerSince = time; steppingDown = false;
             scoreEnded = false; overrideKey = null; MireMatch = false; MireNear = 0; mireScore = false;
             if (stinger != null) stinger.Stop();
         }
@@ -150,7 +153,7 @@ namespace SE.Runtime.Audio
             lossNear *= Mathf.Exp(-dt / 14f);
             if (world != null && world.Ready && time >= threatAt) { threatAt = time + .5f; threatNear = CountThreats(units, world, focusMap, camDistance); }
             if (world != null && world.Ready && time >= contextAt) { contextAt = time + 1f; UpdateRegion(world, structures, focusMap, camDistance); }
-            float raw = Mathf.Clamp01(BattleNear * .45f) * .5f + Mathf.Clamp01(combatNear / 6f) * .5f + Mathf.Clamp01(lossNear / 5f) * .35f
+            float raw = Mathf.Clamp01(BattleView * .45f) * .5f + Mathf.Clamp01(combatNear / 6f) * .5f + Mathf.Clamp01(lossNear / 5f) * .35f
                 + (MireMatch ? MireNear * .25f : 0f);
             raw = Mathf.Clamp01(raw);
             // the meter rises fast and falls slowly
@@ -162,9 +165,12 @@ namespace SE.Runtime.Audio
             var next = layer;
             if (layer < ScoreLayer.BattleHigh && level > Up(layer + 1)) { aboveFor += dt; if (aboveFor > (level > Up(layer + 1) + .2f ? .4f : 1.5f)) { next = layer + 1; aboveFor = 0; } }
             else aboveFor = 0;
-            if (layer > ScoreLayer.Calm && level < Up(layer) * .55f && time - layerSince > 12f) { belowFor += dt; if (belowFor > 8f) { next = layer - 1; belowFor = 0; } }
+            // the first step down waits 12 s on the layer and 8 s well below it; once stepping down over a quiet view the
+            // next steps follow every ~6 s, so leaving a big fight reaches calm in about 40 s instead of over a minute
+            bool cascade = steppingDown && level < Up(ScoreLayer.Tension) * .5f;
+            if (layer > ScoreLayer.Calm && level < Up(layer) * .55f && time - layerSince > (cascade ? 3f : 12f)) { belowFor += dt; if (belowFor > (cascade ? 3f : 8f)) { next = layer - 1; belowFor = 0; } }
             else belowFor = 0;
-            if (next != layer) { layer = next; layerSince = time; }
+            if (next != layer) { steppingDown = next < layer; layer = next; layerSince = time; }
             // the Mire set where the Blight is near (with its own hysteresis)
             if (MireMatch && MireNear > .35f) mireScore = true; else if (!MireMatch || MireNear < .15f) mireScore = false;
 
@@ -182,7 +188,9 @@ namespace SE.Runtime.Audio
                 // fade in over ~3 s toward battle, ~6 s toward calm; out a little faster than in
                 float rate = (i == deckOn ? (up ? .33f : .17f) : .28f) * Mathf.Max(.02f, Mathf.Max(gain, s.volume));
                 s.volume = Mathf.MoveTowards(s.volume, deckTarget[i], dt * rate);
-                if (i == deckOn && s.clip != null && !s.isPlaying && deckTarget[i] > .001f) s.Play();
+                if (i == deckOn && s.clip != null && !s.isPlaying && deckTarget[i] > .001f) { if (s.time > 0f) s.UnPause(); if (!s.isPlaying) s.Play(); }
+                // silent (menus, cinematics, the match over): pause the streaming deck rather than decode it at zero volume
+                if (i == deckOn && s.isPlaying && deckTarget[i] <= .001f && s.volume <= .001f) s.Pause();
                 if (i != deckOn && s.isPlaying && s.volume <= .001f) { resumeAt[s.clip] = s.time; leftAt[s.clip] = time; s.Stop(); }
             }
             if (stinger.isPlaying) stinger.volume = MusicVolume * Master * stingerGain;   // follows the volume sliders

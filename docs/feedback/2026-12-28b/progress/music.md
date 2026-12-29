@@ -22,12 +22,35 @@ Base 7c8f50ea. Status per item below; numbers in **Verification**.
   length), 50 steps, guidance 6, seeds 1000/1037/1074…, run in batches by `D:/Tools/musicgen/run_batch.sh` under
   BUILD_LOCK through low.ps1.
 - Selection and mastering: `tools/music/master-score.mjs` measures every candidate (EBU R128 I/LRA/true peak via ffmpeg
-  ebur128, clipped samples, low/mid/high band balance, longest near-silence), builds a bar-aligned loop (seam where the
-  band envelopes on both sides match best, one-bar equal-power crossfade) and checks the seam level jump, ranks, and
+  ebur128, clipped samples, low/mid/high band balance), builds a bar-aligned loop (seam where the band envelopes on
+  both sides match best, one-bar equal-power crossfade), then checks the loop itself: near-silence inside it, the level
+  jump across the wrap over 100 ms and over 1 s (a bar dropping out at the seam). It ranks, and
   masters the keepers to per-layer targets (calm -19, tension -17.5, battle -16.5/-15.5/-14.5, menu -16, recap -16.5,
   stingers -15 LUFS; -1 dBTP limiter), Ogg Vorbis q4 → `Runtime/Resources/Audio/Score/sc_*.ogg`, with
   `Score/score-report.json` (every candidate's numbers, seed, why kept or dropped).
-- Committed (not git-ignored): ACE-Step is MIT and the outputs are ours; see the size in Verification.
+- **Committed** (not git-ignored): ACE-Step is MIT and the outputs are ours; 23 Ogg files, 19 MB in all.
+- Run: 60 candidates (3 seeds × 20 layers), 4038 s of GPU generation (≈ 77-93 s per 90-110 s track, 7-30 s per
+  stinger) plus ~16 s model load per batch, in 6 batches between other lanes' Unity jobs (17:32-19:21). The kept takes
+  (FLAC) stay in `D:/Tools/musicgen/out/kept/`; the other 37 were deleted. To re-master:
+  `node tools/music/master-score.mjs <dir with the flacs>`, then `node tools/music/write-credits.mjs`.
+
+| Track | Layer | Seed | Loop | Loudness / true peak |
+|---|---|---|---|---|
+| sc_menu_theme, _b | title screen | 1037, 1000 | 60 s, 90 s | -16.0 / -1.3, -16.1 / -2.8 |
+| sc_calm_plains, _b | calm, plains | 1037, 1000 | 57 s, 69 s | -19.1 / -5.3, -19.1 / -5.1 |
+| sc_calm_forest | calm, forest | 1037 | 79 s | -19.0 / -5.9 |
+| sc_calm_highland | calm, highland | 1000 | 80 s | -19.1 / -7.2 |
+| sc_calm_frost | calm, frost | 1074 | 56 s | -19.1 / -3.7 |
+| sc_calm_ash | calm, ash | 1037 | 78 s | -19.0 / -4.7 |
+| sc_calm_home | calm, own base | 1037 | 60 s | -19.0 / -3.9 |
+| sc_tension | tension | 1037 | 56 s | -17.5 / -1.7 |
+| sc_battle_low | battle low | 1000 | 61 s | -16.5 / -3.6 |
+| sc_battle_med, _b | battle medium | 1000, 1037 | 70 s, 68 s | -15.6 / -1.1, -15.6 / -1.0 |
+| sc_battle_high | battle high | 1000 | 60 s | -14.5 / -1.1 |
+| sc_mire_calm / _tension / _battle | Mire set | 1037, 1037, 1074 | 80, 71, 51 s | -19.0, -17.5, -14.6 |
+| sc_recap | recap / cinematic | 1000 | 82 s | -16.6 / -4.5 |
+| sc_victory, sc_defeat | stingers | 1037, 1000 | 14 s | -15.1, -15.0 |
+| sc_sting_wave / _breach / _captured | stingers | 1000 | 10 s | -15.1, -15.0, -15.0 |
 - Existing tracks kept: the CC0 calm/combat/menu/intro tracks and the Workshop score still play (menu rotation, the
   intro, and the whole old calm/combat pair whenever the generated layers are missing).
 
@@ -50,10 +73,12 @@ Base 7c8f50ea. Status per item below; numbers in **Verification**.
 ## Item 3: spatial audio and adaptive music
 
 - `AudioDirector.Music.cs` (new): the adaptive score. Layers calm (per region: plains, forest, highland, frost, ash,
-  your base), tension, battle low/medium/high, and the Mire set (calm, tension, battle). Intensity is view-local: the
+  your base), tension, battle low/medium/high, and the Mire set (calm, tension, battle). Intensity is view-local (`BattleView`, the
+  effects heat within ~0.4 of the camera distance, tighter than the rumble bed's `BattleNear`): the
   effects' battle heat around the focus, the combat sounds played weighted by distance to the view, losses near the
   view (yours count 2x), hostile troops inside the view (a tension floor), the Blight's nearness. Climb after 0.4-1.5 s
-  over a threshold, fall only after 12 s on the layer and 8 s well below it. Two decks crossfade (about 3 s up, 6 s down);
+  over a threshold, fall only after 12 s on the layer and 8 s well below it (then a step every ~6 s while the view stays
+  quiet). Two decks crossfade (about 3 s up, 6 s down);
   a layer revisited within two minutes resumes where it was left.
 - Stingers (`Stinger(kind)`): victory, defeat, wave (Blight wave starts), breach (a wall piece falls near the view),
   captured (you take a site near the view); they duck the score; victory/defeat end it.
@@ -66,6 +91,26 @@ Base 7c8f50ea. Status per item below; numbers in **Verification**.
   time, out to 420 units; a per-sound voice cap (7 rifles/MGs, 5 others, 3 far booms) on top of the 28-voice pool with
   priority stealing; 2D music/UI/body-cam/Blight beds kept dry.
 - Settings: Master, Effects, Ambience and Music sliders already existed (SettingsView) and drive everything here.
+
+## Verification
+- Unity player build (Mono, 0 errors) → `D:/Projects/se_scratch/fb/player_music/`; EditMode `SE.Tests.AdaptiveScoreTests`
+  3/3 passed (climb/hold/fall hysteresis, a fight 300 units away stays at tension or below, recap override).
+- `node --test test/*.test.js`: 1033 tests, 1032 pass, 0 fail, 1 skipped; `npm run test:load`: 1/1 pass.
+- Captures (`-music-shots DIR -music-scene menu|war|mire`, mix recorded at the listener, video from the window; default
+  slider levels, master 100 % music 40 %) in `D:/Projects/se_scratch/fb/music_shots/`:
+
+| Clip | Length | Mix loudness | Peak | Score layers seen |
+|---|---|---|---|---|
+| menu.mp4 | 25 s | -27.7 LUFS | -13.9 dBFS | menu theme |
+| war_quiet.mp4 | 25 s | -31.2 LUFS | -18.0 dBFS | battle low → tension (stepping down, troops near) |
+| war_pan_to_battle.mp4 | 20 s | -29.7 LUFS | -12.8 dBFS | tension → battle low → battle medium |
+| war_battle.mp4 | 30 s | -27.2 LUFS | -8.8 dBFS | battle medium → battle high |
+| mire_mire_wave.mp4 | 35 s | -24.3 LUFS | -4.7 dBFS | Mire battle (wave 5, ~7,800 creatures on the field) |
+
+  Each clip is under 3 MB. The sandbox map is small, so its "quiet" ground is about 33 units from the fight; the pan
+  still shows the climb with the view-local measure (view heat 0.00 → 2.9 over the pan).
+- The game's whole mix is quiet at default levels (music slider 40 %, score factor 0.30 × 1.5): the menu theme lands
+  near -28 LUFS. Not changed here: it is the Settings default; the score's relative levels are what this lane set.
 
 ## Merge notes
 - Shared files touched minimally: `GameBootstrap.cs` (hooks: hostility callback, MyCiv/MireMatch per frame, victory/

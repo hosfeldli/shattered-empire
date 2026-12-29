@@ -41,10 +41,10 @@ namespace SE.Tests
             Assume.That(audio.ScoreState.track, Is.Not.Null, "no generated score in Audio/Score");
             Assert.AreEqual(AudioDirector.ScoreLayer.Calm, audio.ScoreState.layer);
             int n = 0;
-            Run(8f, () => { if (n++ % 4 == 0) audio.Play("explosion_big", new float3(2, 0, 1), 1f, 6f, 3, 30f); audio.BattleNear = 1.5f; });
+            Run(8f, () => { if (n++ % 4 == 0) audio.Play("explosion_big", new float3(2, 0, 1), 1f, 6f, 3, 30f); audio.BattleView = 1.5f; });
             Assert.GreaterOrEqual((int)audio.ScoreState.layer, (int)AudioDirector.ScoreLayer.BattleMed, "heavy fighting in view");
             var peak = audio.ScoreState.layer;
-            audio.BattleNear = 0;
+            audio.BattleView = 0;
             Run(6f);
             Assert.AreEqual(peak, audio.ScoreState.layer, "a short lull keeps the battle layer");
             Run(150f);
