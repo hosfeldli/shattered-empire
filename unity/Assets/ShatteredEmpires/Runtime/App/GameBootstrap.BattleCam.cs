@@ -280,7 +280,7 @@ namespace SE.Runtime.App
             int f = hot.Valid ? hot.Flags : 0;
             string a = CineName(sub.OwnerA), b = sub.CountB >= 2 ? CineName(sub.OwnerB) : "";
             if ((f & BattleCam.FlagStrategic) != 0) return "Strategic strike " + where;
-            if (sub.Horde > 0 && sub.Horde * 2 >= sub.Units) return "The Mire surges " + where;
+            if (sub.Horde > 0 && sub.Horde * 2 >= sub.Units) return SE.Runtime.UI.ModeNames.Enemy + " surges " + where;
             if ((f & BattleCam.FlagCapture) != 0 && near && siteOwner >= 0 && CineName(siteOwner).Length > 0) return CineName(siteOwner) + " takes " + site;
             if (a.Length > 0 && b.Length > 0)
             {

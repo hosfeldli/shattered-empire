@@ -18,6 +18,7 @@
 // the same process (tests, benches) changed it. Health scales each unit as it is created (actionGame.spawn), so
 // the armour classes (by definition HP) do not move.
 import { ACTION_UNITS } from './actionDefinitions.js';
+import { MODE_NAME } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
 
 export const RULE_LIMITS = Object.freeze({
   startMaterials: { min: 0, max: 50000, name: 'Starting materials', integer: true },
@@ -31,12 +32,12 @@ export const INCOME_LIMITS = Object.freeze({ min: .25, max: 4, name: 'Resource m
 // default and is never stored. blightMode / blightDifficulty shape the 'horde' objective; blightOutbreak adds The
 // Blight as a third party to the other objectives.
 export const RULE_CHOICES = Object.freeze({
-  blightMode: { values: ['survival', 'holdout', 'purge', 'versus', 'endless'], name: 'Blight mode' },   // endless: Survival past the relief wave (blightcore)
-  blightDifficulty: { values: ['veteran', 'recruit', 'nightmare', 'apocalypse'], name: 'Blight difficulty' },
-  blightOutbreak: { values: ['off', 'low', 'high'], name: 'Blight outbreak' },
+  blightMode: { values: ['survival', 'holdout', 'purge', 'versus', 'endless'], name: `${MODE_NAME} mode` },   // endless: Survival past the relief wave (blightcore)
+  blightDifficulty: { values: ['veteran', 'recruit', 'nightmare', 'apocalypse'], name: `${MODE_NAME} difficulty` },
+  blightOutbreak: { values: ['off', 'low', 'high'], name: `${MODE_NAME} outbreak` },
   // mire2 (2026-12-28; mireMutations.js): how often a wave mutates, and one mutation standing on every wave
-  blightMutations: { values: ['rolled', 'off', 'every'], name: 'Blight mutations' },
-  blightModifier: { values: ['none', 'fast', 'hides', 'swarm', 'acid', 'split', 'hives'], name: 'Blight modifier' },
+  blightMutations: { values: ['rolled', 'off', 'every'], name: `${MODE_NAME} mutations` },
+  blightModifier: { values: ['none', 'fast', 'hides', 'swarm', 'acid', 'split', 'hives'], name: `${MODE_NAME} modifier` },
   // Round 4 (2026-12-22): storms that ground aircraft, from minute 10 (mapEvents.js); never in the Blight modes. (Floods
   // and supply drops were removed 2026-12-28.)
   mapEvents: { values: ['on', 'off'], name: 'Map events' },
@@ -137,8 +138,8 @@ export function describeRules(rules, incomes = []) {
   if (units.length) parts.push(`Units: ${units.join(', ')}`);
   const inc = incomes.map((v, i) => (v != null && v !== 1 ? `P${i + 1} ${multText(v)}` : null)).filter(Boolean);
   if (inc.length) parts.push(`Income: ${inc.join(', ')}`);
-  const blight = Object.entries(RULE_CHOICES).filter(([k, ch]) => k.startsWith('blight') && r[k] != null && r[k] !== ch.values[0]).map(([k, ch]) => `${ch.name.replace('Blight ', '')} ${r[k]}`);
-  if (blight.length) parts.push(`Blight: ${blight.join(', ')}`);
+  const blight = Object.entries(RULE_CHOICES).filter(([k, ch]) => k.startsWith('blight') && r[k] != null && r[k] !== ch.values[0]).map(([k, ch]) => `${ch.name.replace(`${MODE_NAME} `, '')} ${r[k]}`);
+  if (blight.length) parts.push(`${MODE_NAME}: ${blight.join(', ')}`);
   if (r.mapEvents === 'off') parts.push('Map events off');
   return parts.join(' · ');
 }

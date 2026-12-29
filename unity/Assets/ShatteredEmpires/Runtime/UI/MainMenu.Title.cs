@@ -114,7 +114,7 @@ namespace SE.Runtime.UI
             var mp = TitleItem("multiplayer", "Multiplayer", "Host a lobby, join a friend or browse public games", () => Go("multiplayer"), list, "Host", "invite", HostLobby, out _);
             mp.tooltip = "Play with friends: lobbies, Steam invites, match codes and the public lobby list";
             var blight = TitleItem("blight", ModeNames.Mode, "", () => Launch("blight"), list, "Set up", "settings", () => Go("blight"), out blightCaption);
-            blight.tooltip = "Hold out against the Mire's waves (co-op, or solo with an AI ally); Set up picks the mode and difficulty";
+            blight.tooltip = "Hold out against the waves of " + ModeNames.EnemyLower + " (co-op, or solo with an AI ally); Set up picks the mode and difficulty";
             var watch = TitleItem("observer", "Watch AI Match", "", () => Launch("watch"), list, "Set up", "settings", () => Go("watch"), out watchCaption);
             watch.tooltip = "AI nations fight it out while you spectate; Set up picks the nations, map and speed";
             primary.AddToClassList("se-menu-item--primary");

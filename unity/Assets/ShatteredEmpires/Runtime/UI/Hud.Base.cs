@@ -297,6 +297,9 @@ namespace SE.Runtime.UI
                 var e = wheelKeepOut[i];
                 if (e == null || e.panel == null || e.resolvedStyle.display == DisplayStyle.None || e.resolvedStyle.visibility == Visibility.Hidden) continue;
                 var r = e.worldBound;
+                // baseui (2026-12-28b): the base info card's docked rectangle, not its animated bounds (it fades, slides
+                // and eases in; the wheel moved with it every frame)
+                if (e == card && baseInfoShown) r = new Rect(width - SelectionPanelRight - BaseInfoWidth, height - SelectionPanelBottom - BaseInfoHeight, BaseInfoWidth, BaseInfoHeight);
                 if (float.IsNaN(r.x) || r.width <= 0 || r.height <= 0) continue;
                 list.Add(r);
             }
@@ -1274,7 +1277,8 @@ namespace SE.Runtime.UI
                 {
                     Id = "facility:" + type, Icon = Icons.BuildingKind(type), Title = NameOf("BUILDINGS", type), Cost = d["cost"], Seconds = ProtocolDecoder.Int(d["time"]),
                 Info = () => StructureInfo(type),   // Hud.CombatInfo.cs: what it trains, health
-                    Detail = () => ProtocolDecoder.Str(d["desc"], ""),
+                    // baseui: a processor's or generator's wedge says what the next one yields (Hud.Taper.cs)
+                    Detail = () => { string taper = TaperLine(facility), desc = ProtocolDecoder.Str(d["desc"], ""); return taper == null ? desc : taper + "\n" + desc; },   // the yield first: the centre clips long text at its end
                     Enabled = () => Lock() == null,
                     Reason = Lock,
                     Hover = on => { if (on && Lock() == null) commander.PreviewRingFacility(siteId, slot, facility); else commander.ClearRingPreview(); },

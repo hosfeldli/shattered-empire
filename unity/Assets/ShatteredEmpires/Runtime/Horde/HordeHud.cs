@@ -265,7 +265,7 @@ namespace SE.Runtime.Horde
             }
         }
 
-        /// <summary>"Fast Tide: the Mire runs a third faster this wave." (two: their names, then the first's line).</summary>
+        /// <summary>"Fast Tide: the Black Tide runs a fifth faster this wave." (two: their names, then the first's line).</summary>
         static string MutationBrief(int bits)
         {
             int first = -1, n = 0;
@@ -289,7 +289,7 @@ namespace SE.Runtime.Horde
 
             if (outbreak)
             {
-                caption.text = "BLIGHT OUTBREAK";
+                caption.text = SE.Runtime.UI.ModeNames.ModeUpper + " OUTBREAK";
                 captionRight.text = $"{LiveHives(s)} HIVE{(LiveHives(s) == 1 ? "" : "S")}";
                 Show(waveSlot, false); Show(countSlot, s.Live > 0);
                 bool calmBefore = s.WaveNo == 0 && s.Hives.Count == 0;
@@ -361,7 +361,7 @@ namespace SE.Runtime.Horde
                     // blightcore: Survival holds to the relief wave; an endless run goes on past it
                     int toRelief = s.FinalWave - s.WaveNo + (wave ? 1 : 0);
                     SetObjective(over && s.Won ? G.Kind.Trophy : G.Kind.Clock, G.Bone,
-                        over ? (s.Won ? "The relief column reached you. The line held." : "The Blight has taken the field.")
+                        over ? (s.Won ? "The relief column reached you. The line held." : SE.Runtime.UI.ModeNames.Enemy + " has taken the field.")
                         : s.RelievedOn > 0 ? $"Relieved on wave {s.RelievedOn}. Endless: hold as long as you can for score"
                         : s.FinalWave <= 0 ? "Endless waves: hold as long as you can"
                         : tide ? "The last stand: hold until the relief column arrives"
@@ -738,7 +738,7 @@ namespace SE.Runtime.Horde
             var top = El("se-blight-end-top", card);
             top.Add(new HordeGlyph(won ? G.Kind.Trophy : G.Kind.Skull, won ? G.Rot : G.Danger, "se-blight-end-glyph"));
             Txt("se-blight-end-result", top).text = won ? "VICTORY" : "OVERRUN";
-            Txt("se-blight-end-how", card).text = !string.IsNullOrEmpty(how) ? how + "." : won ? "The line held." : "The Blight has taken the last of you.";
+            Txt("se-blight-end-how", card).text = !string.IsNullOrEmpty(how) ? how + "." : won ? "The line held." : SE.Runtime.UI.ModeNames.Enemy + " has taken the last of you.";
             var chipsRow = El("se-blight-end-chips", card);
             Txt("se-blight-end-chip", chipsRow).text = modeName.ToUpperInvariant();
             Txt("se-blight-end-chip", chipsRow).text = tierName.ToUpperInvariant();
@@ -764,7 +764,7 @@ namespace SE.Runtime.Horde
             if (run["kills"] is JObject kills)
             {
                 var parts = new List<string>();
-                foreach (var p in kills) parts.Add($"{(p.Key == "blight_mire" ? "Mire" : p.Key == "blight_worm" ? "Worm" : p.Key == "blight_spire" ? "Spore Spire" : p.Key == "blight_brute" ? "Brute" : p.Key == "blight_spitter" ? "Spitter" : p.Key == "blight_bulwark" ? "Bulwark" : p.Key == "blight_delver" ? "Delver" : p.Key == "blight_swarm" ? "Swarm" : HordeTypes.Name(HordeTypes.KindOf(p.Key)))}\u00a0{ProtocolDecoder.Int(p.Value):N0}");   // a name never parts from its number
+                foreach (var p in kills) parts.Add($"{(p.Key == "blight_mire" ? "Tide" : p.Key == "blight_worm" ? "Worm" : p.Key == "blight_spire" ? "Spore Spire" : p.Key == "blight_brute" ? "Brute" : p.Key == "blight_spitter" ? "Spitter" : p.Key == "blight_bulwark" ? "Bulwark" : p.Key == "blight_delver" ? "Delver" : p.Key == "blight_swarm" ? "Swarm" : HordeTypes.Name(HordeTypes.KindOf(p.Key)))}\u00a0{ProtocolDecoder.Int(p.Value):N0}");   // a name never parts from its number
                 if (parts.Count > 0) Txt("se-blight-end-kills", card).text = string.Join("   ·   ", parts);
             }
 

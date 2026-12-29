@@ -79,6 +79,11 @@ namespace SE.Runtime.Session
         bool SelectActionObjective(Vector2 mouse, int tile)
         {
             if (tile < 0 || !cam.TryGround(mouse, out var p) || !SiteAt(mouse, p, tile, out var site)) return false;
+            // baseui (2026-12-28b; the user: "clicking the area around the HQ should not open the HQ menu, only clicking
+            // the actual building"): a base with a headquarters is selected through its building only (the footprint
+            // pick in SelectActionRing); a click on its open ground, its zone or its marker selects nothing here, like
+            // empty ground anywhere. Sites without one (ruins, outposts) keep their zone, which is what a capture needs.
+            if (site.Headquarters != 0) return false;
             if (BuildingAt(tile) is BuildingRecord b && b.Type != "town" && (b.Owner == session.CivId || session.Spectator)) return false;
             if (units.Selected.Count == 0) SelectedObjective = site.Id;
             return true;
@@ -144,6 +149,23 @@ namespace SE.Runtime.Session
             int before = Orders.Count;
             ActionContextOrder(new Vector2(screen.x, screen.y), point, Time.unscaledTime);
             return Orders.Count > before ? Orders[Orders.Count - 1] : null;
+        }
+
+        /// <summary>
+        /// Capture runs only (-fb-shots 'baseui', GameBootstrap.FeedbackShots.cs): a plain left click with nothing held at
+        /// this screen point through the action-RTS selection steps of the click (pickup, structure / pad / defence slot,
+        /// site), with no unit near the cursor. Returns what it selected: "base:id", "building:type", "other" or "".
+        /// </summary>
+        public string DevLeftClick(Vector2 mouse)
+        {
+            units.Selected.Clear(); SelectedBuildings.Clear(); SelectedCity = -1;
+            SelectedObjective = SelectedPickup = SelectedRingSlot = 0; ClearRingPreview();
+            int tile = cam.TryGround(mouse, out var p) ? session.World.Grid.TileAt(p.x, p.z) : -1;
+            bool any = SelectActionPickup(mouse) || SelectActionRing(mouse) || SelectActionObjective(mouse, tile);
+            SelectionChanged?.Invoke();
+            if (SelectedObjective != 0) return "base:" + SelectedObjective;
+            foreach (int id in SelectedBuildings) return "building:" + (session.Structures.Buildings.TryGetValue(id, out var b) ? b.Type : "?");
+            return any ? "other" : "";
         }
 
         /// <summary>The claimable site (no headquarters, not ours) whose zone holds the map point (x, z), nearest first.</summary>

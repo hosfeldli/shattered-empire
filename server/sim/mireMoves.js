@@ -45,6 +45,7 @@ import { emit } from './combat.js';
 import { hash2 } from './rng.js';
 import { MIRE, mireMoveHooks, mirePour, mireTake, mireThreats } from './mire.js';
 import { directed, movesFor } from './hordeDirector.js';
+import { ENEMY_NAME } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
 
 export const KINDS = ['flank', 'breach', 'lunge', 'volley'];
 
@@ -66,10 +67,10 @@ export const MOVES = {
 /** The units a tendril goes for first (guns, support vehicles, engineers). */
 const PRIZE = new Set(['mortar_team', 'field_gun', 'sp_artillery', 'missile_battery', 'air_defense', 'repair_drone_team', 'engineer', 'anti_armor']);
 const NOTICE = {
-  flank: ['Flank surge', 'The Mire is splitting to swing round to your weakest side. Counter: hold a mobile reserve and defend every approach, not only the front.'],
-  breach: ['Breach pile', 'The Mire is piling up against one stretch of your line to climb over it. Counter: shell or burn the mound before it crests.'],
+  flank: ['Flank surge', `${ENEMY_NAME} is splitting to swing round to your weakest side. Counter: hold a mobile reserve and defend every approach, not only the front.`],
+  breach: ['Breach pile', `${ENEMY_NAME} is piling up against one stretch of your line to climb over it. Counter: shell or burn the mound before it crests.`],
   lunge: ['Tendril lunge', 'The slick is bulging toward an exposed gun or support unit to lash out at it. Counter: keep guns behind an infantry screen and fire at the bulge.'],
-  volley: ['Tar volley', 'A tall pile of the Mire is coiling to fling tar over your walls. Counter: put artillery on the piles.'],
+  volley: ['Tar volley', 'A tall pile of the tide is coiling to fling tar over your walls. Counter: put artillery on the piles.'],
 };
 const PH_TELL = 0, PH_ACT = 1, PH_AFTER = 2, PH_DONE = 3;
 const HEX = 1.73;

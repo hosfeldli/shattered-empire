@@ -44,6 +44,7 @@ const offset = (size) => (x, z) => [+(.5 + x / (Math.sqrt(3) * size)).toFixed(5)
 const O112 = offset(112);
 
 import { MAP_PREVIEWS } from './mapPreviews.js';
+import { MODE_NAME, ENEMY_LOWER } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
 
 export const MAP_CATALOG = [
   {
@@ -1016,7 +1017,7 @@ export const MAP_CATALOG = [
       { key: 'west', name: 'the West Gate', names: ['the East Gate'], spawn: P104(204, 72), path: [P104(190, 58), P104(181, 46), P104(181, 31)], opens: 1, width: 7 },
       { key: 'north', name: 'the North Gate', names: ['the South Gate'], spawn: P104(246, 72), path: [P104(260, 58), P104(270, 46), P104(270, 31)], opens: 4, width: 7 },
     ],
-    description: 'Made for the Blight. A ring of cliffs walls in a sheltered basin where all four capitals stand close together; four gates breach the ring, and the rivers run out through the east and west gates. Hold the gates and the hordes from the wild corners have to come to you. As a 2v2 it is a close-quarters brawl for the basin.',
+    description: 'Made for ' + ENEMY_LOWER + '. A ring of cliffs walls in a sheltered basin where all four capitals stand close together; four gates breach the ring, and the rivers run out through the east and west gates. Hold the gates and the hordes from the wild corners have to come to you. As a 2v2 it is a close-quarters brawl for the basin.',
     base: { elev: .14, moist: .46 },
     noise: { elev: .05, moist: .16, scale: 7, moistScale: 6, warp: 7, warpScale: 14, knolls: { amp: 2.4, scale: 5, above: .1 } },
     border: 5,
@@ -1066,7 +1067,7 @@ export const MAP_CATALOG = [
   // Coordinates: O112(x, z), world units east and south of the centre.
   {
     id: 'hollow_vale', name: 'Hollow Vale', players: 4, teamSize: 1, size: 112, style: 'continents', symmetry: 1, horde: true, hordeOnly: true,
-    description: 'Blight co-op. A fortified valley walled by mountains from sea to sea. The North Pass is open from the first wave; the South Pass opens on wave 3, behind the valley stream. Farms and forges fill the valley floor; two outlying towns lie beyond the passes, toward the hives.',
+    description: MODE_NAME + ' co-op. A fortified valley walled by mountains from sea to sea. The North Pass is open from the first wave; the South Pass opens on wave 3, behind the valley stream. Farms and forges fill the valley floor; two outlying towns lie beyond the passes, toward the hives.',
     base: { elev: .16, moist: .46 },
     noise: { elev: .04, moist: .14, scale: 8, moistScale: 7, warp: 6, warpScale: 16, knolls: { amp: 2.2, scale: 6, above: .12 } },
     border: 5,
@@ -1137,7 +1138,7 @@ export const MAP_CATALOG = [
   },
   {
     id: 'mill_crossing', name: 'Mill Crossing', players: 4, teamSize: 1, size: 112, style: 'continents', symmetry: 1, horde: true, hordeOnly: true,
-    description: 'Blight co-op. A river town on an island between two arms of the Mere. Three narrow crossings are the only ways on: the Mill Bridge from the first wave, the Ferry Causeway from wave 3, the Stone Bridge from wave 6. Mills, farms and a weir town fill the island.',
+    description: MODE_NAME + ' co-op. A river town on an island between two arms of the Mere. Three narrow crossings are the only ways on: the Mill Bridge from the first wave, the Ferry Causeway from wave 3, the Stone Bridge from wave 6. Mills, farms and a weir town fill the island.',
     base: { elev: .15, moist: .48 },
     noise: { elev: .04, moist: .14, scale: 8, moistScale: 7, warp: 6, warpScale: 16, knolls: { amp: 2.2, scale: 6, above: .12 } },
     border: 5,
@@ -1202,7 +1203,7 @@ export const MAP_CATALOG = [
   },
   {
     id: 'citadel_hill', name: 'Citadel Hill', players: 4, teamSize: 1, size: 112, style: 'continents', symmetry: 1, horde: true, hordeOnly: true,
-    description: 'Blight co-op. A citadel on a cliff-ringed hill with every capital on the summit. Three roads climb to it: the West Road from the first wave, the Quarry Road from wave 2, the Mill Road from wave 5. Two lowland towns below the cliffs are worth the risk.',
+    description: MODE_NAME + ' co-op. A citadel on a cliff-ringed hill with every capital on the summit. Three roads climb to it: the West Road from the first wave, the Quarry Road from wave 2, the Mill Road from wave 5. Two lowland towns below the cliffs are worth the risk.',
     base: { elev: .12, moist: .46 },
     noise: { elev: .04, moist: .14, scale: 8, moistScale: 7, warp: 6, warpScale: 16, knolls: { amp: 2.2, scale: 6, above: .12 } },
     border: 5,
@@ -1260,7 +1261,7 @@ export const MAP_CATALOG = [
   },
   {
     id: 'saltcliff', name: 'Saltcliff', players: 4, teamSize: 1, size: 112, style: 'continents', symmetry: 1, horde: true, hordeOnly: true,
-    description: 'Blight co-op. A harbour bastion with the sea at its back, so the Blight comes only from the land. A mountain wall shuts out the moors; the King\'s Gate opens on wave 1, the Shore Road on wave 3, the Cliff Path on wave 6. The harbour and two coastal towns are yours to hold.',
+    description: MODE_NAME + ' co-op. A harbour bastion with the sea at its back, so ' + ENEMY_LOWER + ' comes only from the land. A mountain wall shuts out the moors; the King\'s Gate opens on wave 1, the Shore Road on wave 3, the Cliff Path on wave 6. The harbour and two coastal towns are yours to hold.',
     base: { elev: .15, moist: .46 },
     noise: { elev: .04, moist: .14, scale: 8, moistScale: 7, warp: 6, warpScale: 16, knolls: { amp: 2.2, scale: 6, above: .12 } },
     border: 5,

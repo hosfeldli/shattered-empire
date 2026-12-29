@@ -22,7 +22,7 @@ namespace SE.Runtime.UI
         {
             ("survival", "Waves that grow with your defence. Hold the last stand (wave 20 to 40 by difficulty) until the relief column arrives to win."),
             ("holdout", "Hold until relief comes: survive a set number of waves (12 to 25 by difficulty), then the final Tide."),
-            ("purge", "Take the fight to the rot: burn every hive, then the Heart of the Blight. Each burned hive enrages the rest."),
+            ("purge", "Take the fight to the rot: burn every hive, then the " + ModeNames.Heart + ". Each burned hive enrages the rest."),
             ("versus", "Teams against the same horde: your kills strengthen the waves sent at your rivals. Last team standing wins. Needs two or more teams."),
             ("endless", "Survival without an end: the relief wave counts as a win and the waves keep coming. Hold as long as you can for score."),
         };
@@ -32,7 +32,7 @@ namespace SE.Runtime.UI
         };
         static readonly (string id, string text)[] BlightDifficultyHelp =
         {
-            ("veteran", "The standard Mire: it learns your defence and adapts, sending strains that break a static wall."),
+            ("veteran", "The standard " + ModeNames.Mode + ": it learns your defence and adapts, sending strains that break a static wall."),
             ("recruit", "Smaller, weaker waves and longer breathers, for learning and relaxed co-op. Score ×0.6."),
             ("nightmare", "Bigger, tougher waves, shorter breathers and more of the fallen rise again. Score ×1.5."),
             ("apocalypse", "Overwhelming hordes with little time between them. Score ×2.2."),
@@ -42,8 +42,8 @@ namespace SE.Runtime.UI
         static readonly (string id, string text)[] BlightMutationHelp =
         {
             ("rolled", "From wave 4 a wave may come mutated, more often as the waves grow and always on every fifth. The next wave's mutation is announced in the breather."),
-            ("every", "Every wave from the second comes mutated, two at once on every fifth. For squads that want the Mire at its worst."),
-            ("off", "No mutations: every wave is the plain Mire."),
+            ("every", "Every wave from the second comes mutated, two at once on every fifth. For squads that want " + ModeNames.EnemyLower + " at its worst."),
+            ("off", "No mutations: every wave is the plain " + ModeNames.Mode + "."),
         };
         static readonly (string id, string label)[] BlightModifierOptions =
         {
@@ -52,7 +52,7 @@ namespace SE.Runtime.UI
         static readonly (string id, string text)[] BlightModifierHelp =
         {
             ("none", "No standing modifier."),
-            ("fast", "Fast Tide, every wave: the Mire runs a fifth faster."),
+            ("fast", "Fast Tide, every wave: " + ModeNames.EnemyLower + " runs a fifth faster."),
             ("hides", "Armoured Hides, every wave: creatures and strains are a third tougher."),
             ("swarm", "Night of the Swarm, every wave from the 4th: three times the Swarms, in the dark. Bring anti-aircraft guns."),
             ("acid", "Acid Rain, every wave: structures wear down while a wave lasts. Keep engineers repairing."),
@@ -62,7 +62,7 @@ namespace SE.Runtime.UI
         static readonly (string id, string label)[] BlightOutbreakOptions = { ("off", "Off"), ("low", "Low"), ("high", "High") };
         static readonly (string id, string text)[] BlightOutbreakHelp =
         {
-            ("off", "No Blight: a normal war."),
+            ("off", "No " + ModeNames.Mode + ": a normal war."),
             ("low", "Hives erupt in neutral land from minute 7 and send slow waves at whoever is nearest. Burning a hive pays out."),
             ("high", "Hives erupt from minute 5 and send bigger, faster waves at whoever is nearest. Burning a hive pays out."),
         };
@@ -115,7 +115,7 @@ namespace SE.Runtime.UI
             modifier.AddToClassList("se-mire-modifier");   // seven short words in a 380-wide row
             modifierHelp = Line(HelpFor(BlightModifierHelp, modifier.Value), "se-menu-help-line", rModifier);
 
-            Line("Blight outbreak", "se-menu-label", outbreakRows);
+            Line(ModeNames.Mode + " outbreak", "se-menu-label", outbreakRows);
             Label outbreakHelp = null;
             var outbreak = UiKit.Segmented(Options(BlightOutbreakOptions), Cur(r => r.BlightOutbreak, MatchRulesOptions.BlightOutbreaks),
                 v => { set("blightOutbreak", MatchRulesOptions.Choice(v, MatchRulesOptions.BlightOutbreaks)); outbreakHelp.text = HelpFor(BlightOutbreakHelp, v); }, outbreakRows, 96);
@@ -136,7 +136,7 @@ namespace SE.Runtime.UI
                 if (versus != null)
                 {
                     versus.SetEnabled(!lanes);
-                    versus.tooltip = lanes ? "Unavailable: this map is played co-op against the Blight (Survival, Holdout or Purge)" : null;
+                    versus.tooltip = lanes ? "Unavailable: this map is played co-op against " + ModeNames.EnemyLower + " (Survival, Holdout or Purge)" : null;
                 }
                 if (lanes && horde && Cur(r => r.BlightMode, MatchRulesOptions.BlightModes) == "versus") set("blightMode", null);
                 // part 1: the Mire's threat rows only (the lobby's Mire head), 2: the outbreak rows only (mire2)
@@ -174,7 +174,7 @@ namespace SE.Runtime.UI
                 ClearInapplicableBlight(skirmish.Rules, "horde");
             }
             if (skirmishVictoryHelp != null)
-                skirmishVictoryHelp.text = lanes ? "This map is played only against the Blight: pick Survival, Holdout or Purge below." : HelpFor(VictoryHelp, skirmish.Objective);
+                skirmishVictoryHelp.text = lanes ? "This map is played only against " + ModeNames.EnemyLower + ": pick Survival, Holdout or Purge below." : HelpFor(VictoryHelp, skirmish.Objective);
             skirmishBlightRefresh?.Invoke();
         }
 
@@ -187,7 +187,7 @@ namespace SE.Runtime.UI
                 var b = seg.Segment(id);
                 if (b == null || id == "horde") continue;
                 b.SetEnabled(!lanes);
-                b.tooltip = lanes ? "Unavailable: this map is played only against the Blight" : null;
+                b.tooltip = lanes ? "Unavailable: this map is played only against " + ModeNames.EnemyLower : null;
             }
         }
 
@@ -230,7 +230,7 @@ namespace SE.Runtime.UI
             if (o.Count > 0) game.SendLobby(LobbyMessages.Rules(o));
         }
 
-        /// <summary>"Blight: Holdout, Nightmare" or "Outbreak: High" for the lobby summary; empty when everything is default.</summary>
+        /// <summary>"Black Tide: Holdout, Nightmare" or "Outbreak: High" for the lobby summary; empty when everything is default.</summary>
         static string BlightSummary(MatchRulesOptions r, string objective)
         {
             if (r == null) return "";
@@ -241,7 +241,7 @@ namespace SE.Runtime.UI
                 string md = r.BlightModifier != null ? ", " + OptionLabel(BlightModifierOptions, r.BlightModifier) + " every wave" : "";
                 return $"{ModeNames.Mode}: {m}, {d}{mu}{md}";
             }
-            var outbreak = r.BlightOutbreak != null ? "Blight outbreak: " + OptionLabel(BlightOutbreakOptions, r.BlightOutbreak) : "";
+            var outbreak = r.BlightOutbreak != null ? ModeNames.Mode + " outbreak: " + OptionLabel(BlightOutbreakOptions, r.BlightOutbreak) : "";
             if (r.MapEvents == "off") outbreak = outbreak.Length > 0 ? outbreak + " · Map events: Off" : "Map events: Off";
             return outbreak;
         }

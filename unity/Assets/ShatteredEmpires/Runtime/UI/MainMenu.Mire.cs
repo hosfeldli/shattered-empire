@@ -93,7 +93,7 @@ namespace SE.Runtime.UI
             Box("se-menu-spacer", top);
             var back = Btn("Normal war", () => { if (pages.Top == "blight") pages.Pop(); Go("skirmish"); }, top);
             back.AddToClassList("se-mire-back");
-            back.tooltip = "New Skirmish against nations instead of the Mire";
+            back.tooltip = "New Skirmish against nations instead of " + ModeNames.EnemyLower;
             Line("Co-op survival. A mass of tar comes in waves and grows with each one. It reads your defence: a wall that loses nothing is flanked, tunnelled under and flown over.", "se-mire-tagline", hero);
             mireThreat = Line("", "se-mire-threat", hero);
             RefreshMireHero();
@@ -138,7 +138,7 @@ namespace SE.Runtime.UI
             s.Objective = "domination";
             ClearInapplicableBlight(s.Rules, "domination");
             if (FindMap(s.Map)?.HordeOnly == true) s.Map = "random";   // a Blight lane map stays with the Blight
-            SetStatus("The Blight has its own screen: the Mire's mode and difficulty are at the top");
+            SetStatus(ModeNames.Mode + " has its own screen: the mode and difficulty are at the top");
             schedule.Execute(() =>
             {
                 if (pages.Top == "skirmish") pages.Pop();

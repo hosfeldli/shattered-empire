@@ -27,10 +27,11 @@ import { COMP, ROLES, airThreat, airTilt, announce, answers, pictureCounts, upda
 import { huntFirst, presumeBases, teamBias } from './actionAIWaves.js';   // 2026-12-19: late-game team offensives
 import { proxyEconomy, proxySettles } from './actionAIProxy.js';
 import { fogBaseOf } from './fogBase.js';
-import { EARLY, ecoUpgrades, energyFlush, grabOutposts, settleEarly, waitingCity } from './actionAIEconomy.js';   // fb/aiplay (2026-12-25): the opening economy   // fb/aiplay (2026-12-25): the probes' human stand-ins (never set in play)
+import { EARLY, ecoUpgrades, energyFlush, grabOutposts, settleEarly, waitingCity, worthBuilding } from './actionAIEconomy.js';   // fb/aiplay (2026-12-25): the opening economy   // fb/aiplay (2026-12-25): the probes' human stand-ins (never set in play)
 import { perkValue } from './ruinPerks.js';   // fb/ruinperks: ruin perks in the expansion choice
 import { ENDGAME, decided, nearestOnward, stagingHome } from './endgame.js';   // fb/endgame (2026-12-24): a dominant AI finishes the match
 import { coalitionStep, frontIds, inPact, openFront, rankDistance, runFront } from './lateFronts.js';   // ffapace (2026-12-23): second fronts, objectives by ground route, rivals allying against a runaway leader
+import { HIVE_NAME } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
 
 const force = (u) => ACTION_UNITS[u.type].atk * Math.max(.25, u.hp / u.maxHp);
 /**
@@ -231,7 +232,7 @@ function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
       const have = {}, wanted = {};
       for (const b of facilities) have[b.type] = (have[b.type] || 0) + 1;
       const type = build.find((t) => (wanted[t] = (wanted[t] || 0) + 1) > (have[t] || 0) && ACTION_BUILDINGS[t].tier <= highest &&
-        (!ACTION_BUILDINGS[t].needs || facilities.some((b) => b.type === ACTION_BUILDINGS[t].needs && b.done)));
+        (!ACTION_BUILDINGS[t].needs || facilities.some((b) => b.type === ACTION_BUILDINGS[t].needs && b.done)) && worthBuilding(game, civ, t));   // baseui: no processor past the taper's useful point
       // outposts build out only once the army floor is met: facilities everywhere and no troops loses wars
       // fb/aiplay: an opening settlement (settleEarly) does not hold back the first vehicle works (it waited seven minutes
       // behind the third and fourth cities' prices); the airfield and the rest wait for the city
@@ -568,7 +569,7 @@ function blightStep(game, civ, owned, enemy, home, p) {
         if (p.troops?.length) { const s = new Set(p.hiveStrike.ids); p.troops = p.troops.filter((id) => !s.has(id)); }
         if (game.sees(civ, hive)) game.command(civ.id, { c: 'attack', target: hive.id, units: p.hiveStrike.ids });
         else moveGroup(game, group, hive, { mode: 'assault' });
-        note(game, p, 'Strike on a Blight hive.');
+        note(game, p, `Strike on a ${HIVE_NAME}.`);
       }
     }
   }
