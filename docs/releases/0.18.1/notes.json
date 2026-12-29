@@ -4,7 +4,7 @@
  "date": "2026-12-28",
  "draft": true,
  "title": "Shattered Empires 0.18.1",
- "summary": "The Mire is now the Black Tide, a crowd of tens of thousands of creatures, with new strains, mutations and up to 8 players in co-op. Forests are rebuilt and jets fly like planes. Defences are rebuilt as modern SAM sites, HESCO and concrete perimeters with working gates. Every unit has one clear upgrade, roads and bridges get their own tool, aircraft can escort, there is a battle camera and a match recap, a new adaptive score, and you can host your own server.",
+ "summary": "The Mire is now the Black Tide, a crowd of tens of thousands of creatures, with new strains, mutations and up to 8 players in co-op. Forests are rebuilt, thick grass covers the battlefield and jets fly like planes. Defences are rebuilt as modern SAM sites, HESCO and concrete perimeters with working gates. Every unit has one clear upgrade, roads and bridges get their own tool, aircraft can escort, there is a battle camera and a match recap, a new adaptive score, and you can host your own server.",
  "since": {
   "version": "0.18.0",
   "commit": "9eb12bf5"
@@ -167,7 +167,7 @@
    ]
   },
   {
-   "heading": "Forests",
+   "heading": "Forests and grass",
    "category": "visuals",
    "blocks": [
     {
@@ -180,7 +180,8 @@
       "Woods keep their shade on the ground when zoomed out, so a forest reads as a forest with dappled shade under it.",
       "Forests vary more: crowns differ tree to tree, trunks lean a little, a few dead trees stand among the living, and saplings and shrubs soften a wood's edge. In winter most broadleaf trees stand bare; conifers keep their needles.",
       "A tree right in front of a heavy vehicle is shoved over after a moment of pushing and falls away from it; trees alongside bend aside and spring back. Blasts bend the trees around them.",
-      "Worn tracks, ruts and dirt roads show at every zoom as continuous, smoothly curving lines that widen into dirt roads gradually and fade out at their ends."
+      "Worn tracks, ruts and dirt roads show at every zoom as continuous, smoothly curving lines that widen into dirt roads gradually and fade out at their ends.",
+      "Thick, wind-swept grass now covers the battlefield out to combat zoom, with no seam where it meets the ground. Troops and vehicles flatten it and it springs back. Settings › Graphics › Grass density sets how thick it grows (25–150 %)."
      ]
     }
    ]
