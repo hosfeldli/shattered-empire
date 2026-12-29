@@ -238,6 +238,9 @@ namespace SE.Runtime
         /// <summary>fb/terrainlook: -perf-off sitetrucks (the construction lorries as the old wheelless body with yellow or grey markings),
         /// unitwrecks (wrecks as the older typed wreck models instead of the live vehicle models burnt out). -perf-off terrainlook: all.</summary>
         public static bool OffSiteTrucks, OffUnitWrecks;
+        /// <summary>fb/wrecks (2026-12-28): -perf-off wreck2: the burnt live-model wrecks as fb/terrainlook left them (crew aboard,
+        /// gun level, tracks and wheels on, the camouflage-like burn) instead of the stripped, damaged and blackened hulls.</summary>
+        public static bool OffWreck2;
 
         public static void ParseOff(string list)
         {
@@ -340,6 +343,7 @@ namespace SE.Runtime
                 if (k == "relief" || k == "terrainlook") OffRelief = true;
                 if (k == "sitetrucks" || k == "terrainlook") OffSiteTrucks = true;
                 if (k == "unitwrecks" || k == "terrainlook") OffUnitWrecks = true;
+                if (k == "wreck2") OffWreck2 = true;
             }
         }
 
@@ -347,7 +351,7 @@ namespace SE.Runtime
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") + (OffTightCascade ? "tightcascade," : "") + (OffRoadFix ? "roadfix," : "") +
             (OffConstruct ? "construct," : "") + (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffAirCtl ? "airctl," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBattleFx ? "battlefx," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffFoliage2 ? "foliage2," : "") + (OffDeaths ? "deaths," : "") + (OffMaster ? "master," : "") + (OffCamFloor ? "camfloor," : "") + (OffSoldier2 ? "soldier2," : "") + (OffClothFlag ? "clothflag," : "") + (OffLensFx ? "lensfx," : "") + (OffSmokeLight ? "smokelight," : "") + (OffBlast2 ? "blast2," : "") + (OffGround2 ? "ground2," : "") + (OffVehFx ? "vehfx," : "") + (OffBldCollapse ? "bldcollapse," : "") + (OffRubble ? "rubble," : "") + (OffMireWet ? "mirewet," : "") + (OffSplash ? "splash," : "") + (OffGrade2 ? "grade2," : "") + (OffTactical ? "tactical," : "") + (OffPlumes ? "plumes," : "") + (OffWreckFx ? "wreckfx," : "") + (OffRuinFx ? "ruinfx," : "") + (OffHaze2 ? "haze2," : "") + (OffCraterFx ? "craterfx," : "") + (OffFxWeak ? "fxweak," : "") + (OffFieldSmoke ? "fieldsmoke," : "") + (OffCraters ? "craters," : "") + (OffBaseGround ? "baseground," : "") + (OffFlames ? "flames," : "") + (OffGunLay ? "gunlay," : "") + (OffShellTrail ? "shelltrail," : "") + (OffGunBlast ? "gunblast," : "") + (OffShafts ? "shafts," : "") + (OffShroudFull ? "shroudfull," : "") + (OffTilt ? "tilt," : "") + (OffGates ? "gates," : "") + (OffDoors ? "doors," : "") + (OffSoftHigh ? "softhigh," : "") +
-            (OffMireLight ? "mirelight," : "") + (OffRubble2 ? "rubble2," : "") + (OffArtyFlash ? "artyflash," : "") + (OffShellTrail2 ? "shelltrail2," : "") + (OffFlameCards ? "flamecards," : "") + (OffFlameReach ? "flamereach," : "") + (OffSpringClear ? "springclear," : "") + (OffWinterTone ? "wintertone," : "") + (OffFoam ? "foam," : "") + (OffSiteFerns ? "siteferns," : "") + (OffWalls2 ? "walls2," : "") + (OffRelief ? "relief," : "") + (OffSiteTrucks ? "sitetrucks," : "") + (OffUnitWrecks ? "unitwrecks," : ""); + (OffTrench2 ? "trench2," : "");
+            (OffMireLight ? "mirelight," : "") + (OffRubble2 ? "rubble2," : "") + (OffArtyFlash ? "artyflash," : "") + (OffShellTrail2 ? "shelltrail2," : "") + (OffFlameCards ? "flamecards," : "") + (OffFlameReach ? "flamereach," : "") + (OffSpringClear ? "springclear," : "") + (OffWinterTone ? "wintertone," : "") + (OffFoam ? "foam," : "") + (OffSiteFerns ? "siteferns," : "") + (OffWalls2 ? "walls2," : "") + (OffRelief ? "relief," : "") + (OffSiteTrucks ? "sitetrucks," : "") + (OffUnitWrecks ? "unitwrecks," : "") + (OffWreck2 ? "wreck2," : "") + (OffTrench2 ? "trench2," : "");
 
         public static void Parse(string list)
         {

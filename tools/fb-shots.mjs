@@ -158,6 +158,10 @@ for (const biome of biomes) {
   // its wreck ('fbveh', group 'terrainlook', about 2 minutes). Before: --perf-off=relief,unitwrecks. The main menu's wrecks:
   // run the player alone with -tl-menu <dir>.
   if (arg('scenario', '') === 'terrainlook') args.push('-battle', 'fbveh', '-fb-only', 'terrainlook');
+  // --scenario=wrecks (fb/wrecks, 2026-12-28): each vehicle of the 'fbveh' row beside its wreck, close and tactical, the row at
+  // battle, tactical, command and strategic zoom, burning and smouldering, and an FB-SHOTS wreckperf A/B of 600 wrecks on screen
+  // (group 'wrecks', about 2 minutes). Before: --perf-off=wreck2 (the first live-model wrecks).
+  if (arg('scenario', '') === 'wrecks') args.push('-battle', 'fbveh', '-fb-only', 'wrecks');
   if (biome) args.push(...(arg('scenario', '') === 'roads' || arg('scenario', '') === 'base' ? [] : ['-battle', 'fbref']), '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));
