@@ -62,6 +62,7 @@ import { stageQa } from './devQaScenario.js';   // fb/qamove: the behavioural UI
 import { stageAir } from './devAirScenario.js';   // airctl: the air control capture staging
 import { stageAirCombat } from './devAirCombatScenario.js';   // aircombat: the bombing run and AA missile captures
 import { stageForestDrive } from './devForestDriveScenario.js';   // fb/forestdrive: heavy hulls in forest (captures)
+import { stageCrater } from './devGroundFixScenario.js';   // fb/groundfix: tanks in craters by the base walls (captures)
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
 import { captureFogBase, fogBaseOf } from './fogBase.js';   // 0.8.1 Halo Wars fog: the match-start map for never-seen ground
@@ -1313,6 +1314,7 @@ export class ActionGame extends Game {
     if (key === 'fbclaim') return stageClaim(this);   // claimunseen 2026-12-20: a capture order on a never-seen site (fog on)
     if (key === 'fbupgrades') return stageUpgrades(this);   // fb/upgrade1 2026-12-28: upgraded units under fire, the base and barracks wheels
     if (key === 'fbqa') return stageQa(this);   // fb/qamove 2026-12-28: an idle army of 120 and two targets for the UI round (tools/qa-ui-round.ps1)
+    if (key === 'fbcrater') return stageCrater(this);   // fb/groundfix 2026-12-29: tanks parked in craters by the base walls
     if (key === 'fbforest' || key === 'fbforestworn') return stageForestDrive(this, key);   // fb/forestdrive 2026-12-29: a tank column in a wood, a worn track network
     if (key === 'fbaircombat') return stageAirCombat(this);   // aircombat 2026-12-28: a bomber on a column, AA missiles against flares and chaff
     if (key === 'fbair') return stageAir(this);   // airctl 2026-12-28: an air wing over a ground column (the air control captures)

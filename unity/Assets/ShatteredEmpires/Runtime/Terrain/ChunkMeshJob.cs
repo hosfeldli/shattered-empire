@@ -76,6 +76,8 @@ namespace SE.Runtime.Landscape
         [NativeDisableUnsafePtrRestriction] public byte* Dense;   // §30 dense forest (WorldModel.Dense), 1 per hex; null: none
         [NativeDisableUnsafePtrRestriction] public float* ServerRockSlots;   // fb/citywalls: the server's large rocks (TerrainView.Rocks); null: none
         public int ServerRocks;
+        [NativeDisableUnsafePtrRestriction] public int* HardIndex;   // fb/groundfix: hard ground (TerrainView.HardIndex); null: none
+        [NativeDisableUnsafePtrRestriction] public float* HardData;
         public int W, H, WrapFlag, Cx, Cy, Cs, Seed;
         public float Period, OriginX, TreeDensity;
         /// <summary>Ticket 4: a custom map's look (server defs.MAP_STYLE): tree season (0 summer, 1 autumn, 2 winter, 3 spring) and tree height.</summary>
@@ -143,6 +145,7 @@ namespace SE.Runtime.Landscape
             W = W, H = H, Wrap = WrapFlag, Period = Period, Height = Height, Water = Water, Known = Known,
             GeoFlags = GeoFlags, Biome = Biome, Nb = Nb, Impacts = Impacts, ImpactCounts = ImpactCounts, Trenches = Trenches, Pads = Pads,
             Rocks = ServerRockSlots, ServerRocks = ServerRocks,   // fb/citywalls
+            HardIndex = HardIndex, HardData = HardData,   // fb/groundfix
         };
 
         static float Hash(int a, int b)
@@ -1250,7 +1253,11 @@ namespace SE.Runtime.Landscape
                     spoil = math.max(spoil, math.max(lip, clod * .8f + reach * .25f) * math.saturate(fresh * 2f - 1f));
                 }
             }
-            return relief;
+            if (relief == 0f && scorch <= 0f && spoil <= 0f) return 0f;
+            // fb/groundfix: no shell damage drawn on hard ground (a compound's paving, TerrainView.HardMask), as DamageHeight
+            float hard = view.HardMask(tile, x, z);
+            scorch *= hard; spoil *= hard;
+            return relief * hard;
         }
 
         public void Execute()
