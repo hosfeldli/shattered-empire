@@ -10,8 +10,11 @@ namespace SE.Runtime.App
     /// the heavy hulls (server forestDrive.js; defs UNITS[type].heavyHull):
     /// - the server's worn edges reach the terrain (TerrainRenderer.SetTracks: lanes cut through the woods, grass trodden off
     ///   tracks) whenever the battlefield block changes; the decals are WornTracks (WarzoneRenderer);
-    /// - every <see cref="FellEvery"/> s each moving heavy hull in or beside a wood near the view fells the trees just ahead of
-    ///   its hull (TerrainRenderer.Fell): they topple away from it (EffectsRenderer.FallTree) and stay down;
+    /// - a moving heavy hull in or beside a wood near the view shoves: its push builds at its fell strength (defs fellStrength,
+    ///   tank 1 .. field gun .6) and, after <see cref="PushNeed"/> s of sustained push, the trees directly in front of its hull
+    ///   (a disc of its hull width, just ahead along its heading: TerrainRenderer.Fell) topple away from it
+    ///   (EffectsRenderer.FallTree) and stay down. Nothing beside the path falls (user, 2026-12-29: "It should be harder for
+    ///   vehicles to push trees over and it should only be in their immediate path"); light vehicles fell nothing;
     /// - each frame the nearest <see cref="MaxPushers"/> heavy hulls near the view bend the trees and grass beside them aside
     ///   (Foliage.shader _SE_Pushers: xz position in Unity space, radius, strength). A hull that drives on, or leaves the
     ///   list, lets them spring back over about half a second (its strength eases out).
@@ -20,16 +23,18 @@ namespace SE.Runtime.App
     public sealed partial class GameBootstrap
     {
         const int MaxPushers = 16;
-        const float FellEvery = .3f, PushReach = 55f, FellReach = 45f;
+        const float PushNeed = .8f, PushReach = 55f, FellReach = 45f;
         struct Pusher { public int Id; public float2 P; public float R, S; public bool Live; }
         readonly Pusher[] pushers = new Pusher[MaxPushers];
         readonly Vector4[] pusherVectors = new Vector4[MaxPushers];
         readonly int[] candidates = new int[64];
         int candidateCount;
-        float candidateAt, fellAt;
+        float candidateAt;
         int tracksRev = int.MinValue;
         sbyte[] heavyByType = new sbyte[0];
-        float[] radiusByType = new float[0];
+        float[] radiusByType = new float[0], strengthByType = new float[0];
+        readonly System.Collections.Generic.Dictionary<int, float> pushBuilt = new System.Collections.Generic.Dictionary<int, float>();
+        readonly System.Collections.Generic.List<int> pushGone = new System.Collections.Generic.List<int>();
         static readonly int PushersId = Shader.PropertyToID("_SE_Pushers"), PusherCountId = Shader.PropertyToID("_SE_PusherCount");
         static readonly string[] HeavyFallback = { "tank", "autonomous_tank", "sp_artillery", "mech_infantry", "air_defense", "missile_battery", "field_gun" };
 
@@ -40,7 +45,7 @@ namespace SE.Runtime.App
             if (typeIndex >= heavyByType.Length)
             {
                 int n = math.max(typeIndex + 1, heavyByType.Length * 2);
-                System.Array.Resize(ref heavyByType, n); System.Array.Resize(ref radiusByType, n);
+                System.Array.Resize(ref heavyByType, n); System.Array.Resize(ref radiusByType, n); System.Array.Resize(ref strengthByType, n);
             }
             if (heavyByType[typeIndex] == 0)
             {
@@ -49,6 +54,7 @@ namespace SE.Runtime.App
                 bool heavy = def?["heavyHull"] != null ? ProtocolDecoder.Bool(def["heavyHull"]) : System.Array.IndexOf(HeavyFallback, name) >= 0;
                 heavyByType[typeIndex] = (sbyte)(heavy ? 1 : -1);
                 radiusByType[typeIndex] = def != null ? ProtocolDecoder.Float(def["radius"], .22f) : .22f;
+                strengthByType[typeIndex] = def != null ? ProtocolDecoder.Float(def["fellStrength"], 1f) : 1f;
             }
             radius = radiusByType[typeIndex];
             return heavyByType[typeIndex] > 0;
@@ -88,10 +94,7 @@ namespace SE.Runtime.App
                         candidates[candidateCount++] = u.Id;
                     }
             }
-            // fell the trees just ahead of each moving hull
-            fellAt -= dt;
-            bool fell = fellAt <= 0f && !SE.Runtime.PerfFlags.OffTreeFell;
-            if (fell) fellAt = FellEvery;
+            bool fell = !SE.Runtime.PerfFlags.OffTreeFell;
             for (int k = 0; k < MaxPushers; k++) pushers[k].Live = false;
             for (int c = 0; c < candidateCount; c++)
             {
@@ -100,17 +103,34 @@ namespace SE.Runtime.App
                 if (!units.TryGetPosition(store, id, out var xz)) continue;
                 float2 v = new float2(u.Motion.Vx, u.Motion.Vz);
                 float speed = math.length(v);
+                var at = new float2(xz.x, xz.y);
+                float2 dir = speed > 1e-4f ? v / speed : float2.zero;
+                // shoving: the push builds while the hull drives on (faster for a heavier hull); when it is enough, the trees
+                // directly in front go over: a disc of the hull's width just ahead of it, nothing beside the path
+                pushBuilt.TryGetValue(id, out float built);
                 if (fell && speed > .04f && Near(new float3(xz.x, 0, xz.y), FellReach))
                 {
-                    float2 dir = v / speed;
-                    float angle = math.atan2(dir.y, dir.x);
-                    var ahead = new float2(xz.x, xz.y) + dir * (r + .14f);
-                    terrain.Fell(ahead.x, ahead.y, r + .1f, angle);
-                    terrain.Fell(xz.x, xz.y, r * .95f, angle);
+                    built += dt * strengthByType[u.TypeIndex];
+                    if (built >= PushNeed)
+                    {
+                        built = 0f;
+                        var ahead = at + dir * (r * .9f + .12f);
+                        terrain.Fell(ahead.x, ahead.y, r * .75f, math.atan2(dir.y, dir.x));
+                    }
                 }
-                if (!SE.Runtime.PerfFlags.OffTreePush) Push(id, new float2(xz.x, xz.y), r + .38f);
+                else built = math.max(0f, built - dt);
+                pushBuilt[id] = built;
+                // the trees beside it bend aside and spring back; those in front lean ahead of the bow while the push builds
+                if (!SE.Runtime.PerfFlags.OffTreePush) Push(id, at + dir * (r * .35f), r + .38f);
             }
             UploadPushers(dt);
+            // hulls no longer near a wood: their push is dropped (bounded, no per-frame garbage: a reused list)
+            if (pushBuilt.Count > 96)
+            {
+                pushGone.Clear();
+                foreach (var kv in pushBuilt) if (System.Array.IndexOf(candidates, kv.Key, 0, candidateCount) < 0) pushGone.Add(kv.Key);
+                foreach (var id in pushGone) pushBuilt.Remove(id);
+            }
         }
 
         void Push(int id, float2 p, float radius)

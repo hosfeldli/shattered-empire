@@ -23,7 +23,7 @@ namespace SE.Runtime.Landscape
         public NativeArray<float4> FallA, FallB;           // out: x, y, z, fall angle; r, g, b, scale (negative: conifer)
         public NativeArray<int> FallCount;                 // out: [0] proxies written
 
-        static float LaneHalf(int l) => l >= 3 ? .42f : l == 2 ? .33f : .26f;
+        static float LaneHalf(int l) => l >= 3 ? .42f : l == 2 ? .32f : .24f;   // a felled lane: about a hull wide
 
         /// <summary>Is (x, z) in hex i on a worn lane of level minLevel or more (half width x widthScale)? side: the lane's normal toward the point.</summary>
         bool OnLane(int i, int local, float x, float z, float cx, float cz, float widthScale, int minLevel, out float2 side)
@@ -86,7 +86,7 @@ namespace SE.Runtime.Landscape
                 fall = true;
                 return 2;
             }
-            if (!OnLane(i, local, x, z, cx, cz, 1.35f, 1, out var side)) return 0;   // trunks a little beyond the lane too: their crowns would close it
+            if (!OnLane(i, local, x, z, cx, cz, 1f, 1, out var side)) return 0;   // only the trees in the lane itself
             fall = TrackFresh.IsCreated && TrackFresh[local] != 0;
             angle = math.atan2(side.y, side.x);
             return 1;

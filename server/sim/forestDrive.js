@@ -30,7 +30,11 @@ import { disk, NB } from './hex.js';
 import { clearForest } from './battlefield.js';
 
 export const HEAVY_HULLS = Object.freeze(['tank', 'autonomous_tank', 'sp_artillery', 'mech_infantry', 'air_defense', 'missile_battery', 'field_gun']);
-export const FOREST_DRIVE = Object.freeze({ pace: .6, minPace: .4 });
+export const FOREST_DRIVE = Object.freeze({ pace: .6, minPace: .4, dense: .85 });
+// 2026-12-29 (user: "It should be harder for vehicles to push trees over and it should only be in their immediate path"):
+// how readily each hull shoves trees over (1 the heaviest). A lighter hull pushes slower in standing forest (pushMul) and
+// takes longer before its lane counts (RUTS.settle / strength). Light vehicles fell nothing (they slip between the trees).
+export const FELL_STRENGTH = Object.freeze({ tank: 1, autonomous_tank: 1, sp_artillery: .85, missile_battery: .8, air_defense: .75, mech_infantry: .7, field_gun: .6 });
 export const RUTS = Object.freeze({
   weight: Object.freeze({ heavy: 1, light: .35 }),
   levels: Object.freeze([3, 12, 30]),   // trail, track, dirt road (heavy-hull passes)
@@ -50,6 +54,7 @@ export function rutsInit(g) {
   g.ruts = new Map();                  // edge key -> { v: weight, at: last use (s), l: level, f: felled (0 no, 2 settling, 1 open), fa: felled at }
   g.rutsSettle = new Set();            // edge keys felled less than RUTS.settle seconds ago
   g.trackLvl = new Uint8Array(N);
+  g.trackNav = new Uint8Array(N);      // the level as navigation sees it: rough ground only (open grass: drawn, no route change)
   g.trackMask = new Uint16Array(N);
   g.trackTiles = new Set();
   g.trackVer = 0;
@@ -95,7 +100,9 @@ function refreshHex(g, t) {
   g.trackMask[t] = mask;
   if (mask) g.trackTiles.add(t); else g.trackTiles.delete(t);
   g.trackVer++;
-  if (g.trackLvl[t] !== best) { g.trackLvl[t] = best; const k = g.world.terr[t]; if (k !== T.GRASS && k !== T.PLAINS) g.forestNavDirty = true; }
+  if (g.trackLvl[t] !== best) g.trackLvl[t] = best;
+  const k = g.world.terr[t], nav = k !== T.GRASS && k !== T.PLAINS ? best : 0;
+  if (g.trackNav[t] !== nav) { g.trackNav[t] = nav; g.forestNavDirty = true; }
   if (g.world.terr[t] === T.FOREST) g.trackPending.add(t);
 }
 
@@ -129,10 +136,12 @@ export function notePassage(g, a, b, def) {
   let r = g.ruts.get(k);
   if (!r) { if (g.ruts.size >= RUTS.maxEdges) return; r = { v: 0, at: 0, l: 0, f: 0, fa: 0 }; g.ruts.set(k, r); }
   const heavy = !!def.heavyHull;
+  const wood = w.terr[a] === T.FOREST || w.terr[b] === T.FOREST;
+  if (!heavy && wood && !r.f) { if (!r.v) g.ruts.delete(k); return; }   // a light vehicle wears no track into standing forest
   r.v = Math.min(RUTS.cap, r.v + (heavy ? RUTS.weight.heavy : RUTS.weight.light)); r.at = g.time;
   // a heavy hull fells the trees in its way: the lane it drove through a wood is open at once
   // (it counts after RUTS.settle seconds: the hull that fells it pushes through at the forest pace)
-  if (heavy && !r.f && (w.terr[a] === T.FOREST || w.terr[b] === T.FOREST)) { r.f = 2; r.fa = g.time; g.rutsSettle.add(k); }
+  if (heavy && !r.f && wood) { r.f = 2; r.fa = g.time + RUTS.settle * (1 / (def.fellStrength || 1) - 1); g.rutsSettle.add(k); }
   const l = levelOf(r);
   if (l !== r.l) { r.l = l; refreshHex(g, a); refreshHex(g, b); }
 }
@@ -175,6 +184,16 @@ export function trackCost(base, open, lvl, vehicle) {
 export const forestCost = (open) => open / FOREST_DRIVE.pace;   // a dense core costs vehicles the same (dense only bars infantry)
 
 /** The pace a heavy hull gets from cost ratio c (cost / open cost): no 0.8 floor (actionOrders TERRAIN_PACE has one). */
+/**
+ * A heavy hull shoving through standing forest at hex t (no lane yet): its pace on top of the forest cost, lower for a
+ * lighter hull and in a dense core (tank .6 of open pace, .51 dense; mech infantry .56, .48 dense). 1 on a lane.
+ */
+export function pushMul(g, t, def) {
+  if (t < 0 || g.world.terr[t] !== T.FOREST || g.trackLvl?.[t]) return 1;
+  const s = def.fellStrength || 1;
+  return (.8 + .2 * s) * (g.world.dense?.[t] ? FOREST_DRIVE.dense : 1);
+}
+
 export const heavyPace = (c) => !Number.isFinite(c) || c >= 1 && c <= 1.1 ? 1 : 1 / Math.min(1 / FOREST_DRIVE.minPace, Math.max(.83, c));
 
 // ---------------------------------------------------------------- wire, memory, save
@@ -200,6 +219,6 @@ export function restoreRuts(g, rows) {
   for (const t of touched) {
     let mask = 0, best = 0;
     for (let d = 0; d < 6; d++) { const n = NB[t * 6 + d]; if (n < 0) continue; const r = g.ruts.get(key(t, n)); if (r?.l) { mask |= r.l << (d * 2); if (r.l > best) best = r.l; } }
-    g.trackMask[t] = mask; g.trackLvl[t] = best; if (mask) g.trackTiles.add(t);
+    g.trackMask[t] = mask; g.trackLvl[t] = best; g.trackNav[t] = g.world.terr[t] !== T.GRASS && g.world.terr[t] !== T.PLAINS ? best : 0; if (mask) g.trackTiles.add(t);
   }
 }

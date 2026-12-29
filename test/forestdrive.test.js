@@ -9,7 +9,7 @@ const { ActionGame } = await import('../server/sim/actionGame.js');
 const { ACTION_UNITS } = await import('../server/sim/actionDefinitions.js');
 const { centerOf, distance, OPEN_COST } = await import('../server/sim/actionNavigation.js');
 const { battlefieldStep, serializeBattlefield, restoreBattlefield } = await import('../server/sim/battlefield.js');
-const { FOREST_DRIVE, HEAVY_HULLS, notePassage, RUTS, TRACK, trackCost } = await import('../server/sim/forestDrive.js');
+const { FELL_STRENGTH, FOREST_DRIVE, HEAVY_HULLS, notePassage, RUTS, TRACK, trackCost } = await import('../server/sim/forestDrive.js');
 const { GROUND_PACE } = await import('../server/sim/actionOrders.js');
 const { T, N } = await import('../server/sim/constants.js');
 const { NB } = await import('../server/sim/hex.js');
@@ -54,6 +54,7 @@ test('the large vehicles are heavy hulls; light vehicles and infantry are not', 
   for (const k of HEAVY_HULLS) assert.equal(ACTION_UNITS[k].heavyHull, true, k);
   for (const k of ['scout_buggy', 'technical', 'armored_car', 'exo_infantry', 'rifle_squad']) assert.ok(!ACTION_UNITS[k].heavyHull, k);
   assert.equal(FOREST_DRIVE.pace, .6);
+  for (const k of HEAVY_HULLS) assert.equal(ACTION_UNITS[k].fellStrength, FELL_STRENGTH[k], k);
 });
 
 test('a tank pushes through standing forest at 0.6 of its open pace; a light vehicle keeps the old 0.8 floor', () => {
@@ -74,6 +75,14 @@ test('a tank pushes through standing forest at 0.6 of its open pace; a light veh
   const carCruise = ACTION_UNITS.armored_car.speed * GROUND_PACE / 10;
   assert.ok(c.arrived);
   assert.ok(Math.abs(c.forest / carCruise - .8) < .06, `armoured car forest pace ${(c.forest / carCruise).toFixed(3)}`);
+  // the armoured car fells nothing and wears no track into the wood (light vehicles slip between the trees)
+  assert.ok(line.slice(1, -1).every((t) => !g2.trackMask[t]), 'no lane from a light vehicle');
+  // a lighter hull shoves slower than a tank (mech infantry: strength .7)
+  const g3 = create('fd-pace3'); g3.units.clear();
+  const ifv = g3.spawn(g3.civs[0], 'mech_infantry', centerOf(line[0]), .05);
+  const m = drive(g3, ifv, centerOf(line[line.length - 1]));
+  const ifvCruise = ACTION_UNITS.mech_infantry.speed * GROUND_PACE / 10;
+  assert.ok(m.arrived && m.forest / ifvCruise < t.forest / cruise - .02, `mech infantry ${(m.forest / ifvCruise).toFixed(3)} below the tank ${(t.forest / cruise).toFixed(3)}`);
 });
 
 test('a heavy hull fells a lane: it counts after RUTS.settle s, opens a dense core to infantry, and others drive it faster', () => {

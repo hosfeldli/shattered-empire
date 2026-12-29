@@ -449,12 +449,12 @@ const printType = (e) => e.type + (e.bridge | 0) * 8;
 function groundPrint(nav) {
   const w = nav.world, edges = [];
   for (const [k, e] of nav.roads.edges) edges.push(k, printType(e), roadBand(e));
-  const print = { ring: nav.game.ringRoads, dense: w.dense ? w.dense.slice() : null, edges, track: nav.game.trackLvl ? nav.game.trackLvl.slice() : null };
+  const print = { ring: nav.game.ringRoads, dense: w.dense ? w.dense.slice() : null, edges, track: nav.game.trackNav ? nav.game.trackNav.slice() : null };
   for (const name of GROUND_ARRAYS) print[name] = w[name].slice();
   return print;
 }
-// fb/forestdrive: the worn-track levels (game.trackLvl) are ground too; the hexes whose level differs from print p
-const trackDiff = (nav, p, out) => { const a = p.track, b = nav.game.trackLvl; if (!a || !b) return !a === !b; if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) { if (!out) return false; out(i); } return true; };
+// fb/forestdrive: the worn-track levels (game.trackNav: rough ground only) are ground too; the hexes whose level differs from print p
+const trackDiff = (nav, p, out) => { const a = p.track, b = nav.game.trackNav; if (!a || !b) return !a === !b; if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) { if (!out) return false; out(i); } return true; };
 function sameGround(nav, p) {
   const w = nav.world;
   if (p.ring !== nav.game.ringRoads || !!p.dense !== !!w.dense || nav.roads.edges.size * 3 !== p.edges.length) return false;
@@ -1579,7 +1579,7 @@ export class ActionNavigation {
       const cls = def.move === 'infantry' ? 0 : def.move === 'wheeled' ? 1 : def.move === 'tracked' ? 2 : -1;
       if (cls >= 0) {
         const F = this.fastCost ??= { v: new Float64Array(N * 3), k: new Uint16Array(N * 3) };
-        const key = 256 | w.terr[t] | (w.lake[t] ? 64 : 0) | (w.dense?.[t] ? 128 : 0) | (this.game.trackLvl ? this.game.trackLvl[t] << 9 : 0), i = t * 3 + cls;   // fb/forestdrive: + track level
+        const key = 256 | w.terr[t] | (w.lake[t] ? 64 : 0) | (w.dense?.[t] ? 128 : 0) | (this.game.trackNav ? this.game.trackNav[t] << 9 : 0), i = t * 3 + cls;   // fb/forestdrive: + track level
         if (F.k[i] === key) return F.v[i];
         const v = this.costRaw(t, x, z, def);
         F.k[i] = key; F.v[i] = v;
@@ -1597,7 +1597,7 @@ export class ActionNavigation {
     // fb/forestdrive: vehicles in standing forest at the hulls' pushing pace (open cost / .6, a dense core / .5); a worn
     // track smooths rough ground toward open ground and gives vehicles a small bonus (forestDrive.js)
     if (terrain === T.FOREST && def.move !== 'infantry') base = forestCost(OPEN_COST[def.move]);
-    { const tl = this.game.trackLvl ? this.game.trackLvl[t] : 0; if (tl) base = trackCost(base, OPEN_COST[def.move], tl, def.move !== 'infantry'); }
+    { const tl = this.game.trackNav ? this.game.trackNav[t] : 0; if (tl) base = trackCost(base, OPEN_COST[def.move], tl, def.move !== 'infantry'); }
     // NAV_BRIDGES (2026-11-18): a wide river (flow >= 94) is road-only for vehicles over the WHOLE hex, as the coarse
     // graph (roadOnly) has it. Before, only the drawn channel was impassable: a vehicle nudged onto the dry part of a
     // river hex beside a bridge stood on a tile the coarse search could neither leave nor enter, so its route failed
