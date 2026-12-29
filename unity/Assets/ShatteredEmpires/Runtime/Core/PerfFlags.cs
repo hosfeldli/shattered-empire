@@ -70,6 +70,8 @@ namespace SE.Runtime
         public static bool LegacyTurretAnim;
         /// <summary>fb/farfps: the city's built-hex and street-parcel maps rebuilt every frame a cell is dirty (CityRenderer.UpdateCells). <c>-perf-legacy occupancy</c>.</summary>
         public static bool LegacyOccupancy;
+        /// <summary>fb/farfps: every aircraft samples the ground along its track ahead every frame (UnitRenderer.Flight.cs FollowTerrain). <c>-perf-legacy airlook</c>.</summary>
+        public static bool LegacyAirLook;
 
         // ---- 2026-12-19 (feedback-pass verification: a frame-time regression to bisect). -perf-off a,b,...: each switch turns
         // one recent feature OFF (not a legacy path) so one build measures what it costs. All on in normal play.
@@ -406,6 +408,7 @@ namespace SE.Runtime
                 if (all || k == "silodoors") LegacySiloDoors = true;
                 if (all || k == "turretanim") LegacyTurretAnim = true;
                 if (all || k == "occupancy") LegacyOccupancy = true;
+                if (all || k == "airlook") LegacyAirLook = true;
                 if (all || k == "decode") SE.Core.Protocol.ProtocolDecoder.LegacyDecode = true;
                 if (all || k == "snapbin")
                 {
@@ -422,7 +425,7 @@ namespace SE.Runtime
             (LegacyRoadLanes ? "roadlanes," : "") + (LegacySoldierLod ? "soldierlod," : "") + (LegacyShadows2 ? "shadows2," : "") +
             (LegacyCompose ? "compose," : "") +
             (LegacyUnitBounds ? "unitbounds," : "") + (LegacyUnitLod ? "unitlod," : "") +
-            (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") + (LegacySquadTwice ? "squadtwice," : "") + (LegacySquadSlice ? "squadslice," : "") + (LegacyVehicleLod ? "vehiclelod," : "") + (LegacyTrackJob ? "trackjob," : "") + (LegacyRigJob ? "rigjob," : "") + (LegacySiloDoors ? "silodoors," : "") + (LegacyTurretAnim ? "turretanim," : "") + (LegacyOccupancy ? "occupancy," : "") +
+            (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") + (LegacySquadTwice ? "squadtwice," : "") + (LegacySquadSlice ? "squadslice," : "") + (LegacyVehicleLod ? "vehiclelod," : "") + (LegacyTrackJob ? "trackjob," : "") + (LegacyRigJob ? "rigjob," : "") + (LegacySiloDoors ? "silodoors," : "") + (LegacyTurretAnim ? "turretanim," : "") + (LegacyOccupancy ? "occupancy," : "") + (LegacyAirLook ? "airlook," : "") +
             (SE.Core.Protocol.ProtocolDecoder.LegacyDecode ? "decode," : "") + (SE.Net.GameConnection.LegacyNoBinary ? "snapbin," : "") +
             (DescribeOff().Length > 0 ? "off:" + DescribeOff() : "");
     }

@@ -321,6 +321,7 @@ namespace SE.Runtime.App
                 public readonly double[] Phase = new double[10], Draw = new double[5], Split = new double[3], Sub = new double[SE.Runtime.Military.UnitRenderer.SubNames.Length];
                 public readonly double[] Loop = new double[12];   // fb/farfps: player-loop slots (FrameLoopTimer.Names)
                 public double Hud, Net, Boot, FrameMc;
+                public double Kit;
                 public readonly double[] Anim = new double[5], CityParts = new double[5], Pass1 = new double[4];
                 public readonly double[] PhaseMc = new double[10];   // fb/farfps: GameBootstrap.Update's HUD and network parts, and its whole
                 public readonly List<double> Frame = new List<double>();
@@ -399,6 +400,7 @@ namespace SE.Runtime.App
                 for (int i = 0; i < 3; i++) cur.Split[i] += b.unitsSplitMs[i];
                 for (int i = 0; i < cur.Sub.Length; i++) cur.Sub[i] += b.units.SubMs[i];
                 if (FrameLoopTimer.Installed) { var l = FrameLoopTimer.LastFrameMs; for (int i = 0; i < 12; i++) cur.Loop[i] += l[i]; }
+                cur.Kit += SE.Runtime.Cities.CityRenderer.KitMs;
                 cur.Hud += b.stallHud; cur.Net += b.stallNet; cur.Boot += b.lastBootMs;
                 for (int i = 0; i < 10; i++) cur.PhaseMc[i] += b.phaseMc[i];
                 for (int i = 0; i < 5; i++) cur.Anim[i] += SE.Runtime.Cities.CityRenderer.AnimMs[i];
@@ -440,8 +442,8 @@ namespace SE.Runtime.App
                 var loop = new StringBuilder();
                 loop.Append("SCALE loop ").Append(s.Name).Append(" | animate");
                 for (int i = 0; i < 5; i++) loop.Append(' ').Append(SE.Runtime.Cities.CityRenderer.AnimNames[i]).Append(' ').Append((s.Anim[i] / n).ToString("0.00"));
-                loop.Append(" (heads ").Append(SE.Runtime.Cities.CityRenderer.HeadsDrawn).Append(" of ").Append(SE.Runtime.Cities.CityRenderer.HeadMounts).Append(')');
-                loop.Append(" | pass1 pre ").Append((s.Pass1[0] / n).ToString("0.00")).Append(" job ").Append((s.Pass1[1] / n).ToString("0.00")).Append(" post ").Append((s.Pass1[2] / n).ToString("0.00")).Append(" losses ").Append((s.Pass1[3] / n).ToString("0.00"));
+                loop.Append(" (heads ").Append(SE.Runtime.Cities.CityRenderer.HeadsDrawn).Append(" of ").Append(SE.Runtime.Cities.CityRenderer.HeadMounts).Append(", kits ").Append(SE.Runtime.Cities.CityRenderer.KitHeads).Append(" ").Append((s.Kit / n).ToString("0.00")).Append(" ms)");
+                loop.Append(" | pass1 pre ").Append((s.Pass1[0] / n).ToString("0.00")).Append(" job ").Append((s.Pass1[1] / n).ToString("0.00")).Append(" post ").Append((s.Pass1[2] / n).ToString("0.00")).Append(" losses ").Append((s.Pass1[3] / n).ToString("0.00")).Append(" (main-thread slots ").Append(SE.Runtime.Military.UnitRenderer.Pass1Managed).Append(")");
                 loop.Append(" | city objectives ").Append((s.CityParts[0] / n).ToString("0.00")).Append(" territory ").Append((s.CityParts[1] / n).ToString("0.00"))
                     .Append(" cells ").Append((s.CityParts[2] / n).ToString("0.00")).Append(" patches ").Append((s.CityParts[3] / n).ToString("0.00")).Append(" districts ").Append((s.CityParts[4] / n).ToString("0.00"));
                 loop.Append(" | bootstrap ").Append((s.Boot / n).ToString("0.00")).Append(" hud ").Append((s.Hud / n).ToString("0.00")).Append(" net ").Append((s.Net / n).ToString("0.00")).Append(" |");

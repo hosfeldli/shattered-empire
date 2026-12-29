@@ -73,7 +73,9 @@ namespace SE.Runtime.Cities
         }
         int turretRevision = int.MinValue;
         /// <summary>fb/farfps (diagnostics): turret mounts animated, and heads drawn, this frame.</summary>
-        public static int HeadMounts, HeadsDrawn;   // fb/farfps: the structure revision the mounts were last checked against
+        public static int HeadMounts, HeadsDrawn, KitHeads;
+        public static double KitMs;   // fb/farfps diagnostics: heads with an upgrade kit drawn this frame and their cost (MountKit)
+   // fb/farfps: the structure revision the mounts were last checked against
 
         readonly Dictionary<int, TurretMount> mounts = new Dictionary<int, TurretMount>();
         /// <summary>Headless MG positions (the bunker, 2026-11-18): the embrasure centre per building id (map space). Its
@@ -367,7 +369,7 @@ namespace SE.Runtime.Cities
             // name once per head, not twice a frame; and it is culled with a sphere test in managed code instead of three box
             // tests through the engine. -perf-legacy turretanim: the old loop.
             bool legacy = PerfFlags.LegacyTurretAnim;
-            HeadMounts = mounts.Count; HeadsDrawn = 0;
+            HeadMounts = mounts.Count; HeadsDrawn = 0; KitHeads = 0; KitMs = 0;
             bool recheck = legacy || structures.Revision != turretRevision;
             turretRevision = structures.Revision;
             foreach (var pair in mounts)
@@ -429,7 +431,12 @@ namespace SE.Runtime.Cities
                     var paint = math.any(m.Team != 0f) ? m.Team : m.Color;
                     trim?.Add(InstanceData.TRS(MapSpace.W(pivot), MapSpace.Yaw(m.Aim), new float3(m.Scale), new float4(paint, 0)));
                 }
-                if (m.Kit != 0) MountKit(m, pivot, time, pair.Key);   // CityRenderer.UpgradeKit.cs
+                if (m.Kit != 0)
+                {
+                    long tk = System.Diagnostics.Stopwatch.GetTimestamp();
+                    MountKit(m, pivot, time, pair.Key);   // CityRenderer.UpgradeKit.cs
+                    KitMs += (System.Diagnostics.Stopwatch.GetTimestamp() - tk) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; KitHeads++;
+                }
             }
             foreach (int id in staleMounts) mounts.Remove(id);
             // memory pass 8: smoke/fire emitters and embrasures of buildings that are gone (only recomposed buildings
