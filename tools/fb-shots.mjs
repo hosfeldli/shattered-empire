@@ -118,6 +118,8 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'air') args.push('-battle', 'fbair', '-fb-only', 'airctl');
   // --scenario=aircombat (aircombat, 2026-12-28): a bomber's run on a column, AA missiles against flares and chaff, the rebuilt helicopter ('fbaircombat')
   if (arg('scenario', '') === 'aircombat') args.push('-battle', 'fbaircombat', '-fb-only', 'aircombat');
+  // --scenario=airflight (airflight, 2026-12-29): dogfights, a fighter jet on helicopters, the Warthog's gun run, SAM detonations and shoot-downs ('fbairflight'; -fb-tour <s> per follow)
+  if (arg('scenario', '') === 'airflight') args.push('-battle', 'fbairflight', '-fb-only', 'airflight');
   if (arg('scenario', '') === 'arty') args.push('-battle', 'fbarty', '-fb-only', 'arty');
   // --scenario=upgrades (fb/upgrade1, 2026-12-28): upgraded units under fire ('fbupgrades'): the line's kit, reactive tiles and
   // active protection, smoke screens, a star shell, the headquarters' and the barracks' wheels (group 'upgrades', about 1.5 minutes)
