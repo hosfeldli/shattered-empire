@@ -33,6 +33,7 @@ namespace SE.Runtime.Landscape
         int tracksEpoch = -1;
         readonly List<float4> fellDiscs = new List<float4>();
         readonly List<int> fellTiles = new List<int>();
+        readonly List<float4> fellScratch = new List<float4>();
         /// <summary>A tree fell (map point at its foot, fall angle from +x toward +z, scale, conifer, colour).</summary>
         public System.Action<float3, float, float, bool, float4> OnFall;
         /// <summary>Diagnostics: lanes worn on the map (tiles), trees toppled so far.</summary>
@@ -124,7 +125,7 @@ namespace SE.Runtime.Landscape
                     trackFresh[t] = 0;   // a lane topples once
                 }
             // this chunk's fell discs move into the job (each disc is listed once per hex it reaches)
-            var mine = new List<float4>();
+            var mine = fellScratch; mine.Clear();
             for (int k = fellTiles.Count - 1; k >= 0; k--)
             {
                 int t = fellTiles[k];

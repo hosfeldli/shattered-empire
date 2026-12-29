@@ -66,7 +66,7 @@ namespace SE.Runtime.Landscape
                 fall = true;
                 return 2;
             }
-            if (!OnLane(i, local, x, z, cx, cz, 1f, 1, out var side)) return 0;
+            if (!OnLane(i, local, x, z, cx, cz, 1.35f, 1, out var side)) return 0;   // trunks a little beyond the lane too: their crowns would close it
             fall = TrackFresh.IsCreated && TrackFresh[local] != 0;
             angle = math.atan2(side.y, side.x);
             return 1;

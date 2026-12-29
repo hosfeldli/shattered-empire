@@ -156,7 +156,7 @@ namespace SE.Runtime.Battlefields
             }
         }
 
-        static float Width(int l) => l >= 3 ? .62f : l == 2 ? .46f : .36f;
+        static float Width(int l) => l >= 3 ? .74f : l == 2 ? .5f : .36f;
 
         void Edge(float2 a, float2 b, int l)
         {
@@ -167,7 +167,7 @@ namespace SE.Runtime.Battlefields
             float2 dir = step / len;
             float yaw = math.atan2(dir.x, dir.y), w = Width(l);
             // trail: faint ruts over flattened grass; track: deep, darker; dirt road: full width, warm packed earth
-            float4 col = l >= 3 ? new float4(.50f, .41f, .30f, .9f) : l == 2 ? new float4(.46f, .38f, .28f, .8f) : new float4(.44f, .38f, .28f, .5f);
+            float4 col = l >= 3 ? new float4(.62f, .52f, .38f, .95f) : l == 2 ? new float4(.50f, .41f, .30f, .85f) : new float4(.42f, .36f, .27f, .55f);
             var batch = l >= 3 ? road : trail;
             for (int s = 0; s < Segs; s++)
             {
@@ -183,7 +183,7 @@ namespace SE.Runtime.Battlefields
             float r = Width(l) * 1.15f;
             var c = new float2(x, z);
             float y = math.max(Ground(c), math.max(Ground(c + new float2(r * .4f, 0)), Ground(c - new float2(0, r * .4f))));
-            float4 col = l >= 3 ? new float4(.50f, .41f, .30f, .85f) : new float4(.46f, .38f, .28f, l == 2 ? .6f : .35f);
+            float4 col = l >= 3 ? new float4(.62f, .52f, .38f, .9f) : new float4(.50f, .41f, .30f, l == 2 ? .6f : .35f);
             patch.Add(InstanceData.TRS(MapSpace.W(new float3(x, y + .003f, z)), MapSpace.Yaw(x * 1.7f + z * 2.3f), new float3(r, 1, r), col));
         }
 

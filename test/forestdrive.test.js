@@ -198,3 +198,19 @@ test('ruts persist through a save', () => {
   assert.equal(g.trackLvl[line[0]], lvl);
   assert.equal(g.trackMask[line[1]], mask);
 });
+
+test('traffic wears no tracks across a base or city: only up to its edge', () => {
+  const g = create('fd-paved');
+  battlefieldStep(g, 1, { fieldPositions: false });   // marks the paved ground
+  const hq = g.sites.find((s) => s.hq), w = g.world;
+  const a = hq.tile, b = [0, 1, 2, 3, 4, 5].map((d) => nbOf(a, d)).find((n) => n >= 0 && g.trackPaved[n]);
+  assert.ok(g.trackPaved[a] && b >= 0, 'the HQ hex and a neighbour are base ground');
+  for (let i = 0; i < RUTS.levels[2]; i++) notePassage(g, a, b, ACTION_UNITS.tank);
+  assert.equal(g.trackMask[a], 0, 'no track across the pavement');
+  // from the base's last hex out into open country: a track forms
+  let edge = -1, out = -1;
+  for (let t = 0; t < N && out < 0; t++) if (g.trackPaved[t]) for (let d = 0; d < 6; d++) { const n = nbOf(t, d); if (n >= 0 && !g.trackPaved[n] && w.terr[n] > 1 && w.terr[n] !== T.FOREST && !w.road[n] && !w.road[t] && !w.lake[n]) { edge = t; out = n; break; } }
+  assert.ok(out >= 0);
+  for (let i = 0; i < RUTS.levels[1]; i++) notePassage(g, edge, out, ACTION_UNITS.tank);
+  assert.equal(g.trackLvl[out], 2);
+});

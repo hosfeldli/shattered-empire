@@ -26,7 +26,7 @@
 // Snapshot: the battlefield block's 'tk' rows [tile, mask] for hexes with any worn edge (1 Hz, keyed delta: changed hexes
 // only); live where seen, remembered elsewhere. Saved with the battlefield (serializeBattlefield 'ruts').
 import { N, T, isWater } from './constants.js';
-import { NB } from './hex.js';
+import { disk, NB } from './hex.js';
 import { clearForest } from './battlefield.js';
 
 export const HEAVY_HULLS = Object.freeze(['tank', 'autonomous_tank', 'sp_artillery', 'mech_infantry', 'air_defense', 'missile_battery', 'field_gun']);
@@ -38,7 +38,7 @@ export const RUTS = Object.freeze({
   cap: 60, idle: 120, decay: .004,      // weight cap; seconds unused before decay; weight lost a second after that
   settle: 6,                            // seconds before a freshly felled lane counts (the hull pushing it is slowed by it)
   clearSum: 9,                          // a forest hex whose edge levels add up to this is driven bare (grass)
-  maxEdges: 16000,                      // bound on worn edges kept (new edges are refused past it)
+  maxEdges: 16000, pavedEvery: 20,                      // bound on worn edges kept (new edges are refused past it)
 });
 /** Per hex track level 0..3: rough ground smoothed toward open ground (all classes); vehicles' extra cost factor. */
 export const TRACK = Object.freeze({ rough: Object.freeze([1, .7, .4, .1]), cost: Object.freeze([1, .97, .94, .9]), roughAbove: 1.1 });
@@ -54,6 +54,18 @@ export function rutsInit(g) {
   g.trackTiles = new Set();
   g.trackVer = 0;
   g.trackPending = new Set();          // hexes whose level changed: forest effects applied at the next 1 Hz step
+  g.trackPaved = new Uint8Array(N);    // city and base ground (paved aprons): no wear there (rebuilt every RUTS.pavedEvery s)
+  g.trackPavedAt = -Infinity;
+}
+
+/** Mark the open ground of every city and base (2 + tier hexes round its centre): traffic wears no tracks across pavement. */
+function markPaved(g) {
+  g.trackPaved.fill(0);
+  for (const s of g.sites || []) {
+    if (!(s.tile >= 0)) continue;
+    for (const t of disk(s.tile, Math.min(5, 2 + (s.tier | 0)))) if (t >= 0 && g.world.terr[t] !== T.FOREST) g.trackPaved[t] = 1;
+  }
+  g.trackPavedAt = g.time;
 }
 
 /** The level edge record r is at now (with hysteresis on the way down). */
@@ -102,6 +114,7 @@ export function notePassage(g, a, b, def) {
   if (WEAR_OFF || !g.ruts || def.air || def.move === 'infantry' || a < 0 || b < 0 || a === b) return;
   const w = g.world;
   if (isWater(w.terr[a]) || isWater(w.terr[b]) || w.lake[a] || w.lake[b]) return;
+  if (g.trackPaved?.[a] && g.trackPaved[b]) return;   // within city and base ground (a track may run up to its edge)
   if (w.road[a] && w.road[b] && g.roads?.usable(a, b)) return;   // along a road: the road takes the traffic
   if (dirTo(a, b) < 0) return;
   const k = key(a, b);
@@ -118,6 +131,7 @@ export function notePassage(g, a, b, def) {
 
 /** 1 Hz (battlefieldStep): unused edges wear back; dropped at zero (a felled lane grows back over then). */
 export function rutsStep(g, dt) {
+  if (g.trackPaved && g.time - g.trackPavedAt >= RUTS.pavedEvery) markPaved(g);
   if (g.trackPending?.size) { for (const t of g.trackPending) applyForest(g, t); g.trackPending.clear(); }
   if (g.rutsSettle?.size) for (const k of g.rutsSettle) {
     const r = g.ruts.get(k);
