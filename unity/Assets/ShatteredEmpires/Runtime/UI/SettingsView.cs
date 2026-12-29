@@ -215,6 +215,7 @@ namespace SE.Runtime.UI
             UiKit.SettingRow("Terrain detail distance", UiKit.SliderRow(GameSettings.TerrainDetail, 30, 120, Num, v => Knob(() => GameSettings.TerrainDetail = v), true), c);
             UiKit.SettingRow("Vegetation density", UiKit.SliderRow(GameSettings.VegetationDensity, .25f, 1.5f, Percent, v => Knob(() => GameSettings.VegetationDensity = v), true), c);
             UiKit.SettingRow("Vegetation distance", UiKit.SliderRow(GameSettings.VegetationDistance, 250, 450, Num, v => Knob(() => GameSettings.VegetationDistance = v), true), c);
+            UiKit.SettingRow("Grass density", UiKit.SliderRow(GameSettings.GrassDensity, .25f, 1.5f, Percent, v => Knob(() => GameSettings.GrassDensity = v), true), c);   // fb/grassgpu
             UiKit.SettingRow("Effects and particles", UiKit.SliderRow(GameSettings.EffectsQuality, .25f, 1.25f, Percent, v => Knob(() => GameSettings.EffectsQuality = v), true), c);
             UiKit.SettingRow("Unit detail distance", UiKit.SliderRow(GameSettings.UnitDetail, 8, 40, Num, v => Knob(() => GameSettings.UnitDetail = v), true), c);
             // scale phase 2: soldiers and vehicles in full detail near the camera, simpler (and shadowless) further out
