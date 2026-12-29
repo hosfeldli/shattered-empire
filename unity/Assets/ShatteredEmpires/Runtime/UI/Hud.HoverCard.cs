@@ -165,9 +165,11 @@ namespace SE.Runtime.UI
             if (time >= stormHoverPickAt)
             {
                 stormHoverPickAt = time + .1f;
-                int t = commander.HoverTile();
+                // rcpolish 2026-12-28: never while a build, road or placement tool is armed (the card covered its hint),
+                // and only over the storm's centre (WeatherPresenter.SystemInfo), not across the whole storm
+                int t = commander.Current == Session.Commander.Mode.Select ? commander.HoverTile() : -1;
                 var info = t >= 0 && StormInfo != null ? StormInfo(t) : null;
-                if (t >= 0 && info == null && StormAt(t) < .5f) t = -1;
+                if (info == null) t = -1;
                 if (t != stormHoverTile) { stormHoverTile = t; stormHoverSince = time; }
                 if (!SameInfo(info, stormHoverInfo)) { stormHoverInfo = info; stormHoverFilled = false; }
             }

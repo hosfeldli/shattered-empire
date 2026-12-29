@@ -112,6 +112,9 @@ namespace SE.Runtime.Effects
             int i = Systems.Over(x, z, .25f);
             if (i < 0) return null;
             var s = Systems[i];
+            // rcpolish 2026-12-28: only over the system's centre, not anywhere under its cloud (a card that followed the
+            // cursor across the whole storm covered the placement hints)
+            if (Systems.CentreDistance(i, x, z) > Mathf.Max(2.6f, s.Radius * .2f)) return null;
             float storm = StormAtTile(tile);
             var here = Systems.Sample(x, z);
             float hexPerMin = s.Speed / 1.7320508f * 60f;
