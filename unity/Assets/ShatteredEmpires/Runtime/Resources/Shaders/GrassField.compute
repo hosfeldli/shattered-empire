@@ -63,6 +63,10 @@ Texture2D<float4> _MapC;   // biome x desert, y tundra, z marsh, w lying snow
 Texture2D<float4> _MapM;   // r paved or water, g worn lane
 Texture2D<float4> _GroundNoise, _GroundDetail;
 Texture2D<float4> _SE_FireTex, _SE_GroundTex, _SE_DamageTex, _SE_BaseGroundTex, _SE_BlightTex, _SE_ReliefTex;
+// the weather's lying snow (WeatherField.cs, SECommon SE_WeatherAt / SE_WeatherAt2, SEWeatherSurface.hlsl)
+Texture2D<float4> _SE_WxPrev, _SE_WxNext, _SE_WxPrev2, _SE_WxNext2;
+float4 _SE_WxParams, _SE_WxScale, _SE_WxAdvect;
+SamplerState s_linear_repeatU_clampV_sampler;
 StructuredBuffer<uint> _TrampleIn;
 RWStructuredBuffer<float2> _HRange;   // HeightRange: per 32 x 32 texel cell of the map, its ground's lowest and highest point
 RWStructuredBuffer<uint> _TrampleOut;
@@ -96,6 +100,29 @@ float4 SE_MapLoad(Texture2D<float4> tex, float2 uv)
     float4 a = tex.Load(int3(clamp(i, 0, m), 0)), b = tex.Load(int3(clamp(i + int2(1, 0), 0, m), 0));
     float4 c = tex.Load(int3(clamp(i + int2(0, 1), 0, m), 0)), d = tex.Load(int3(clamp(i + int2(1, 1), 0, m), 0));
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+float SE_CloudNoiseC(float2 p)   // SECommon SE_CloudNoise
+{
+    float2 i = floor(p), f = frac(p);
+    float2 u = f * f * (3 - 2 * f);
+    float a = frac(sin(dot(i, float2(127.1, 311.7))) * 43758.5);
+    float b = frac(sin(dot(i + float2(1, 0), float2(127.1, 311.7))) * 43758.5);
+    float c = frac(sin(dot(i + float2(0, 1), float2(127.1, 311.7))) * 43758.5);
+    float d = frac(sin(dot(i + float2(1, 1), float2(127.1, 311.7))) * 43758.5);
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+// SEWeatherSurface.hlsl's lying snow at a ground point (0 with the weather off)
+float SE_WeatherSnow(float2 xz, float ny)
+{
+    if (_SE_WxParams.z < .5) return 0;
+    float2 uv = float2(xz.x, -xz.y) * _SE_WxScale.xy;
+    float4 w2 = lerp(_SE_WxPrev2.SampleLevel(s_linear_repeatU_clampV_sampler, uv + _SE_WxAdvect.xy, 0), _SE_WxNext2.SampleLevel(s_linear_repeatU_clampV_sampler, uv + _SE_WxAdvect.zw, 0), _SE_WxParams.x);
+    if (w2.b < .02 && w2.g < .3) return 0;
+    float rain = lerp(_SE_WxPrev.SampleLevel(s_linear_repeatU_clampV_sampler, uv + _SE_WxAdvect.xy, 0).g, _SE_WxNext.SampleLevel(s_linear_repeatU_clampV_sampler, uv + _SE_WxAdvect.zw, 0).g, _SE_WxParams.x);
+    float noise = SE_CloudNoiseC(xz * 1.7) * .6 + SE_CloudNoiseC(xz * 5.3 + 4.1) * .4;
+    float cover = saturate(w2.b * 1.4 + w2.g * rain * .35) * _SE_WxParams.y;
+    float facing = smoothstep(.45, .85, ny + (noise - .5) * .35);
+    return saturate(smoothstep(.15, .75, cover + (noise - .5) * .45) * facing);
 }
 float4 SE_FireAt(float2 xz) { return _SE_FireTex.SampleLevel(s_linear_repeat_sampler, SE_MapUVc(xz), 0); }
 
@@ -250,6 +277,8 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         dens *= (1.0 - lieSnow) * (1.0 - snowW * .5);
     }
     dens *= 1.0 - smoothstep(.45, .70, dot(palette, float3(.3, .5, .2)));   // ground the map already paints white (snowfields, ice): no straw on it
+    float wxSnow = SE_WeatherSnow(xz, n.y);
+    dens *= 1.0 - smoothstep(.30, .80, wxSnow);   // the weather's lying snow covers it (a few stalks at its broken edge)
     dens *= smoothstep(.93, .99, A.w);                 // the wet band at the waterline
     dens *= 1.0 - smoothstep(.15, .55, M.r);          // roads, junctions, base yards, rivers
     // towns, base aprons and plazas

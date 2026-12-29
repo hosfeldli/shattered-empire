@@ -17,6 +17,50 @@ Shader "SE/GrassBlade"
         StructuredBuffer<SEBlade> _SE_Blades;
         float4 _SE_BladeList;   // x first slot of this list, y segments
         float4 _SE_BladeLook;   // x translucency, y root occlusion strength, z camera-facing near, w normal blend per lambda
+        // the territory border and the ring of influence (Terrain.shader's globals): their glowing line is drawn over the
+        // blades too, so the sward never hides a border
+        TEXTURE2D(_SE_TerritoryTex); SAMPLER(sampler_SE_TerritoryTex);
+        TEXTURE2D(_SE_InfluenceTex);
+        float4 _SE_TerritoryParams, _SE_InfluenceParams, _SE_InfluenceColor;
+        float _SE_FirstPerson;
+
+        // Terrain.shader's border line at a blade's root, as color * w + rgb (its two lerps and glows folded together)
+        half4 SE_BladeTerritory(float3 root)
+        {
+            half4 t = half4(0, 0, 0, 1);
+            if (_SE_TerritoryParams.x < .5 || _SE_FirstPerson > .5) return t;
+            float camDist = unity_OrthoParams.w > .5 ? unity_OrthoParams.y / .36 : SE_ViewDistance(root);
+            float width = clamp(camDist * .0045, .045, .40);
+            half zoom = lerp(.30h, 1.0h, smoothstep(6.0h, 32.0h, (half)camDist));
+            float2 uv = SE_MapUV(root);
+            half4 tt = SAMPLE_TEXTURE2D_LOD(_SE_TerritoryTex, sampler_SE_TerritoryTex, uv, 0);
+            if (tt.a > .004h)
+            {
+                float d = (tt.a - .5) * 2.0 * _SE_TerritoryParams.y;
+                half edge = 1.0h - smoothstep(0.0h, (half)width, (half)abs(d));
+                half inner = d > 0 ? (half)exp(-d / (width * 7.0)) : 0.0h;
+                half pulse = .88h + .12h * (half)sin(_Time.y * 1.3 - d * 2.0);
+                half3 team = SRGBToLinear(tt.rgb);
+                half k = edge * .30h * zoom;
+                t = half4(team * .55h * k + team * (edge * .32h * pulse + inner * .07h) * zoom, 1.0h - k);
+            }
+            if (_SE_InfluenceParams.x > .001)
+            {
+                half inf = SAMPLE_TEXTURE2D_LOD(_SE_InfluenceTex, sampler_SE_TerritoryTex, uv, 0).r;
+                if (inf > .004h && inf < .996h)
+                {
+                    float d = (inf - .5) * 2.0 * _SE_InfluenceParams.y;
+                    half edge = 1.0h - smoothstep(0.0h, (half)width, (half)abs(d));
+                    half pulse = .88h + .12h * (half)sin(_Time.y * 1.3 - d * 2.0);
+                    half3 team = SRGBToLinear((half3)_SE_InfluenceColor.rgb);
+                    half ks = (half)saturate(_SE_InfluenceParams.x);
+                    half k = edge * .30h * zoom * ks;
+                    t.rgb = t.rgb * (1.0h - k) + team * .55h * k + team * (edge * .32h * pulse) * zoom * ks;
+                    t.a *= 1.0h - k;
+                }
+            }
+            return t;
+        }
 
         struct SEBladeVertex
         {
@@ -121,6 +165,7 @@ Shader "SE/GrassBlade"
                 half3 sun : TEXCOORD1;    // direct sun before its shadow
                 half3 rest : TEXCOORD2;   // ambient, effect lights
                 float fogCoord : TEXCOORD3;
+                half4 territory : TEXCOORD4;   // the border line: color * w + rgb
             };
 
             Varyings vert(Attributes v, uint iid : SV_InstanceID)
@@ -150,6 +195,7 @@ Shader "SE/GrassBlade"
                 half3 rest = SE_Ambient(n);
                 if (_SE_FxLightCount > 0) rest += SE_FxLights(b.positionWS, n);
                 o.rest = b.albedo * rest;
+                o.territory = SE_BladeTerritory(b.root);
                 return o;
             }
 
@@ -158,6 +204,7 @@ Shader "SE/GrassBlade"
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
                 Light ml = GetMainLight(shadowCoord);
                 half3 color = i.rest + i.sun * (ml.shadowAttenuation * ml.distanceAttenuation);
+                color = color * i.territory.a + i.territory.rgb;
                 color = clamp(color, 0, 4);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);
             }

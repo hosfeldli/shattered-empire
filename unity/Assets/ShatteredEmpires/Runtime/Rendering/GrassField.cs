@@ -144,6 +144,8 @@ namespace SE.Runtime.Rendering
         static readonly int ClockId = Shader.PropertyToID("_Clock"), LookId = Shader.PropertyToID("_Look"), MasksId = Shader.PropertyToID("_Masks"), PeriodId = Shader.PropertyToID("_Period");
         static readonly int BlightParamsId = Shader.PropertyToID("_BlightParams"), TrampleWinId = Shader.PropertyToID("_TrampleWin"), PushersId = Shader.PropertyToID("_Pushers"), PusherCountId = Shader.PropertyToID("_PusherCount");
         static readonly int HRangeId = Shader.PropertyToID("_HRange");
+        static readonly int WxPrevId = Shader.PropertyToID("_SE_WxPrev"), WxNextId = Shader.PropertyToID("_SE_WxNext"), WxPrev2Id = Shader.PropertyToID("_SE_WxPrev2"), WxNext2Id = Shader.PropertyToID("_SE_WxNext2");
+        static readonly int WxParamsId = Shader.PropertyToID("_SE_WxParams"), WxScaleId = Shader.PropertyToID("_SE_WxScale"), WxAdvectId = Shader.PropertyToID("_SE_WxAdvect");
         static readonly int CountsId = Shader.PropertyToID("_Counts"), DiagId = Shader.PropertyToID("_Diag"), SunId = Shader.PropertyToID("_Sun"), TussockId = Shader.PropertyToID("_Tussock");
         static readonly int ShiftId = Shader.PropertyToID("_Shift"), ClumpId = Shader.PropertyToID("_Clump"), MapResId = Shader.PropertyToID("_MapRes");
         static readonly int TrampleInId = Shader.PropertyToID("_TrampleIn"), TrampleOutId = Shader.PropertyToID("_TrampleOut"), StampsId = Shader.PropertyToID("_Stamps");
@@ -434,6 +436,15 @@ namespace SE.Runtime.Rendering
                 cs.SetTexture(kGenerate, BaseGroundTexId, Tex(Shader.GetGlobalTexture(BaseGroundTexId), Texture2D.blackTexture));
                 cs.SetTexture(kGenerate, BlightTexId, Tex(Shader.GetGlobalTexture(BlightTexId), Texture2D.blackTexture));
                 cs.SetTexture(kGenerate, ReliefTexId, Tex(Shader.GetGlobalTexture(ReliefTexId), Texture2D.blackTexture));
+                // the weather's lying snow (WeatherField.cs); off (z 0) until a weather field is set
+                var wxPrev2 = Shader.GetGlobalTexture(WxPrev2Id);
+                cs.SetTexture(kGenerate, WxPrevId, Tex(Shader.GetGlobalTexture(WxPrevId), Texture2D.blackTexture));
+                cs.SetTexture(kGenerate, WxNextId, Tex(Shader.GetGlobalTexture(WxNextId), Texture2D.blackTexture));
+                cs.SetTexture(kGenerate, WxPrev2Id, Tex(wxPrev2, Texture2D.blackTexture));
+                cs.SetTexture(kGenerate, WxNext2Id, Tex(Shader.GetGlobalTexture(WxNext2Id), Texture2D.blackTexture));
+                cs.SetVector(WxParamsId, wxPrev2 != null ? Shader.GetGlobalVector(WxParamsId) : Vector4.zero);
+                cs.SetVector(WxScaleId, Shader.GetGlobalVector(WxScaleId));
+                cs.SetVector(WxAdvectId, Shader.GetGlobalVector(WxAdvectId));
                 cs.SetBuffer(kGenerate, TrampleInId, trample ? (trampleFlip ? trampleB : trampleA) : tIn);
                 cs.SetVector(CamId, new Vector4(camPos.x, camPos.y, camPos.z, eyeOffset));
                 cs.SetVectorArray(PlanesId, planeVectors);
