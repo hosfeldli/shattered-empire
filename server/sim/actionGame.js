@@ -820,7 +820,9 @@ export class ActionGame extends Game {
     // Pass 7 diagnostics: telemetry sub-timings (game.tm is the probe's read-only sink; absent in tests and benches)
     const tm = this.tm, t0 = tm ? performance.now() : 0;
     for (const source of this.units.values()) this.revealSource(source, teams, recs, gen);
-    for (const source of this.buildings.values()) this.revealSource(source, teams, recs, gen);
+    // fb/defpass2 (user rule): a construction site grants no vision until it is finished (a stamp it had is taken off
+    // below with the other stale sources); its owner and allies still see it as their own structure (sees)
+    for (const source of this.buildings.values()) if (source.done) this.revealSource(source, teams, recs, gen);
     for (const s of this.sites) if (s.owner >= 0) {
       const team = this.civs[s.owner]?.team;
       if (!teams.get(team)) continue;

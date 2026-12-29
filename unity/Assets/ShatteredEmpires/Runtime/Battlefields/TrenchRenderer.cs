@@ -50,9 +50,13 @@ namespace SE.Runtime.Battlefields
 
         // trenches agent 2026-12-13: the cut reads as a dark slot between lighter spoil banks (the walls behind the
         // revetment are wet dark earth; the timber, sheet, bags and duckboards are Blender Fw_* instances on the atlas)
-        static readonly float3 Mud = new float3(.16f, .125f, .09f), Board = new float3(.20f, .16f, .115f), StepEarth = new float3(.19f, .15f, .11f);
+        static readonly float3 Board = new float3(.20f, .16f, .115f), StepEarth = new float3(.19f, .15f, .11f);
+        // fb/defpass2: a darker slot under a paler, fresh-spoil crest, so the line reads at command zoom (-perf-off trench2: as before)
+        static float3 Mud => PerfFlags.OffTrench2 ? new float3(.16f, .125f, .09f) : new float3(.115f, .09f, .065f);
         static readonly float3 RevetFoot = new float3(.11f, .085f, .065f), RevetTop = new float3(.17f, .135f, .10f);
-        static readonly float3 Crest = new float3(.34f, .275f, .195f), CrestOut = new float3(.31f, .25f, .175f), Toe = new float3(.26f, .235f, .165f);
+        static readonly float3 Toe = new float3(.26f, .235f, .165f);
+        static float3 Crest => PerfFlags.OffTrench2 ? new float3(.34f, .275f, .195f) : new float3(.42f, .345f, .245f);
+        static float3 CrestOut => PerfFlags.OffTrench2 ? new float3(.31f, .25f, .175f) : new float3(.37f, .30f, .21f);
         static readonly float3 Concrete = new float3(.46f, .45f, .42f);
         static readonly float3 Steel = new float3(.29f, .30f, .29f);
 
@@ -1333,7 +1337,8 @@ namespace SE.Runtime.Battlefields
                     // sandbags on the crest: every bay in front (continuous on a reinforced line), every third behind
                     if ((front || k % 3 == 1) && !nest && sl < .3f && Hash(curSeed * 43 + k, side + i * 9) > curDamage * .6f)
                     {
-                        float length = front ? (curReinforced ? .112f : .088f) : .062f;
+                        bool t2 = !PerfFlags.OffTrench2;   // fb/defpass2: a continuous front parapet, two courses high
+                        float length = front ? (curReinforced || t2 ? .112f : .088f) : .062f;
                         var mid = c + sv * ((WallTop + CrestOuter) * .5f - .006f);
                         var a = Center(arm, s - length * .5f) + sv * ((WallTop + CrestOuter) * .5f - .006f);
                         var b = Center(arm, s + length * .5f) + sv * ((WallTop + CrestOuter) * .5f - .006f);
@@ -1344,6 +1349,13 @@ namespace SE.Runtime.Battlefields
                             var run = b - a;
                             Item(Detail.Bags, new float3(mid.x, y, mid.y), math.atan2(run.x, run.y) + (wobble - .5f) * (.05f + curDamage * .3f), -math.atan2(hb - ha, length),
                                 (wobble - .5f) * curDamage * .3f, new float3(Kit * (front ? 1.05f : .9f), Kit * (front ? 1f : .8f), math.length(run) / .082f * Kit), tint * (.92f + .16f * wobble));
+                            if (t2 && front)
+                            {
+                                // the top course, set back a little toward the trench, the bags a shade paler (fresh)
+                                var top = mid - sv * .008f;
+                                Item(Detail.Bags, new float3(top.x, y + .011f, top.y), math.atan2(run.x, run.y) + (wobble - .5f) * .08f, -math.atan2(hb - ha, length), 0f,
+                                    new float3(Kit * .85f, Kit * .85f, math.length(run) / .082f * Kit * .94f), tint * (1.02f + .1f * wobble));
+                            }
                         }
                     }
                     // spoil heaps thrown up beyond the parados
@@ -1358,8 +1370,15 @@ namespace SE.Runtime.Battlefields
                         }
                     }
                     // the wire belt: straight out in front, beyond the reach of the traverses (gappy on earthworks)
-                    if (front && (curReinforced ? k % 2 == 0 : k % 3 == 1))
+                    bool belt2 = !PerfFlags.OffTrench2;   // fb/defpass2: an unbroken belt on its timber pickets
+                    if (front && (belt2 || (curReinforced ? k % 2 == 0 : k % 3 == 1)))
                     {
+                        if (belt2)
+                        {
+                            var pk = curP + arm.Dir * s + sv * (ToeFront + .065f + TrenchNetwork.ZigAmplitude);
+                            if (RoadGap(pk) >= .03f && !InOtherSlot(pk, i))
+                                Box(new float3(pk.x, MeshSurface(pk.x, pk.y) - .004f, pk.y), yaw, (wobble - .5f) * .2f, new float3(.006f, .05f, .006f), new float3(.30f, .23f, .15f));
+                        }
                         for (int row = 0; row < (curReinforced ? 2 : 1); row++)
                         {
                             var wire = curP + arm.Dir * (s + row * bay * .5f) + sv * (ToeFront + .065f + TrenchNetwork.ZigAmplitude + row * .07f);

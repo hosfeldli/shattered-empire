@@ -37,6 +37,7 @@ function legacyReveal(source, radius, buffer) {
 function legacyVisibility() {
   const out = g.civs.map((c) => ({ visible: new Uint8Array(c.visible.length), detect: new Uint8Array(c.detect.length) }));
   for (const source of [...g.units.values(), ...g.buildings.values()]) {
+    if (!source.isUnit && !source.done) continue;   // fb/defpass2: a construction site grants no vision until finished
     const own = g.civs[source.owner], d = source.isUnit ? ACTION_UNITS[source.type] : ACTION_BUILDINGS[source.type];
     let vision = d.vision || 5.1;
     if (!d.air && g.world.terr[source.tile] === T.HILLS) vision += 1.05;

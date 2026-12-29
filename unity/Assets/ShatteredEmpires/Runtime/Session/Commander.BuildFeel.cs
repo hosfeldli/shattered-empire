@@ -15,13 +15,14 @@ namespace SE.Runtime.Session
     /// defence needs no rotating in the usual case.</item>
     /// <item><b>Line snap:</b> near one of your field defences the ghost lines up beside it, one spacing along its row (up to
     /// three), facing the same way, with a guide line from the neighbour; Alt places freely.</item>
-    /// <item><b>Drag to place a line:</b> press, drag and release to lay a row of the armed defence at its spacing (up to 12),
+    /// <item><b>Ctrl+drag to place a line</b> (fb/defpass2: only with Ctrl held at the press): press, drag and release to lay a row of the armed defence at its spacing (up to 12),
     /// facing out from your base (or the way you rotated it). Each spot is checked by the server as the line moves (green
-    /// valid, red refused, amber waiting) and the cost of the row shows at the cursor; a plain click places one as before.</item>
+    /// valid, red refused, amber waiting) and the cost of the row shows at the cursor; a plain click places one at once, on the press.</item>
     /// <item><b>Feedback:</b> every accepted placement stamps the spot (a warm ring closing onto the footprint, the ghost
     /// "settling", CityRenderer.StampPlacement), with a thud and a puff of dust.</item>
     /// </list>
-    /// The click now lands on release (so a drag can start from it). -perf-off buildfeel: as before.
+    /// fb/defpass2 (user: placing on release is not okay): a plain click places on the press again; only a Ctrl press waits for
+    /// the release (a Ctrl+click without a drag places one there). -perf-off buildfeel: as before.
     /// </summary>
     public sealed partial class Commander
     {
@@ -144,7 +145,7 @@ namespace SE.Runtime.Session
             return true;
         }
 
-        /// <summary>A press with a field defence armed (PointMode): a click places on release, a drag lays a line.</summary>
+        /// <summary>A Ctrl press with a field defence armed (PointMode): a drag lays a line, a Ctrl+click places one on release.</summary>
         void FieldPressBegin()
         {
             if (FieldPreviewParcel == null) return;

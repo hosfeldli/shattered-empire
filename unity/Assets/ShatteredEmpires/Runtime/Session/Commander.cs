@@ -663,7 +663,7 @@ namespace SE.Runtime.Session
             }
             else if (Current == Mode.Target && TargetCommand != null && ProtocolDecoder.Str(TargetCommand["c"]) == "fieldBuild")
             {
-                if (BuildFeelOn) { FieldPressBegin(); return; }   // fb/buildfeel: placed on release, or a dragged line (Commander.BuildFeel.cs)
+                if (BuildFeelOn && InputFacade.Ctrl) { FieldPressBegin(); return; }   // fb/defpass2: Ctrl+drag lays a line (Commander.BuildFeel.cs); a plain click places at once
                 FieldBuildClick(time);   // Commander.Rings.cs: snapped like the ghost; Shift keeps the tool; ends on the server's yes
                 return;
             }
@@ -855,7 +855,7 @@ namespace SE.Runtime.Session
                 case Mode.Trench: return "Drag the trench line · blocked hexes are skipped · release to dig";
                 case Mode.Growth: return "Click where the city should grow";
                 case Mode.Rally: return "Click the rally point";
-                case Mode.Target: return TerrainBrushActive ? $"Drag to paint · {InputFacade.KeyLabel("brush_smaller")} {InputFacade.KeyLabel("brush_larger")} or Ctrl + wheel: brush size · PgUp PgDn or Alt + wheel: raise / lower height · release to order · Shift keeps the tool · Esc cancels" : PlacingDefense(out int inf) ? $"Click to place · past your ring of influence border ({inf} hexes beyond your territory) defenses cost ×{ProtocolDecoder.Float(session.Defs?["RULESET"]?["influence"]?["factor"], 3):0.#}" : "Click the target on the map";
+                case Mode.Target: return TerrainBrushActive ? $"Drag to paint · {InputFacade.KeyLabel("brush_smaller")} {InputFacade.KeyLabel("brush_larger")} or Ctrl + wheel: brush size · PgUp PgDn or Alt + wheel: raise / lower height · release to order · Shift keeps the tool · Esc cancels" : PlacingDefense(out int inf) ? $"Click to place · Ctrl+drag for a line · past your ring of influence border ({inf} hexes beyond your territory) defenses cost ×{ProtocolDecoder.Float(session.Defs?["RULESET"]?["influence"]?["factor"], 3):0.#}" : "Click the target on the map";
                 default: return "";
             }
         }
