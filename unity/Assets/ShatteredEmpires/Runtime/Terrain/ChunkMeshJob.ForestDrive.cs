@@ -32,6 +32,26 @@ namespace SE.Runtime.Landscape
             int mask = Tracks.IsCreated ? Tracks[local] : 0;
             if (mask == 0) return false;
             var p = new float2(HexMath.DxWrap(cx, x, Period, WrapFlag != 0), z - cz);
+            // a hex a track passes through (two worn edges, not side by side) is cut along the chord between the two edge
+            // midpoints, as WornTracks draws it; any other hex along each worn edge from the centre
+            int e1 = -1, e2 = -1, count = 0;
+            for (int d = 0; d < 6; d++) if (((mask >> (d * 2)) & 3) != 0) { count++; if (e1 < 0) e1 = d; else e2 = d; }
+            if (count == 2 && math.abs(e1 - e2) != 1 && math.abs(e1 - e2) != 5)
+            {
+                int l = math.min((mask >> (e1 * 2)) & 3, (mask >> (e2 * 2)) & 3);
+                int n1 = Nb[i * 6 + e1], n2 = Nb[i * 6 + e2];
+                if (l >= minLevel && n1 >= 0 && n2 >= 0)
+                {
+                    var m1 = new float2(HexMath.DxWrap(cx, HexMath.CenterX(n1, W), Period, WrapFlag != 0), HexMath.CenterZ(n1, W) - cz) * .5f;
+                    var m2 = new float2(HexMath.DxWrap(cx, HexMath.CenterX(n2, W), Period, WrapFlag != 0), HexMath.CenterZ(n2, W) - cz) * .5f;
+                    var ab = m2 - m1;
+                    float k = math.saturate(math.dot(p - m1, ab) / math.max(1e-5f, math.dot(ab, ab)));
+                    var off = p - (m1 + ab * k);
+                    float half = LaneHalf(l) * widthScale;
+                    if (math.dot(off, off) < half * half) { side = math.lengthsq(off) > 1e-6f ? math.normalize(off) : math.normalize(new float2(-ab.y, ab.x)); return true; }
+                }
+                return false;
+            }
             for (int d = 0; d < 6; d++)
             {
                 int l = (mask >> (d * 2)) & 3;

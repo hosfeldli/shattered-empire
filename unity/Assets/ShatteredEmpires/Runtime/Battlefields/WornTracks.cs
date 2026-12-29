@@ -138,29 +138,48 @@ namespace SE.Runtime.Battlefields
             foreach (var r in rows) if (r.Tile >= 0 && r.Tile < grid.N) masks[r.Tile] = (int)r.Value;
             foreach (var kv in masks)
             {
-                int t = kv.Key, mask = kv.Value, edges = 0, best = 0;
-                float cx = grid.CenterX(t), cz = grid.CenterZ(t);
+                int t = kv.Key, mask = kv.Value, edges = 0, best = 0, d1 = -1, d2 = -1;
+                var c = new float2(grid.CenterX(t), grid.CenterZ(t));
                 for (int d = 0; d < 6; d++)
                 {
                     int l = (mask >> (d * 2)) & 3;
                     if (l == 0) continue;
                     edges++; best = math.max(best, l);
-                    int n = grid.Neighbor(t, d);
-                    if (n < 0) continue;
-                    // each edge once: from the lower index (the other hex carries the same level), or if the other is unseen
-                    if (n < t && masks.ContainsKey(n)) continue;
-                    float nx = cx + grid.DxWrap(cx, grid.CenterX(n)), nz = grid.CenterZ(n);
-                    Edge(new float2(cx, cz), new float2(nx, nz), l);
+                    if (d1 < 0) d1 = d; else d2 = d;
                 }
-                if (edges >= 2 || best >= 2) Junction(cx, cz, best);
+                // each hex draws its own half of every worn edge (to the edge midpoint). A hex a track just passes through (two
+                // edges, not side by side) draws one chord between the two midpoints: oblique traffic reads as a straight track,
+                // not a zigzag through the hex centres (ChunkMeshJob.OnLane cuts the trees along the same line)
+                if (edges == 2 && Chord(d1, d2))
+                {
+                    int l = math.min((mask >> (d1 * 2)) & 3, (mask >> (d2 * 2)) & 3);
+                    Edge(Mid(t, c, d1), Mid(t, c, d2), math.max(l, 1), 2);
+                    continue;
+                }
+                for (int d = 0; d < 6; d++)
+                {
+                    int l = (mask >> (d * 2)) & 3;
+                    if (l != 0) Edge(c, Mid(t, c, d), l, 2);
+                }
+                if (edges >= 3 || best >= 2) Junction(c.x, c.y, best);
             }
+        }
+
+        /// <summary>Two worn edges of a hex make a through track (a chord) unless they are side by side (a sharp corner).</summary>
+        public static bool Chord(int d1, int d2) { int k = math.abs(d1 - d2); return k != 1 && k != 5; }
+
+        float2 Mid(int t, float2 c, int d)
+        {
+            var grid = world.Grid;
+            int n = grid.Neighbor(t, d);
+            if (n < 0) return c;
+            return c + new float2(grid.DxWrap(c.x, grid.CenterX(n)), grid.CenterZ(n) - c.y) * .5f;
         }
 
         static float Width(int l) => l >= 3 ? .74f : l == 2 ? .5f : .36f;
 
-        void Edge(float2 a, float2 b, int l)
+        void Edge(float2 a, float2 b, int l, int Segs)
         {
-            const int Segs = 3;
             var step = (b - a) / Segs;
             float len = math.length(step);
             if (len < 1e-4f) return;
