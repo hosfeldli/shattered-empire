@@ -456,7 +456,7 @@ Shader "SE/Foliage"
             {
                 SE_LensClip(i.positionWS, i.positionCS);
                 SE_FadeClip(i.impX.w, i.positionCS.xy);   // fb/treelook: the LOD crossfade
-                if (_Wind > .5 && _Wind < 1.5 && _Rock < .5) SE_CanopyCut(i.positionWS, i.positionCS.xy);   // fb/treelook: around the selected units
+                if (_Wind > .5 && _Wind < 1.5 && _Rock < .5) SE_CanopyCut(i.rootWS, i.vary.z, i.surface != 13u, i.positionCS.xy);   // fb/treelook: crowns hiding a selected unit (groundfix: per tree)
                 UNITY_BRANCH if (i.surface == 16u) return SE_ImpostorShade(i);
                 half3 n = (half3)normalize(i.normalWS);
                 bool rock = _Rock > .5;
@@ -683,16 +683,23 @@ Shader "SE/Foliage"
             #pragma fragment frag
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
-            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; };
+            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; nointerpolation float4 rootS : TEXCOORD2; };   // rootS: groundfix (canopy cut)
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n, root, s; float4 c;
                 DepthVaryings o;
+                o.rootS = 0;
                 if ((uint)v.surface.x == 16u || SE_FadeIncoming(instanceID)) { o.positionCS = float4(2, 2, 2, 1); o.uv = 0; o.surface = 0; return o; }   // fb/treelook
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, (uint)v.surface.x == 12u, p, n, c, root, s);
-                o.positionCS = SE_ShadowPositionCS(p, n); o.uv = v.uv; o.surface = (uint)v.surface.x; return o;
+                o.positionCS = SE_ShadowPositionCS(p, n); o.uv = v.uv; o.surface = (uint)v.surface.x; o.rootS = float4(root, s.y); return o;
             }
-            half4 frag(DepthVaryings i) : SV_Target { if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff); return 0; }
+            half4 frag(DepthVaryings i) : SV_Target
+            {
+                if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff);
+                // groundfix: a crown thinned over a selected unit casts the thinned shadow (SETreeLook.hlsl SE_CanopyCut)
+                if (_Wind > .5 && _Wind < 1.5 && _Rock < .5) SE_CanopyCut(i.rootS.xyz, i.rootS.w, i.surface != 13u, i.positionCS.xy);
+                return 0;
+            }
             ENDHLSL
         }
 
@@ -707,17 +714,17 @@ Shader "SE/Foliage"
             #pragma fragment frag
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
             struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; nointerpolation float2 cell : TEXCOORD2; float3 positionWS : TEXCOORD3;
-                float4 impUV : TEXCOORD4; nointerpolation float4 impW : TEXCOORD5; nointerpolation float fade : TEXCOORD6; };   // fb/treelook
+                float4 impUV : TEXCOORD4; nointerpolation float4 impW : TEXCOORD5; nointerpolation float fade : TEXCOORD6; nointerpolation float4 rootS : TEXCOORD7; };   // fb/treelook; rootS groundfix (canopy cut)
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n, root, s; float4 c;
                 DepthVaryings o;
-                o.impUV = 0; o.impW = 0; o.fade = SE_InstanceFade(instanceID);
+                o.impUV = 0; o.impW = 0; o.fade = SE_InstanceFade(instanceID); o.rootS = 0;
                 UNITY_BRANCH if ((uint)v.surface.x == 16u)
                 {
                     SEImp imp = SE_ImpostorSetup(instanceID, v.positionOS.xy);
                     SE_NatureTransform(instanceID, imp.positionOS, imp.viewOS, false, p, n, c, root, s);
-                    o.positionCS = TransformWorldToHClip(p); o.uv = imp.uvA; o.surface = 16u; o.cell = 0; o.positionWS = p; o.impUV = imp.uvBC; o.impW = imp.w; return o;
+                    o.positionCS = TransformWorldToHClip(p); o.uv = imp.uvA; o.surface = 16u; o.cell = 0; o.positionWS = p; o.impUV = imp.uvBC; o.impW = imp.w; o.rootS = float4(root, s.y); return o;
                 }
                 UNITY_BRANCH if (_Grass > .5)
                 {
@@ -726,13 +733,13 @@ Shader "SE/Foliage"
                     o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = 14u; o.cell = g.cell; o.positionWS = p; return o;
                 }
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, (uint)v.surface.x == 12u, p, n, c, root, s);
-                o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.cell = 0; o.positionWS = p; return o;
+                o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.cell = 0; o.positionWS = p; o.rootS = float4(root, s.y); return o;
             }
             half4 frag(DepthVaryings i) : SV_Target
             {
                 SE_LensClip(i.positionWS, i.positionCS);
                 SE_FadeClip(i.fade, i.positionCS.xy);   // fb/treelook
-                if (_Wind > .5 && _Wind < 1.5 && _Rock < .5) SE_CanopyCut(i.positionWS, i.positionCS.xy);
+                if (_Wind > .5 && _Wind < 1.5 && _Rock < .5) SE_CanopyCut(i.rootS.xyz, i.rootS.w, i.surface != 13u, i.positionCS.xy);
                 UNITY_BRANCH if (i.surface == 16u) { half4 data; clip(SE_ImpostorCoverage(SE_ImpostorSample(i.uv, i.impUV, i.impW, data).a) - .02h); return 0; }
                 if (i.surface == 14u) clip(SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, SE_GrassUV(i.uv, i.cell), ddx(i.uv) * .25, ddy(i.uv) * .25).a - (half)_Cutoff);
                 else if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff);

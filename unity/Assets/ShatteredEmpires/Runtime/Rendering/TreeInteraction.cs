@@ -21,6 +21,8 @@ namespace SE.Runtime.Rendering
         static readonly int FxId = Shader.PropertyToID("_SE_TreeFx");
         static readonly int ImpulseId = Shader.PropertyToID("_SE_TreeImpulse"), ImpulseKId = Shader.PropertyToID("_SE_TreeImpulseK");
         static readonly int PushId = Shader.PropertyToID("_SE_TreePush"), PushDirId = Shader.PropertyToID("_SE_TreePushDir"), CutId = Shader.PropertyToID("_SE_TreeCut");
+        static readonly int CutEyeId = Shader.PropertyToID("_SE_TreeCutEye"), CrownId = Shader.PropertyToID("_SE_TreeCrown");   // groundfix
+        static Mesh crownOf;
 
         struct Impulse { public Vector3 Pos; public float Start, Strength, Radius; }
         static readonly Impulse[] impulses = new Impulse[MaxImpulses];
@@ -60,7 +62,9 @@ namespace SE.Runtime.Rendering
             if (slot >= 0) pushDirCand[slot] = new Vector4(h.x, h.y, halfWidth, reachBehind);
         }
 
-        /// <summary>Dissolve the crowns between this Unity-space point (a selected unit) and the camera this frame.</summary>
+        /// <summary>Thin the crowns that hide this Unity-space point (a selected unit) of radius radius from the camera this frame
+        /// (groundfix: per tree, SETreeLook.hlsl SE_CanopyCut: only a crown the unit-to-eye ray passes through, its leaves dithered
+        /// to about half, trunk kept, its shadow thinned alike).</summary>
         public static void Cut(Vector3 unityPos, float radius)
         {
             if (PerfFlags.OffCanopyCut) return;
@@ -116,7 +120,19 @@ namespace SE.Runtime.Rendering
             pushN = cutN = 0;
             if (ni > 0) { Shader.SetGlobalVectorArray(ImpulseId, impulseArr); Shader.SetGlobalVectorArray(ImpulseKId, impulseKArr); }
             if (np > 0) { Shader.SetGlobalVectorArray(PushId, pushArr); Shader.SetGlobalVectorArray(PushDirId, pushDirArr); }
-            if (nc > 0) Shader.SetGlobalVectorArray(CutId, cutArr);
+            if (nc > 0)
+            {
+                Shader.SetGlobalVectorArray(CutId, cutArr);
+                Shader.SetGlobalVector(CutEyeId, eye);
+                // groundfix: the broadleaf model's crown (object space), for the per-tree test
+                var m = MeshKit.Deciduous;
+                if (m != null && m != crownOf)
+                {
+                    crownOf = m;
+                    var b = m.bounds;
+                    Shader.SetGlobalVector(CrownId, new Vector4(b.min.y + b.size.y * .36f, b.max.y, Mathf.Max(b.extents.x, b.extents.z), 0));
+                }
+            }
             Shader.SetGlobalVector(FxId, new Vector4(ni, np, nc, PerfFlags.OffTreeShape ? 0f : 1f));
         }
     }
