@@ -13,7 +13,7 @@ namespace SE.Runtime.UI
     /// Bottom-left, docked to the minimap: the slim Materials / Power / Units bars with
     /// their net rates (their left edges follow the bezel), the idle-units button, an all-production button, the local-view (Z) toggle, and the attack
     /// banner ("CINDERHOLD UNDER ATTACK · Space to jump") raised with a minimap ping on every new attack.
-    /// Bottom centre: the Build (B) and Terrain (T) buttons, which toggle workstream G's radial wheels
+    /// Bottom centre: the Defense (B) and Infrastructure (T) buttons, which toggle workstream G's radial wheels
     /// (Hud.Base.cs: ToggleBuildWheel / ToggleTerrainWheel, BuildWheelOpen / TerrainWheelOpen); the console, dock and
     /// selection panel are registered with G's RegisterWheelKeepOut so no wheel covers them. Everything is built
     /// once; text changes only when its value does; counts are refreshed four times a second.
@@ -96,7 +96,7 @@ namespace SE.Runtime.UI
             // bottom centre: Build · B and Infrastructure · T (fb/infra 2026-12-28: was Terrain)
             dock = UiKit.Fx(El("se-dock", root), "se-fx--cup");   // rises into place (centred by translate -50%)
             dock.pickingMode = PickingMode.Ignore;
-            dockBuild = DockButton("build", null, () => { if (DockBuildPressed != null) DockBuildPressed(); else ToggleBuildWheel(false); });
+            dockBuild = DockButton("defense", null, () => { if (DockBuildPressed != null) DockBuildPressed(); else ToggleBuildWheel(false); });
             dockTerrain = DockButton("infrastructure", null, () => { if (DockTerrainPressed != null) DockTerrainPressed(); else ToggleTerrainWheel(false); });
             // the wheels (G) keep clear of everything docked
             RegisterWheelKeepOut(console); RegisterWheelKeepOut(dock); RegisterWheelKeepOut(card);
@@ -171,9 +171,9 @@ namespace SE.Runtime.UI
             if (!action) { UiKit.HideNow(attackBanner); attackUntil = 0; }
             if (action)
             {
-                SetDockLabel(dockBuild, "Build · " + HudKey("build", "B"));
+                SetDockLabel(dockBuild, "Defense · " + HudKey("build", "B"));
                 SetDockLabel(dockTerrain, "Infrastructure · " + HudKey("terrain", "T"));
-                dockBuild.tooltip = "Build\nDefenses, trenches and Field Repair. Defenses and trenches can also go on neutral ground.";
+                dockBuild.tooltip = "Defense (" + HudKey("build", "B") + ")\nTrenches, watchtowers, bunkers, anti-armor, anti-air and artillery emplacements, Field Repair and sensor posts. Defenses and trenches can also go on neutral ground.";
                 dockTerrain.tooltip = "Infrastructure (" + HudKey("terrain", "T") + ")\nRoads (dirt, gravel, paved) and bridges (footbridge, timber trestle, steel girder) with a live preview, plus the earthworks brush (raise, lower, flatten, smooth) on the outer arc.";
                 zoomButton.tooltip = "Local view (" + HudKey("minimap_zoom", "Z") + ")\nCycle the minimap: whole map, the area around the camera, then a closer view.";
                 idleButton.tooltip = "Idle units (" + HudKey("idle_units", "F1") + ")\nSelects every idle unit and jumps to one; again for the next. Ctrl+" + HudKey("idle_units", "F1") + " selects without moving the camera.";

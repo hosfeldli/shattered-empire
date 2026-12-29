@@ -78,7 +78,7 @@
       "New upgrade effects you can see: reactive tiles blow off tanks, smoke screens bloom round armoured cars and over mortar targets, star shells drift down over the battlefield.",
       "The engineers' upgrade is Power Tools (they build and repair twice as fast), bought at the headquarters.",
       "Units you train now come out of their building's door: vehicles roll out of the bay under a rising shutter, squads file out of the barracks, aircraft taxi out of the hangar.",
-      "Each further Materials Processor or Energy Generator you own yields less: 100 %, 85 %, 72 %, 61 % and so on, never under 40 %. Levels still add +40 %. The build wheel shows what the next one adds.",
+      "Each further Materials Processor or Energy Generator you own yields less: 100 %, 85 %, 72 %, 61 % and so on, never under 40 %. Levels still add +40 %. The base wheel shows what the next one adds.",
       "Every infantry squad can now capture objectives, mortar crews and repair drone teams included. They still can't garrison buildings.",
       "Right-clicking an enemy or a base sends the whole selection there as one group that keeps closing in while the target is out of sight. Big groups no longer leave units behind, and orders onto unexplored sea or another island go to the nearest shore."
      ]
@@ -109,7 +109,7 @@
     {
      "type": "bullets",
      "items": [
-      "Infrastructure (T, formerly Terrain): roads and bridges moved here from the Build wheel, with the earthworks brush on the outer ring and a live ghost of what you plan, its cost, grade and build time.",
+      "Infrastructure (T, formerly Terrain): roads and bridges moved here from the Build wheel (now the Defense wheel), with the earthworks brush on the outer ring and a live ghost of what you plan, its cost, grade and build time.",
       "Roads in three qualities: dirt tracks, gravel roads and paved roads. Click a start and an end and the route follows easy grades and snaps to roads nearby, or drag a route.",
       "Bridges in three types: pontoon footbridges (infantry only), timber trestles (infantry and wheeled vehicles) and steel girder bridges (every unit). Hover a river and click.",
       "Rivers come in two kinds: shallow fords every unit wades (vehicles slowly) and deep rivers only infantry can swim. While Infrastructure is armed, or with Alt, rivers are marked red (deep) or green (ford).",
@@ -160,6 +160,7 @@
     {
      "type": "bullets",
      "items": [
+      "The Build wheel is now the Defense wheel (B, or the Defense button at the bottom centre): trenches, watchtowers, bunkers, anti-armor, anti-air and artillery emplacements, Field Repair and sensor posts.",
       "The base wheel: each unit's upgrade sits right beside it and one click starts it. The walls and centre gun moved to the circle buttons under the wheel. A new turret offers its three paths at once; an upgrade is one click.",
       "Selecting your base shows a small card in the bottom-right corner (tier, production, research, walls and turrets, threats, yield) instead of the large panel. It no longer flickers or pushes the wheel around.",
       "Match recap: \"Watch the match recap\" on the result screen plays a 45–90 s film of the match's real fighting, in chapters with captions, the AI's plans and army and economy graphs. When a match ends the whole map is revealed.",

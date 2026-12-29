@@ -7,7 +7,7 @@
    an enlarged centre circle that shows the hovered item's name, description and cost (no card below the
    wheel). Icons, counts and captions stay fully opaque on top. The open/close animation is driven in code
    through translate/scale/opacity (no transitions: no per-frame style work). The old pop-out pickers and the
-   bottom defense bar are gone (facilities are a sub-ring; defenses live on the Build wheel). */
+   bottom defense bar are gone (facilities are a sub-ring; defenses live on the Defense wheel). */
 .se-radial { position: absolute; }
 .se-radial-icon, .se-radial-hub-icon, .se-radial-arc-icon, .se-radial-lock { position: absolute; }
 /* queued count at the bottom of the item, under its green progress ring */
