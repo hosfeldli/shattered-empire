@@ -501,7 +501,7 @@ namespace SE.Runtime.Effects
             var foot = math.lerp(SmokeFoot, new float3(.30f, .29f, .28f), far);
             // fb/firelook: six-way lit, its foot glowing over the fire; born narrower (the low column stays thin near the ground)
             FireSmoke6(at, Wind * (.16f + R() * .08f) + new float3(0, .5f + R() * .2f * level, 0), (.16f + .10f * level) * (PerfFlags.OffFireSmoke6 ? 1f : .7f), (.45f + level * .45f) * math.lerp(1f, .8f, far),
-                (3.2f + R() * 2f) * math.lerp(1f, .7f, far), foot + g, SmokeTop + g, alpha, .3f, .12f, .65f * level * (1f - far), p.y);
+                (3.2f + R() * 2f) * math.lerp(1f, .7f, far), foot + g, SmokeTop + g, alpha, .3f, .12f, .3f * level * (1f - far), p.y);   // fb/firelook: less underglow (it browned the whole haze)
         }
 
         // ground that burnt out a moment ago: faint wisps and ember glints, near the view only

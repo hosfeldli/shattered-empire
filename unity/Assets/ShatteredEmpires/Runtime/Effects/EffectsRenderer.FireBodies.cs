@@ -21,7 +21,7 @@ namespace SE.Runtime.Effects
     /// </summary>
     public sealed partial class EffectsRenderer
     {
-        const int MaxBodies = 480, MaxBodyShells = 900;
+        const int MaxBodies = 480, MaxBodyShells = 1400;
 
         /// <summary>Kinds: 0 ground (low, wide: grass and litter, the front's band), 1 crown (a tree burning, from its foot up
         /// through its crown), 2 building seat, 3 smoulder, 4 hull (a burning vehicle or wreck).</summary>
@@ -98,17 +98,19 @@ namespace SE.Runtime.Effects
         void BodySmoke(in FireBody b, float dt)
         {
             if (b.Kind == BodyHull || b.Heat < .1f || ViewDistance > 70f) return;
-            float rate = b.Kind == BodyCrown ? .3f : b.Kind == BodySeat ? .55f : b.Kind == BodySmoulder ? .12f : .08f;
+            // about three times the flame's volume in smoke: a burning crown or building pours it out
+            float rate = b.Kind == BodyCrown ? .8f : b.Kind == BodySeat ? 1.2f : b.Kind == BodySmoulder ? .35f : .35f;
             if (R() > rate * b.Heat * dt * math.max(.4f, Intensity)) return;
             float dx = b.Pos.x - ViewFocus.x, dz = b.Pos.z - ViewFocus.z;
             if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
             if (dx * dx + dz * dz > ViewDistance * ViewDistance * 1.4f) return;
             bool dark = b.Kind == BodyCrown || b.Kind == BodySeat;
             float g = dark ? .07f + R() * .05f : .38f + R() * .08f;
-            float s = b.Radius * (dark ? .9f : .6f);
-            var top = b.Pos + new float3((R() - .5f) * b.Radius, b.Height * (.75f + .2f * b.Heat), (R() - .5f) * b.Radius);
-            FireSmoke6(top, Wind * .1f + new float3(0, .12f + .08f * R(), 0), s, s * .9f, 4f + R() * 2.5f,
-                new float3(g, g * .95f, g * .9f), new float3(.34f, .33f, .32f), (dark ? .3f : .16f) * (1f - .5f * FireFar), .5f, .03f, dark ? .5f * b.Heat : .1f, b.Pos.y);
+            float s = math.max(b.Radius, .12f) * (dark ? 1.3f : .9f);
+            var top = b.Pos + new float3((R() - .5f) * b.Radius, b.Height * (.8f + .2f * b.Heat), (R() - .5f) * b.Radius);
+            // a column, not a blanket: it climbs off the tips (hot smoke rises fast), spreads only a little, cools grey
+            FireSmoke6(top, Wind * .1f + new float3(0, .3f + .15f * R(), 0), s, s * 1.5f, 5f + R() * 2.5f,
+                new float3(g, g * .97f, g * .95f), new float3(.3f, .3f, .3f), (dark ? .32f : .18f) * (1f - .5f * FireFar), .45f, .05f, dark ? .2f * b.Heat : .05f, b.Pos.y);
         }
 
         void DrawBodies(Bounds bounds)
@@ -125,6 +127,9 @@ namespace SE.Runtime.Effects
                 }
             }
             if (bodyMaterial == null || !EnsureTongues()) return;
+            // the volume ends its own rays at the scene depth, so with the depth texture it needs no depth test (a trunk in the
+            // fire hides only the flame behind it)
+            bodyMaterial.SetFloat(ZTestId, Shader.GetGlobalFloat(SoftParticlesId) > .5f ? (float)CompareFunction.Always : (float)CompareFunction.LessEqual);
             int n = 0;
             for (int i = 0; i < bodyCount && n < MaxBodyShells - 2; i++)
             {
@@ -132,6 +137,19 @@ namespace SE.Runtime.Effects
                 if (b.Heat < .01f) continue;
                 var root = MapSpace.W(b.Pos);
                 if (wrapNow && periodNow > 0f) root.x += periodNow * math.round((camXNow - root.x) / periodNow);
+                // a wide low body (burning grass and litter, a smoulder bed): three narrower, taller tongues spread across it, so
+                // it reads as a ragged band of flames rather than one flat blob
+                if ((b.Kind == BodyGround || b.Kind == BodySmoulder) && b.Radius > b.Height * .8f && n < MaxBodyShells - 4)
+                {
+                    float a0 = b.Seed * 2.3f;
+                    var ax = new float3(math.cos(a0), 0, math.sin(a0));
+                    for (int k = -1; k <= 1; k++)
+                    {
+                        float hk = .75f + .5f * math.frac(b.Seed * (3.1f + k));
+                        bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root + ax * (k * b.Radius * .62f), math.max(b.Height * 1.5f, b.Radius * .9f) * hk), Params = new float4(b.Radius * .42f, b.Heat, b.Seed + k * 13.1f, b.Kind) };
+                    }
+                    continue;
+                }
                 bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root, b.Height), Params = new float4(b.Radius, b.Heat, b.Seed, b.Kind) };
                 // a crown or a big seat: a second, narrower and taller column off its axis, so no two outlines match
                 if (b.Kind == BodyCrown || b.Kind == BodySeat && b.Radius > .12f)
