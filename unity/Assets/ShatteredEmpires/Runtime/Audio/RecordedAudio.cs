@@ -34,6 +34,7 @@ namespace SE.Runtime.Audio
         static AudioClip Clip(string name)
         {
             var c = Resources.Load<AudioClip>("Workshop/Audio/" + name);
+            if (c == null && name.StartsWith("sc_", System.StringComparison.Ordinal)) c = Resources.Load<AudioClip>("Audio/Score/" + name);   // fb/music: the generated score
             return c != null ? c : Resources.Load<AudioClip>("Audio/Recorded/" + name);
         }
 
@@ -53,9 +54,13 @@ namespace SE.Runtime.Audio
             Shot("mg_far", "rifle_far_01", "rifle_far_02", "shotgun_far_01");
             Shot("autocannon", "cannon_01", "autocannon_burst", "heavy_rifle_01", "heavy_rifle_02");
             Shot("autocannon_far", "heavy_far_01", "heavy_far_02");
-            Shot("cannon", "cannon_02", "cannon_03", "cannon_01");
+            Shot("cannon", "cannon_02", "cannon_03", "cannon_01", "artillery_01", "artillery_02", "artillery_03");   // fb/music: + recorded guns
             Shot("cannon_far", "heavy_far_01", "heavy_far_02", "distant_blast");
-            Shot("launch", "blast_02");
+            Shot("launch", "rocket_01", "rocket_02", "rocket_03", "rocket_04");   // fb/music: rocket and missile launches (freesound)
+            if (!Shots.ContainsKey("launch")) Shot("launch", "blast_02");
+            Shot("flare", "flare_01", "flare_02");
+            Shot("far_boom", "far_boom_01", "far_boom_02", "far_boom_03", "far_boom_04", "far_boom_05");   // big events heard from afar, muffled
+            Shot("jet_pass", "jet_pass_01", "jet_pass_02");
             Shot("explosion", "blast_04", "blast_02", "mechanical_blast", "explosion_01", "explosion_02", "explosion_03", "explosion_04",
                 "explosion_05", "explosion_06", "explosion_07", "explosion_08", "explosion_09", "explosion_10");
             Shot("explosion_big", "blast_01", "blast_03", "explosion_04", "explosion_08");
@@ -68,16 +73,27 @@ namespace SE.Runtime.Audio
             Shot("gun_run", "gun_run_01", "gun_run_02");
             if (!Shots.ContainsKey("gun_run")) Shots["gun_run"] = new[] { AudioSynth.GunRun(0), AudioSynth.GunRun(1) };
             // R29 (2026-12-18): an incoming shell's whistle: a recording if one is added, otherwise synthesized
-            Shot("whistle", "whistle_01", "whistle_02");
+            Shot("whistle", "whistle_01", "whistle_02", "whistle_03", "whistle_04");
             if (!Shots.ContainsKey("whistle")) Shots["whistle"] = new[] { AudioSynth.ShellWhistle(0), AudioSynth.ShellWhistle(1) };
             // 2026-12-23 (repair drone team): its torch and its lift-off: recordings if added, otherwise synthesized (AudioSynth.Drone.cs)
-            Shot("weld", "weld_01", "weld_02");
+            Shot("weld", "weld_01", "weld_02", "cn_weld_01", "cn_weld_03");
+            // fb/music: building-site recordings replace the synthesized hammer and welder (AudioSynth.Construction.cs fills the rest)
+            Shot("cn_hammer", "cn_hammer_01", "cn_hammer_02", "cn_hammer_03", "cn_hammer_04", "cn_hammer_05");
+            Shot("cn_weld", "cn_weld_01", "cn_weld_02", "cn_weld_03");
+            // the Mire's creatures: recordings that HordeAudio.Register mixes with its synthesized calls
+            Shot("blight_screech", "mire_screech_01", "mire_screech_02", "mire_screech_03");
+            Shot("blight_growl", "mire_growl_01", "mire_growl_02", "mire_growl_03", "mire_growl_04");
+            Shot("blight_spit", "mire_hiss_01", "mire_hiss_02");
+            // stingers from the generated score
+            foreach (var sting in new[] { "victory", "defeat", "wave", "breach", "captured" })
+                Shot("sting_" + sting, sting == "victory" || sting == "defeat" ? "sc_" + sting : "sc_sting_" + sting);
             if (!Shots.ContainsKey("weld")) Shots["weld"] = new[] { AudioSynth.Weld(0), AudioSynth.Weld(1), AudioSynth.Weld(2) };
             Shot("drone_launch", "drone_launch_01");
             if (!Shots.ContainsKey("drone_launch")) Shots["drone_launch"] = new[] { AudioSynth.DroneLaunch(0), AudioSynth.DroneLaunch(1) };
             // fb/polishmove (jank 29): the men's cheer when their side takes a site: a recording if one is added, otherwise synthesized (AudioSynth.Cheer.cs)
             Shot("cheer", "cheer_01", "cheer_02");
-            if (!Shots.ContainsKey("cheer")) Shots["cheer"] = new[] { AudioSynth.Cheer(0), AudioSynth.Cheer(1) };
+            // fb/music: a recorded cheer (3 Men Cheering, CC0) alongside the synthesized squad cheers
+            Shots["cheer"] = Shots.TryGetValue("cheer", out var cheers) ? new[] { cheers[0], cheers[cheers.Length - 1], AudioSynth.Cheer(0), AudioSynth.Cheer(1) } : new[] { AudioSynth.Cheer(0), AudioSynth.Cheer(1) };
             Shot("pickup", "pickup_01"); Shot("energy", "energy_01");
             Shot("siren", "siren_01"); Shot("distant_blast", "distant_blast");
             Shot("collapse", "debris_01", "debris_02", "rumble_02");
@@ -109,10 +125,10 @@ namespace SE.Runtime.Audio
             Shot("blight_worm_dive", "blight_worm_dive_0", "blight_worm_dive_1");
             Shot("blight_worm_erupt", "blight_worm_erupt_0", "blight_worm_erupt_1");
             foreach (var pair in new[] {
-                ("tank", "engine_tank"), ("truck", "engine_truck"), ("jet", "engine_jet"), ("rotor", "engine_rotor"),
+                ("tank", "engine_tank"), ("truck", "engine_truck"), ("jet", "engine_jet"), ("rotor", "engine_rotor"), ("rotor", "engine_rotor_02"),
                 ("drone", "engine_rotor"), ("wind", "amb_wind"), ("rain", "amb_rain"), ("river", "amb_river"),
                 ("nature", "amb_forest"), ("industry", "amb_industry"), ("music_calm", "music_calm"), ("music_combat", "music_combat"), ("music_intro", "music_intro"), ("music_menu", "music_menu"),
-                ("city", "amb_city"), ("construction", "amb_construction"), ("river_close", "amb_river_close"), ("tracks", "tracks_detail"), ("fire", "amb_fire"),
+                ("city", "amb_city"), ("construction", "amb_construction"), ("river_close", "amb_river_close"), ("tracks", "tracks_detail"), ("tracks", "tracks_01"), ("battle", "amb_battle"), ("birds", "amb_birds"), ("music_menu_main", "sc_menu_theme"), ("fire", "amb_fire"),
                 ("dread", "amb_dread"), ("wind_high", "amb_wind_high"), ("storm", "amb_wind_storm"), ("rain_heavy", "amb_rain_heavy"),
                 ("fire_large", "amb_fire_large"), ("coast", "amb_coast"), ("stream", "amb_stream"),
                 ("bc_breath_calm", "bc_breath_calm"), ("bc_breath_hard", "bc_breath_hard"), ("blight_swarm_far", "blight_swarm_far"), ("blight_swarm_near", "blight_swarm_near") })
@@ -130,6 +146,16 @@ namespace SE.Runtime.Audio
             List("combat", "music_combat", "music_battlefield", "music_battle_begins", "music_blood_steel", "music_incursion", "music_last_stand");
             List("menu", "music_at_the_gates", "music_menu", "music_wasteland_menu", "music_intro");   // fb/titlescreen: the trailer score joins the title rotation
             List("dread", "music_dread", "music_tension_high", "music_ominous");
+            // fb/music: the generated adaptive score (Audio/Score, ACE-Step 1.5): each layer's keepers (sc_<key>, sc_<key>_b)
+            foreach (var layer in new[] { "calm_plains", "calm_forest", "calm_highland", "calm_frost", "calm_ash", "calm_home", "tension",
+                "battle_low", "battle_med", "battle_high", "mire_calm", "mire_tension", "mire_battle", "recap", "menu_theme" })
+                List("sc_" + layer, "sc_" + layer, "sc_" + layer + "_b");
+            if (Playlists.TryGetValue("sc_menu_theme", out var themes))
+            {
+                var menu = new List<AudioClip>(themes);
+                if (Playlists.TryGetValue("menu", out var old)) menu.AddRange(old);
+                Playlists["menu"] = menu.ToArray();
+            }
         }
     }
 }

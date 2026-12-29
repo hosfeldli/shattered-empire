@@ -1,0 +1,1875 @@
+{
+ "generator": {
+  "model": "ACE-Step 1.5 (acestep-v15-sft DiT, MIT licence), DiT-only (no planning LM)",
+  "tool": "tools/music/acestep_generate.py"
+ },
+ "tracks": {
+  "menu_theme": {
+   "caption": "grim heroic main theme, slow french horn melody over low strings, distant snare rolls, timpani swells, brass chorale climax, melancholy and proud, military",
+   "bpm": 72,
+   "key_scale": "D minor",
+   "target_lufs": -16,
+   "candidates": [
+    {
+     "file": "menu_theme__1037.flac",
+     "seed": 1037,
+     "took_s": 101.1,
+     "I": -13.9,
+     "LRA": 7,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.656,
+      "mid": 0.323,
+      "high": 0.021
+     },
+     "longestSilence": 7.6000000000000005,
+     "loop": {
+      "start": 0,
+      "end": 60,
+      "seconds": 60,
+      "crossfade": 3.33,
+      "seamDistance": 0.439,
+      "seamDb": 0.75,
+      "sampleJump": 0.0066
+     },
+     "penalty": 1.316,
+     "notes": [],
+     "kept": "sc_menu_theme",
+     "final": {
+      "I": -16,
+      "LRA": 10.3,
+      "TP": -1.3,
+      "bytes": 882672,
+      "gainDb": -1.2
+     }
+    },
+    {
+     "file": "menu_theme__1000.flac",
+     "seed": 1000,
+     "took_s": 105.7,
+     "I": -13.5,
+     "LRA": 8.4,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.464,
+      "mid": 0.464,
+      "high": 0.071
+     },
+     "longestSilence": 2.95,
+     "loop": {
+      "start": 3.333,
+      "end": 93.333,
+      "seconds": 90,
+      "crossfade": 3.33,
+      "seamDistance": 0.734,
+      "seamDb": 2.34,
+      "sampleJump": 0.0195
+     },
+     "penalty": 2.202,
+     "notes": [],
+     "kept": "sc_menu_theme_b",
+     "final": {
+      "I": -16.1,
+      "LRA": 8.4,
+      "TP": -2.8,
+      "bytes": 1474432,
+      "gainDb": -2.5
+     }
+    },
+    {
+     "file": "menu_theme__1074.flac",
+     "seed": 1074,
+     "took_s": 100.1,
+     "I": -15.3,
+     "LRA": 12.3,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.644,
+      "mid": 0.323,
+      "high": 0.033
+     },
+     "longestSilence": 3.6500000000000004,
+     "loop": {
+      "start": 3.333,
+      "end": 63.333,
+      "seconds": 60,
+      "crossfade": 3.33,
+      "seamDistance": 1.051,
+      "seamDb": 3.44,
+      "sampleJump": 0.0041
+     },
+     "penalty": 3.654,
+     "notes": [
+      "seam level jump 3.4 dB (100 ms)"
+     ]
+    }
+   ]
+  },
+  "calm_plains": {
+   "caption": "quiet pastoral ambient orchestral, solo cello and soft piano, sustained strings pad, open wide fields, wind, uneasy calm before war, sparse",
+   "bpm": 76,
+   "key_scale": "A minor",
+   "target_lufs": -19,
+   "candidates": [
+    {
+     "file": "calm_plains__1037.flac",
+     "seed": 1037,
+     "took_s": 88.5,
+     "I": -13.7,
+     "LRA": 8.3,
+     "TP": 0,
+     "clip": 2,
+     "bands": {
+      "low": 0.501,
+      "mid": 0.481,
+      "high": 0.018
+     },
+     "longestSilence": 1.9000000000000001,
+     "loop": {
+      "start": 3.158,
+      "end": 60,
+      "seconds": 56.84,
+      "crossfade": 3.16,
+      "seamDistance": 0.427,
+      "seamDb": 0.25,
+      "sampleJump": 0.0096
+     },
+     "penalty": 1.284,
+     "notes": [
+      "2 clipped samples"
+     ],
+     "kept": "sc_calm_plains",
+     "final": {
+      "I": -19.1,
+      "LRA": 10.2,
+      "TP": -5.3,
+      "bytes": 846662,
+      "gainDb": -5
+     }
+    },
+    {
+     "file": "calm_plains__1000.flac",
+     "seed": 1000,
+     "took_s": 92.7,
+     "I": -14,
+     "LRA": 10.7,
+     "TP": -0.2,
+     "clip": 0,
+     "bands": {
+      "low": 0.29,
+      "mid": 0.618,
+      "high": 0.092
+     },
+     "longestSilence": 4,
+     "loop": {
+      "start": 3.158,
+      "end": 72.632,
+      "seconds": 69.47,
+      "crossfade": 3.16,
+      "seamDistance": 0.57,
+      "seamDb": 0.22,
+      "sampleJump": 0.0319
+     },
+     "penalty": 1.709,
+     "notes": [],
+     "kept": "sc_calm_plains_b",
+     "final": {
+      "I": -19.1,
+      "LRA": 10.3,
+      "TP": -5.1,
+      "bytes": 1087592,
+      "gainDb": -4.2
+     }
+    },
+    {
+     "file": "calm_plains__1074.flac",
+     "seed": 1074,
+     "took_s": 89.4,
+     "I": -14.7,
+     "LRA": 14.8,
+     "TP": -0.6,
+     "clip": 0,
+     "bands": {
+      "low": 0.601,
+      "mid": 0.378,
+      "high": 0.022
+     },
+     "longestSilence": 1.6500000000000001,
+     "loop": {
+      "start": 3.158,
+      "end": 60,
+      "seconds": 56.84,
+      "crossfade": 3.16,
+      "seamDistance": 0.599,
+      "seamDb": 0.88,
+      "sampleJump": 0.0019
+     },
+     "penalty": 2.071,
+     "notes": [
+      "seam level jump 4.9 dB (1 s)"
+     ]
+    }
+   ]
+  },
+  "calm_forest": {
+   "caption": "dark forest ambient, low woodwinds, harp arpeggios, muted strings, mysterious and still, distant horn calls, sparse and atmospheric",
+   "bpm": 70,
+   "key_scale": "E minor",
+   "target_lufs": -19,
+   "candidates": [
+    {
+     "file": "calm_forest__1037.flac",
+     "seed": 1037,
+     "took_s": 89,
+     "I": -13.4,
+     "LRA": 11.7,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.56,
+      "mid": 0.427,
+      "high": 0.013
+     },
+     "longestSilence": 1.25,
+     "loop": {
+      "start": 10.286,
+      "end": 89.143,
+      "seconds": 78.86,
+      "crossfade": 3.43,
+      "seamDistance": 0.4,
+      "seamDb": 0.97,
+      "sampleJump": 0.0216
+     },
+     "penalty": 1.202,
+     "notes": [
+      "1 clipped samples"
+     ],
+     "kept": "sc_calm_forest",
+     "final": {
+      "I": -19,
+      "LRA": 12.6,
+      "TP": -5.9,
+      "bytes": 1224334,
+      "gainDb": -5.7
+     }
+    },
+    {
+     "file": "calm_forest__1000.flac",
+     "seed": 1000,
+     "took_s": 92.7,
+     "I": -14.5,
+     "LRA": 11.3,
+     "TP": -1.9,
+     "clip": 0,
+     "bands": {
+      "low": 0.174,
+      "mid": 0.696,
+      "high": 0.129
+     },
+     "longestSilence": 3.75,
+     "loop": {
+      "start": 3.429,
+      "end": 89.143,
+      "seconds": 85.71,
+      "crossfade": 3.43,
+      "seamDistance": 0.58,
+      "seamDb": 0.4,
+      "sampleJump": 0.0285
+     },
+     "penalty": 1.74,
+     "notes": []
+    },
+    {
+     "file": "calm_forest__1074.flac",
+     "seed": 1074,
+     "took_s": 89.7,
+     "I": -14.7,
+     "LRA": 11,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.567,
+      "mid": 0.405,
+      "high": 0.027
+     },
+     "longestSilence": 1.6500000000000001,
+     "loop": {
+      "start": 3.429,
+      "end": 61.714,
+      "seconds": 58.29,
+      "crossfade": 3.43,
+      "seamDistance": 0.73,
+      "seamDb": 7.32,
+      "sampleJump": 0.0147
+     },
+     "penalty": 3.605,
+     "notes": [
+      "1 clipped samples",
+      "seam level jump 7.3 dB (100 ms)",
+      "seam level jump 7.0 dB (1 s)"
+     ]
+    }
+   ]
+  },
+  "calm_highland": {
+   "caption": "cold mountain highland ambient, lone horn over drones, deep low strings, sparse frame drum, vast and lonely, cinematic",
+   "bpm": 66,
+   "key_scale": "D minor",
+   "target_lufs": -19,
+   "candidates": [
+    {
+     "file": "calm_highland__1000.flac",
+     "seed": 1000,
+     "took_s": 89.7,
+     "I": -14.2,
+     "LRA": 9.6,
+     "TP": -1.8,
+     "clip": 0,
+     "bands": {
+      "low": 0.181,
+      "mid": 0.672,
+      "high": 0.147
+     },
+     "longestSilence": 3.9000000000000004,
+     "loop": {
+      "start": 7.273,
+      "end": 87.273,
+      "seconds": 80,
+      "crossfade": 3.64,
+      "seamDistance": 0.413,
+      "seamDb": 0.91,
+      "sampleJump": 0.042
+     },
+     "penalty": 1.24,
+     "notes": [],
+     "kept": "sc_calm_highland",
+     "final": {
+      "I": -19.1,
+      "LRA": 8.9,
+      "TP": -7.2,
+      "bytes": 1346121,
+      "gainDb": -5.2
+     }
+    },
+    {
+     "file": "calm_highland__1037.flac",
+     "seed": 1037,
+     "took_s": 89.8,
+     "I": -14.1,
+     "LRA": 5.5,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.823,
+      "mid": 0.17,
+      "high": 0.007
+     },
+     "longestSilence": 1.9500000000000002,
+     "loop": {
+      "start": 3.636,
+      "end": 69.091,
+      "seconds": 65.45,
+      "crossfade": 3.64,
+      "seamDistance": 0.358,
+      "seamDb": 3.71,
+      "sampleJump": 0.0036
+     },
+     "penalty": 1.574,
+     "notes": [
+      "seam level jump 3.7 dB (100 ms)"
+     ]
+    },
+    {
+     "file": "calm_highland__1074.flac",
+     "seed": 1074,
+     "took_s": 89.5,
+     "I": -14.4,
+     "LRA": 6.4,
+     "TP": -0.2,
+     "clip": 0,
+     "bands": {
+      "low": 0.711,
+      "mid": 0.269,
+      "high": 0.019
+     },
+     "longestSilence": 1.9000000000000001,
+     "loop": {
+      "start": 3.636,
+      "end": 61.818,
+      "seconds": 58.18,
+      "crossfade": 3.64,
+      "seamDistance": 0.603,
+      "seamDb": 0.31,
+      "sampleJump": 0.0104
+     },
+     "penalty": 1.808,
+     "notes": []
+    }
+   ]
+  },
+  "calm_frost": {
+   "caption": "frozen winter wasteland ambient, glassy high strings, celesta, deep sub drones, bleak and silent, slow evolving pads",
+   "bpm": 64,
+   "key_scale": "B minor",
+   "target_lufs": -19,
+   "candidates": [
+    {
+     "file": "calm_frost__1074.flac",
+     "seed": 1074,
+     "took_s": 89.8,
+     "I": -14.6,
+     "LRA": 10,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.682,
+      "mid": 0.299,
+      "high": 0.019
+     },
+     "longestSilence": 1.6500000000000001,
+     "loop": {
+      "start": 3.75,
+      "end": 60,
+      "seconds": 56.25,
+      "crossfade": 3.75,
+      "seamDistance": 0.608,
+      "seamDb": 1.95,
+      "sampleJump": 0.0063
+     },
+     "penalty": 2.249,
+     "notes": [
+      "seam level jump 5.4 dB (1 s)"
+     ],
+     "kept": "sc_calm_frost",
+     "final": {
+      "I": -19.1,
+      "LRA": 4.4,
+      "TP": -3.7,
+      "bytes": 874961,
+      "gainDb": -1.7
+     }
+    },
+    {
+     "file": "calm_frost__1037.flac",
+     "seed": 1037,
+     "took_s": 88.4,
+     "I": -12.7,
+     "LRA": 6.4,
+     "TP": -0.1,
+     "clip": 0,
+     "bands": {
+      "low": 0.705,
+      "mid": 0.287,
+      "high": 0.007
+     },
+     "longestSilence": 1.4500000000000002,
+     "loop": {
+      "start": 7.5,
+      "end": 82.5,
+      "seconds": 75,
+      "crossfade": 3.75,
+      "seamDistance": 0.332,
+      "seamDb": 9.42,
+      "sampleJump": 0.0093
+     },
+     "penalty": 2.727,
+     "notes": [
+      "seam level jump 9.4 dB (100 ms)",
+      "seam level jump 8.1 dB (1 s)"
+     ]
+    },
+    {
+     "file": "calm_frost__1000.flac",
+     "seed": 1000,
+     "took_s": 89.7,
+     "I": -14.7,
+     "LRA": 12.2,
+     "TP": -2.1,
+     "clip": 0,
+     "bands": {
+      "low": 0.467,
+      "mid": 0.437,
+      "high": 0.097
+     },
+     "longestSilence": 3.75,
+     "loop": {
+      "start": 3.75,
+      "end": 78.75,
+      "seconds": 75,
+      "crossfade": 3.75,
+      "seamDistance": 1.045,
+      "seamDb": 1.21,
+      "sampleJump": 0.0003
+     },
+     "penalty": 3.135,
+     "notes": []
+    }
+   ]
+  },
+  "calm_ash": {
+   "caption": "scorched volcanic ash plains ambient, low brass drones, metallic textures, slow rumbling timpani, ominous heat, cinematic dark ambient",
+   "bpm": 68,
+   "key_scale": "C minor",
+   "target_lufs": -19,
+   "candidates": [
+    {
+     "file": "calm_ash__1037.flac",
+     "seed": 1037,
+     "took_s": 88.9,
+     "I": -14.8,
+     "LRA": 6.9,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.836,
+      "mid": 0.157,
+      "high": 0.007
+     },
+     "longestSilence": 1.25,
+     "loop": {
+      "start": 7.059,
+      "end": 84.706,
+      "seconds": 77.65,
+      "crossfade": 3.53,
+      "seamDistance": 0.588,
+      "seamDb": 0.03,
+      "sampleJump": 0.0249
+     },
+     "penalty": 1.765,
+     "notes": [
+      "1 clipped samples"
+     ],
+     "kept": "sc_calm_ash",
+     "final": {
+      "I": -19,
+      "LRA": 9.5,
+      "TP": -4.7,
+      "bytes": 1101119,
+      "gainDb": -4.5
+     }
+    },
+    {
+     "file": "calm_ash__1000.flac",
+     "seed": 1000,
+     "took_s": 93.7,
+     "I": -12.7,
+     "LRA": 12.8,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.485,
+      "mid": 0.414,
+      "high": 0.101
+     },
+     "longestSilence": 3.85,
+     "loop": {
+      "start": 7.059,
+      "end": 81.176,
+      "seconds": 74.12,
+      "crossfade": 3.53,
+      "seamDistance": 0.79,
+      "seamDb": 0.38,
+      "sampleJump": 0.0095
+     },
+     "penalty": 2.372,
+     "notes": [
+      "1 clipped samples"
+     ]
+    },
+    {
+     "file": "calm_ash__1074.flac",
+     "seed": 1074,
+     "took_s": 90,
+     "I": -13.7,
+     "LRA": 11.9,
+     "TP": -0.1,
+     "clip": 0,
+     "bands": {
+      "low": 0.687,
+      "mid": 0.283,
+      "high": 0.03
+     },
+     "longestSilence": 1.6500000000000001,
+     "loop": {
+      "start": 3.529,
+      "end": 63.529,
+      "seconds": 60,
+      "crossfade": 3.53,
+      "seamDistance": 0.858,
+      "seamDb": 0.45,
+      "sampleJump": 0.0129
+     },
+     "penalty": 2.573,
+     "notes": []
+    }
+   ]
+  },
+  "calm_home": {
+   "caption": "industrious base building music, steady low string ostinato, soft snare, warm horns, determined and hopeful, light percussion, military workshop",
+   "bpm": 80,
+   "key_scale": "G minor",
+   "target_lufs": -19,
+   "candidates": [
+    {
+     "file": "calm_home__1037.flac",
+     "seed": 1037,
+     "took_s": 89.6,
+     "I": -13.4,
+     "LRA": 4.4,
+     "TP": 0.1,
+     "clip": 1,
+     "bands": {
+      "low": 0.823,
+      "mid": 0.166,
+      "high": 0.011
+     },
+     "longestSilence": 2.35,
+     "loop": {
+      "start": 9,
+      "end": 69,
+      "seconds": 60,
+      "crossfade": 3,
+      "seamDistance": 0.48,
+      "seamDb": 9.29,
+      "sampleJump": 0.005
+     },
+     "penalty": 1.941,
+     "notes": [
+      "1 clipped samples",
+      "seam level jump 9.3 dB (100 ms)"
+     ],
+     "kept": "sc_calm_home",
+     "final": {
+      "I": -19,
+      "LRA": 3.9,
+      "TP": -3.9,
+      "bytes": 884897,
+      "gainDb": -5.5
+     }
+    },
+    {
+     "file": "calm_home__1074.flac",
+     "seed": 1074,
+     "took_s": 89.3,
+     "I": -13.7,
+     "LRA": 8.5,
+     "TP": 0.1,
+     "clip": 1,
+     "bands": {
+      "low": 0.672,
+      "mid": 0.305,
+      "high": 0.023
+     },
+     "longestSilence": 1.7000000000000002,
+     "loop": {
+      "start": 9,
+      "end": 66,
+      "seconds": 57,
+      "crossfade": 3,
+      "seamDistance": 0.639,
+      "seamDb": 3.69,
+      "sampleJump": 0.0015
+     },
+     "penalty": 2.418,
+     "notes": [
+      "1 clipped samples",
+      "seam level jump 3.7 dB (100 ms)"
+     ]
+    },
+    {
+     "file": "calm_home__1000.flac",
+     "seed": 1000,
+     "took_s": 90,
+     "I": -15.1,
+     "LRA": 5.9,
+     "TP": -0.1,
+     "clip": 0,
+     "bands": {
+      "low": 0.427,
+      "mid": 0.493,
+      "high": 0.08
+     },
+     "longestSilence": 3.7,
+     "loop": {
+      "start": 9,
+      "end": 66,
+      "seconds": 57,
+      "crossfade": 3,
+      "seamDistance": 0.943,
+      "seamDb": 6.99,
+      "sampleJump": 0.0136
+     },
+     "penalty": 3.329,
+     "notes": [
+      "seam level jump 7.0 dB (100 ms)"
+     ]
+    }
+   ]
+  },
+  "tension": {
+   "caption": "rising tension underscore, pulsing low strings ostinato, ticking percussion, dissonant brass swells, suspense before battle, building",
+   "bpm": 90,
+   "key_scale": "D minor",
+   "target_lufs": -17.5,
+   "candidates": [
+    {
+     "file": "tension__1037.flac",
+     "seed": 1037,
+     "took_s": 82.7,
+     "I": -13.5,
+     "LRA": 4.7,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.785,
+      "mid": 0.203,
+      "high": 0.013
+     },
+     "longestSilence": 6.15,
+     "loop": {
+      "start": 2.667,
+      "end": 58.667,
+      "seconds": 56,
+      "crossfade": 2.67,
+      "seamDistance": 0.364,
+      "seamDb": 6.57,
+      "sampleJump": 0.0046
+     },
+     "penalty": 1.591,
+     "notes": [
+      "seam level jump 6.6 dB (100 ms)"
+     ],
+     "kept": "sc_tension",
+     "final": {
+      "I": -17.5,
+      "LRA": 6,
+      "TP": -1.7,
+      "bytes": 807782,
+      "gainDb": -3.8
+     }
+    },
+    {
+     "file": "tension__1000.flac",
+     "seed": 1000,
+     "took_s": 83.1,
+     "I": -13.1,
+     "LRA": 5.4,
+     "TP": 0.1,
+     "clip": 1,
+     "bands": {
+      "low": 0.598,
+      "mid": 0.334,
+      "high": 0.068
+     },
+     "longestSilence": 2.0500000000000003,
+     "loop": {
+      "start": 5.333,
+      "end": 82.667,
+      "seconds": 77.33,
+      "crossfade": 2.67,
+      "seamDistance": 0.774,
+      "seamDb": 0.35,
+      "sampleJump": 0.0384
+     },
+     "penalty": 2.323,
+     "notes": [
+      "1 clipped samples"
+     ]
+    },
+    {
+     "file": "tension__1074.flac",
+     "seed": 1074,
+     "took_s": 83.2,
+     "I": -14,
+     "LRA": 8.2,
+     "TP": -1,
+     "clip": 0,
+     "bands": {
+      "low": 0.639,
+      "mid": 0.328,
+      "high": 0.033
+     },
+     "longestSilence": 1.3,
+     "loop": {
+      "start": 10.667,
+      "end": 64,
+      "seconds": 53.33,
+      "crossfade": 2.67,
+      "seamDistance": 0.78,
+      "seamDb": 6.93,
+      "sampleJump": 0.0104
+     },
+     "penalty": 2.841,
+     "notes": [
+      "seam level jump 6.9 dB (100 ms)"
+     ]
+    }
+   ]
+  },
+  "battle_low": {
+   "caption": "skirmish battle music, driving staccato strings, military snare, low brass stabs, moderate intensity, war drums",
+   "bpm": 110,
+   "key_scale": "D minor",
+   "target_lufs": -16.5,
+   "candidates": [
+    {
+     "file": "battle_low__1000.flac",
+     "seed": 1000,
+     "took_s": 76.2,
+     "I": -14.4,
+     "LRA": 4.3,
+     "TP": -1.8,
+     "clip": 0,
+     "bands": {
+      "low": 0.354,
+      "mid": 0.544,
+      "high": 0.102
+     },
+     "longestSilence": 1.85,
+     "loop": {
+      "start": 6.545,
+      "end": 67.636,
+      "seconds": 61.09,
+      "crossfade": 2.18,
+      "seamDistance": 0.406,
+      "seamDb": 0.68,
+      "sampleJump": 0.0209
+     },
+     "penalty": 1.217,
+     "notes": [],
+     "kept": "sc_battle_low",
+     "final": {
+      "I": -16.5,
+      "LRA": 4.2,
+      "TP": -3.6,
+      "bytes": 1013915,
+      "gainDb": -2
+     }
+    },
+    {
+     "file": "battle_low__1037.flac",
+     "seed": 1037,
+     "took_s": 76.8,
+     "I": -15.1,
+     "LRA": 3.7,
+     "TP": 0.1,
+     "clip": 1,
+     "bands": {
+      "low": 0.719,
+      "mid": 0.245,
+      "high": 0.035
+     },
+     "longestSilence": 1.3,
+     "loop": {
+      "start": 10.909,
+      "end": 76.364,
+      "seconds": 65.45,
+      "crossfade": 2.18,
+      "seamDistance": 0.306,
+      "seamDb": 4.17,
+      "sampleJump": 0.0099
+     },
+     "penalty": 1.42,
+     "notes": [
+      "1 clipped samples",
+      "seam level jump 4.2 dB (100 ms)"
+     ]
+    },
+    {
+     "file": "battle_low__1074.flac",
+     "seed": 1074,
+     "took_s": 76.3,
+     "I": -14.4,
+     "LRA": 6.4,
+     "TP": -0.5,
+     "clip": 0,
+     "bands": {
+      "low": 0.633,
+      "mid": 0.328,
+      "high": 0.038
+     },
+     "longestSilence": 1.05,
+     "loop": {
+      "start": 8.727,
+      "end": 65.455,
+      "seconds": 56.73,
+      "crossfade": 2.18,
+      "seamDistance": 0.594,
+      "seamDb": 0.45,
+      "sampleJump": 0.004
+     },
+     "penalty": 2.411,
+     "notes": [
+      "seam level jump 6.1 dB (1 s)"
+     ]
+    }
+   ]
+  },
+  "battle_med": {
+   "caption": "full battle music, aggressive string ostinato, heavy taiko and war drums, powerful brass melody, epic orchestral action, urgent",
+   "bpm": 120,
+   "key_scale": "D minor",
+   "target_lufs": -15.5,
+   "candidates": [
+    {
+     "file": "battle_med__1000.flac",
+     "seed": 1000,
+     "took_s": 77,
+     "I": -14.7,
+     "LRA": 4.8,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.421,
+      "mid": 0.48,
+      "high": 0.099
+     },
+     "longestSilence": 1.85,
+     "loop": {
+      "start": 8,
+      "end": 78,
+      "seconds": 70,
+      "crossfade": 2,
+      "seamDistance": 0.313,
+      "seamDb": 2.67,
+      "sampleJump": 0.0245
+     },
+     "penalty": 0.938,
+     "notes": [],
+     "kept": "sc_battle_med",
+     "final": {
+      "I": -15.6,
+      "LRA": 5,
+      "TP": -1.1,
+      "bytes": 1138352,
+      "gainDb": -0.8
+     }
+    },
+    {
+     "file": "battle_med__1037.flac",
+     "seed": 1037,
+     "took_s": 76.4,
+     "I": -15.4,
+     "LRA": 5.4,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.7,
+      "mid": 0.257,
+      "high": 0.042
+     },
+     "longestSilence": 1.75,
+     "loop": {
+      "start": 6,
+      "end": 74,
+      "seconds": 68,
+      "crossfade": 2,
+      "seamDistance": 0.322,
+      "seamDb": 7.97,
+      "sampleJump": 0.0051
+     },
+     "penalty": 1.468,
+     "notes": [
+      "1 clipped samples",
+      "seam level jump 8.0 dB (100 ms)"
+     ],
+     "kept": "sc_battle_med_b",
+     "final": {
+      "I": -15.6,
+      "LRA": 5.2,
+      "TP": -1,
+      "bytes": 1017310,
+      "gainDb": -0.1
+     }
+    },
+    {
+     "file": "battle_med__1074.flac",
+     "seed": 1074,
+     "took_s": 76,
+     "I": -13.8,
+     "LRA": 7.6,
+     "TP": -0.8,
+     "clip": 0,
+     "bands": {
+      "low": 0.628,
+      "mid": 0.333,
+      "high": 0.039
+     },
+     "longestSilence": 0.8500000000000001,
+     "loop": {
+      "start": 4,
+      "end": 60,
+      "seconds": 56,
+      "crossfade": 2,
+      "seamDistance": 0.524,
+      "seamDb": 10.94,
+      "sampleJump": 0.0133
+     },
+     "penalty": 3.173,
+     "notes": [
+      "seam level jump 10.9 dB (100 ms)",
+      "seam level jump 7.7 dB (1 s)"
+     ]
+    }
+   ]
+  },
+  "battle_high": {
+   "caption": "massive climactic battle music, thunderous percussion, full orchestra fortissimo, roaring brass, frantic strings, epic apocalyptic war",
+   "bpm": 132,
+   "key_scale": "D minor",
+   "target_lufs": -14.5,
+   "candidates": [
+    {
+     "file": "battle_high__1000.flac",
+     "seed": 1000,
+     "took_s": 76.7,
+     "I": -13.8,
+     "LRA": 6.3,
+     "TP": -0.7,
+     "clip": 0,
+     "bands": {
+      "low": 0.419,
+      "mid": 0.497,
+      "high": 0.084
+     },
+     "longestSilence": 1.7000000000000002,
+     "loop": {
+      "start": 7.273,
+      "end": 67.273,
+      "seconds": 60,
+      "crossfade": 1.82,
+      "seamDistance": 0.398,
+      "seamDb": 2.71,
+      "sampleJump": 0.0347
+     },
+     "penalty": 1.194,
+     "notes": [],
+     "kept": "sc_battle_high",
+     "final": {
+      "I": -14.5,
+      "LRA": 6.2,
+      "TP": -1.1,
+      "bytes": 998209,
+      "gainDb": -0.1
+     }
+    },
+    {
+     "file": "battle_high__1037.flac",
+     "seed": 1037,
+     "took_s": 76.4,
+     "I": -14.1,
+     "LRA": 3.7,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.796,
+      "mid": 0.183,
+      "high": 0.021
+     },
+     "longestSilence": 2.2,
+     "loop": {
+      "start": 10.909,
+      "end": 67.273,
+      "seconds": 56.36,
+      "crossfade": 1.82,
+      "seamDistance": 0.303,
+      "seamDb": 2.01,
+      "sampleJump": 0.0272
+     },
+     "penalty": 2.91,
+     "notes": [
+      "1 clipped samples",
+      "2.2 s silence in the loop"
+     ]
+    },
+    {
+     "file": "battle_high__1074.flac",
+     "seed": 1074,
+     "took_s": 76.8,
+     "I": -13.7,
+     "LRA": 8.5,
+     "TP": -0.1,
+     "clip": 0,
+     "bands": {
+      "low": 0.645,
+      "mid": 0.316,
+      "high": 0.039
+     },
+     "longestSilence": 0.65,
+     "loop": {
+      "start": 3.636,
+      "end": 60,
+      "seconds": 56.36,
+      "crossfade": 1.82,
+      "seamDistance": 0.618,
+      "seamDb": 1.23,
+      "sampleJump": 0.004
+     },
+     "penalty": 3.232,
+     "notes": [
+      "seam level jump 8.6 dB (1 s)"
+     ]
+    }
+   ]
+  },
+  "victory": {
+   "caption": "triumphant victory fanfare, brass and timpani, final resolving chord, heroic, short ending stinger",
+   "bpm": 80,
+   "key_scale": "D major",
+   "target_lufs": -15,
+   "candidates": [
+    {
+     "file": "victory__1037.flac",
+     "seed": 1037,
+     "took_s": 13.8,
+     "I": -12.5,
+     "LRA": 5.4,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.262,
+      "mid": 0.648,
+      "high": 0.09
+     },
+     "longestSilence": 4.3500000000000005,
+     "loop": null,
+     "penalty": 0,
+     "notes": [],
+     "kept": "sc_victory",
+     "final": {
+      "I": -15.1,
+      "LRA": 2.1,
+      "TP": -1.8,
+      "bytes": 166014,
+      "gainDb": -1.7
+     }
+    },
+    {
+     "file": "victory__1074.flac",
+     "seed": 1074,
+     "took_s": 9.9,
+     "I": -14,
+     "LRA": 6.1,
+     "TP": -0.4,
+     "clip": 0,
+     "bands": {
+      "low": 0.411,
+      "mid": 0.533,
+      "high": 0.056
+     },
+     "longestSilence": 3.7,
+     "loop": null,
+     "penalty": 0,
+     "notes": []
+    },
+    {
+     "file": "victory__1000.flac",
+     "seed": 1000,
+     "took_s": 29.1,
+     "I": -13.3,
+     "LRA": 3.7,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.33,
+      "mid": 0.545,
+      "high": 0.125
+     },
+     "longestSilence": 2.25,
+     "loop": null,
+     "penalty": 0.002,
+     "notes": [
+      "1 clipped samples"
+     ]
+    }
+   ]
+  },
+  "defeat": {
+   "caption": "tragic defeat lament, slow low strings and solo horn, falling melody, somber final chord, short ending stinger",
+   "bpm": 60,
+   "key_scale": "D minor",
+   "target_lufs": -15,
+   "candidates": [
+    {
+     "file": "defeat__1000.flac",
+     "seed": 1000,
+     "took_s": 9.8,
+     "I": -12.8,
+     "LRA": 2.4,
+     "TP": -2,
+     "clip": 0,
+     "bands": {
+      "low": 0.632,
+      "mid": 0.331,
+      "high": 0.037
+     },
+     "longestSilence": 1.05,
+     "loop": null,
+     "penalty": 0,
+     "notes": [],
+     "kept": "sc_defeat",
+     "final": {
+      "I": -15,
+      "LRA": 1.9,
+      "TP": -4.2,
+      "bytes": 201028,
+      "gainDb": -2.1
+     }
+    },
+    {
+     "file": "defeat__1037.flac",
+     "seed": 1037,
+     "took_s": 9.8,
+     "I": -12.6,
+     "LRA": 14.9,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.466,
+      "mid": 0.495,
+      "high": 0.039
+     },
+     "longestSilence": 1.85,
+     "loop": null,
+     "penalty": 0,
+     "notes": []
+    },
+    {
+     "file": "defeat__1074.flac",
+     "seed": 1074,
+     "took_s": 9.8,
+     "I": -15.2,
+     "LRA": 11.9,
+     "TP": -4.9,
+     "clip": 0,
+     "bands": {
+      "low": 0.334,
+      "mid": 0.61,
+      "high": 0.056
+     },
+     "longestSilence": 3.5500000000000003,
+     "loop": null,
+     "penalty": 0,
+     "notes": []
+    }
+   ]
+  },
+  "sting_wave": {
+   "caption": "ominous alarm stinger, huge low brass blast, braams, booming impact, war horn, dread",
+   "bpm": 90,
+   "key_scale": "C minor",
+   "target_lufs": -15,
+   "candidates": [
+    {
+     "file": "sting_wave__1000.flac",
+     "seed": 1000,
+     "took_s": 7.8,
+     "I": -13.5,
+     "LRA": 3.5,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.639,
+      "mid": 0.309,
+      "high": 0.052
+     },
+     "longestSilence": 1.3,
+     "loop": null,
+     "penalty": 0.002,
+     "notes": [
+      "1 clipped samples"
+     ],
+     "kept": "sc_sting_wave",
+     "final": {
+      "I": -15.1,
+      "LRA": 1.8,
+      "TP": -1.7,
+      "bytes": 123007,
+      "gainDb": -1.3
+     }
+    },
+    {
+     "file": "sting_wave__1037.flac",
+     "seed": 1037,
+     "took_s": 7.5,
+     "I": -13.9,
+     "LRA": 6.4,
+     "TP": 0.1,
+     "clip": 1,
+     "bands": {
+      "low": 0.845,
+      "mid": 0.141,
+      "high": 0.015
+     },
+     "longestSilence": 1.9000000000000001,
+     "loop": null,
+     "penalty": 0.002,
+     "notes": [
+      "1 clipped samples"
+     ]
+    },
+    {
+     "file": "sting_wave__1074.flac",
+     "seed": 1074,
+     "took_s": 7.6,
+     "I": -16.8,
+     "LRA": 10.9,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.869,
+      "mid": 0.121,
+      "high": 0.01
+     },
+     "longestSilence": 3.9000000000000004,
+     "loop": null,
+     "penalty": 0.002,
+     "notes": [
+      "1 clipped samples"
+     ]
+    }
+   ]
+  },
+  "sting_breach": {
+   "caption": "sudden urgent danger stinger, string tremolo crescendo, heavy drum hit, brass stab, alarm",
+   "bpm": 120,
+   "key_scale": "D minor",
+   "target_lufs": -15,
+   "candidates": [
+    {
+     "file": "sting_breach__1000.flac",
+     "seed": 1000,
+     "took_s": 7.5,
+     "I": -12.6,
+     "LRA": 3.5,
+     "TP": -1.8,
+     "clip": 0,
+     "bands": {
+      "low": 0.404,
+      "mid": 0.473,
+      "high": 0.124
+     },
+     "longestSilence": 2,
+     "loop": null,
+     "penalty": 0,
+     "notes": [],
+     "kept": "sc_sting_breach",
+     "final": {
+      "I": -15,
+      "LRA": 2.7,
+      "TP": -3.6,
+      "bytes": 150700,
+      "gainDb": -1.9
+     }
+    },
+    {
+     "file": "sting_breach__1074.flac",
+     "seed": 1074,
+     "took_s": 7.5,
+     "I": -13.5,
+     "LRA": 2.8,
+     "TP": -3.2,
+     "clip": 0,
+     "bands": {
+      "low": 0.444,
+      "mid": 0.48,
+      "high": 0.076
+     },
+     "longestSilence": 1.9500000000000002,
+     "loop": null,
+     "penalty": 0,
+     "notes": []
+    },
+    {
+     "file": "sting_breach__1037.flac",
+     "seed": 1037,
+     "took_s": 7.5,
+     "I": -11.4,
+     "LRA": 4.2,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.593,
+      "mid": 0.349,
+      "high": 0.057
+     },
+     "longestSilence": 2,
+     "loop": null,
+     "penalty": 0.002,
+     "notes": [
+      "1 clipped samples"
+     ]
+    }
+   ]
+  },
+  "sting_captured": {
+   "caption": "short heroic achievement stinger, brass fanfare phrase, snare roll, bright resolving chord",
+   "bpm": 100,
+   "key_scale": "D major",
+   "target_lufs": -15,
+   "candidates": [
+    {
+     "file": "sting_captured__1000.flac",
+     "seed": 1000,
+     "took_s": 7.5,
+     "I": -12.6,
+     "LRA": 5.7,
+     "TP": 0.1,
+     "clip": 0,
+     "bands": {
+      "low": 0.394,
+      "mid": 0.438,
+      "high": 0.168
+     },
+     "longestSilence": 1.9500000000000002,
+     "loop": null,
+     "penalty": 0,
+     "notes": [],
+     "kept": "sc_sting_captured",
+     "final": {
+      "I": -15,
+      "LRA": 3.1,
+      "TP": -2.2,
+      "bytes": 145682,
+      "gainDb": -2.1
+     }
+    },
+    {
+     "file": "sting_captured__1037.flac",
+     "seed": 1037,
+     "took_s": 7.5,
+     "I": -12.9,
+     "LRA": 3.5,
+     "TP": -0.4,
+     "clip": 0,
+     "bands": {
+      "low": 0.256,
+      "mid": 0.589,
+      "high": 0.156
+     },
+     "longestSilence": 1.75,
+     "loop": null,
+     "penalty": 0,
+     "notes": []
+    },
+    {
+     "file": "sting_captured__1074.flac",
+     "seed": 1074,
+     "took_s": 7.5,
+     "I": -13.5,
+     "LRA": 6.2,
+     "TP": -1.8,
+     "clip": 0,
+     "bands": {
+      "low": 0.258,
+      "mid": 0.61,
+      "high": 0.132
+     },
+     "longestSilence": 2.1,
+     "loop": null,
+     "penalty": 0,
+     "notes": []
+    }
+   ]
+  },
+  "mire_calm": {
+   "caption": "dark organic horror ambient, wet breathing textures, bowed metal, low cellos, slow heartbeat percussion, unsettling swamp, creeping dread",
+   "bpm": 60,
+   "key_scale": "C# minor",
+   "target_lufs": -19,
+   "candidates": [
+    {
+     "file": "mire_calm__1037.flac",
+     "seed": 1037,
+     "took_s": 89.2,
+     "I": -14.9,
+     "LRA": 6.8,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.586,
+      "mid": 0.384,
+      "high": 0.03
+     },
+     "longestSilence": 2,
+     "loop": {
+      "start": 4,
+      "end": 84,
+      "seconds": 80,
+      "crossfade": 4,
+      "seamDistance": 0.43,
+      "seamDb": 0.98,
+      "sampleJump": 0.0148
+     },
+     "penalty": 1.289,
+     "notes": [],
+     "kept": "sc_mire_calm",
+     "final": {
+      "I": -19,
+      "LRA": 6.9,
+      "TP": -5,
+      "bytes": 1163751,
+      "gainDb": -4.3
+     }
+    },
+    {
+     "file": "mire_calm__1074.flac",
+     "seed": 1074,
+     "took_s": 90,
+     "I": -13.9,
+     "LRA": 5.8,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.679,
+      "mid": 0.305,
+      "high": 0.016
+     },
+     "longestSilence": 1.7000000000000002,
+     "loop": {
+      "start": 0,
+      "end": 56,
+      "seconds": 56,
+      "crossfade": 4,
+      "seamDistance": 0.808,
+      "seamDb": 0.33,
+      "sampleJump": 0.0027
+     },
+     "penalty": 2.427,
+     "notes": [
+      "1 clipped samples"
+     ]
+    },
+    {
+     "file": "mire_calm__1000.flac",
+     "seed": 1000,
+     "took_s": 93.3,
+     "I": -17.1,
+     "LRA": 10,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.486,
+      "mid": 0.416,
+      "high": 0.098
+     },
+     "longestSilence": 3.45,
+     "loop": {
+      "start": 4,
+      "end": 60,
+      "seconds": 56,
+      "crossfade": 4,
+      "seamDistance": 1.102,
+      "seamDb": 4.3,
+      "sampleJump": 0.001
+     },
+     "penalty": 3.807,
+     "notes": [
+      "seam level jump 4.3 dB (100 ms)"
+     ]
+    }
+   ]
+  },
+  "mire_tension": {
+   "caption": "horror survival tension, insect-like col legno strings, pulsing sub bass, distorted low brass, rising dread, organic and alien",
+   "bpm": 84,
+   "key_scale": "C# minor",
+   "target_lufs": -17.5,
+   "candidates": [
+    {
+     "file": "mire_tension__1037.flac",
+     "seed": 1037,
+     "took_s": 84,
+     "I": -12.4,
+     "LRA": 4.4,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.738,
+      "mid": 0.249,
+      "high": 0.013
+     },
+     "longestSilence": 4.3,
+     "loop": {
+      "start": 11.429,
+      "end": 82.857,
+      "seconds": 71.43,
+      "crossfade": 2.86,
+      "seamDistance": 0.362,
+      "seamDb": 2.29,
+      "sampleJump": 0.0141
+     },
+     "penalty": 1.087,
+     "notes": [],
+     "kept": "sc_mire_tension",
+     "final": {
+      "I": -17.5,
+      "LRA": 5.6,
+      "TP": -4.9,
+      "bytes": 1022349,
+      "gainDb": -4.9
+     }
+    },
+    {
+     "file": "mire_tension__1074.flac",
+     "seed": 1074,
+     "took_s": 84,
+     "I": -15.1,
+     "LRA": 12.2,
+     "TP": 0.1,
+     "clip": 1,
+     "bands": {
+      "low": 0.679,
+      "mid": 0.293,
+      "high": 0.027
+     },
+     "longestSilence": 1.75,
+     "loop": {
+      "start": 8.571,
+      "end": 62.857,
+      "seconds": 54.29,
+      "crossfade": 2.86,
+      "seamDistance": 0.684,
+      "seamDb": 1.36,
+      "sampleJump": 0.0035
+     },
+     "penalty": 2.169,
+     "notes": [
+      "1 clipped samples",
+      "seam level jump 4.4 dB (1 s)"
+     ]
+    },
+    {
+     "file": "mire_tension__1000.flac",
+     "seed": 1000,
+     "took_s": 84.2,
+     "I": -14.7,
+     "LRA": 10.5,
+     "TP": -1.8,
+     "clip": 0,
+     "bands": {
+      "low": 0.419,
+      "mid": 0.478,
+      "high": 0.104
+     },
+     "longestSilence": 3.5,
+     "loop": {
+      "start": 8.571,
+      "end": 65.714,
+      "seconds": 57.14,
+      "crossfade": 2.86,
+      "seamDistance": 1.234,
+      "seamDb": 0.24,
+      "sampleJump": 0.0098
+     },
+     "penalty": 3.703,
+     "notes": []
+    }
+   ]
+  },
+  "mire_battle": {
+   "caption": "relentless horror battle music, pounding industrial percussion, screeching dissonant strings, monstrous brass, swarm attack, desperate defense",
+   "bpm": 126,
+   "key_scale": "C# minor",
+   "target_lufs": -14.5,
+   "candidates": [
+    {
+     "file": "mire_battle__1074.flac",
+     "seed": 1074,
+     "took_s": 77.1,
+     "I": -14.4,
+     "LRA": 12.2,
+     "TP": 0,
+     "clip": 1,
+     "bands": {
+      "low": 0.679,
+      "mid": 0.283,
+      "high": 0.038
+     },
+     "longestSilence": 0.6000000000000001,
+     "loop": {
+      "start": 9.524,
+      "end": 60.952,
+      "seconds": 51.43,
+      "crossfade": 1.9,
+      "seamDistance": 0.63,
+      "seamDb": 4.74,
+      "sampleJump": 0.0113
+     },
+     "penalty": 2.393,
+     "notes": [
+      "1 clipped samples",
+      "seam level jump 4.7 dB (100 ms)"
+     ],
+     "kept": "sc_mire_battle",
+     "final": {
+      "I": -14.6,
+      "LRA": 9.2,
+      "TP": -0.4,
+      "bytes": 814632,
+      "gainDb": 0.5
+     }
+    },
+    {
+     "file": "mire_battle__1037.flac",
+     "seed": 1037,
+     "took_s": 77.5,
+     "I": -15.5,
+     "LRA": 5,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.718,
+      "mid": 0.256,
+      "high": 0.027
+     },
+     "longestSilence": 4.7,
+     "loop": {
+      "start": 5.714,
+      "end": 68.571,
+      "seconds": 62.86,
+      "crossfade": 1.9,
+      "seamDistance": 0.384,
+      "seamDb": 0.09,
+      "sampleJump": 0.0035
+     },
+     "penalty": 3.153,
+     "notes": [
+      "4.7 s silence in the loop"
+     ]
+    },
+    {
+     "file": "mire_battle__1000.flac",
+     "seed": 1000,
+     "took_s": 76,
+     "I": -13.5,
+     "LRA": 8.6,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.446,
+      "mid": 0.445,
+      "high": 0.109
+     },
+     "longestSilence": 2.3000000000000003,
+     "loop": {
+      "start": 7.619,
+      "end": 57.143,
+      "seconds": 49.52,
+      "crossfade": 1.9,
+      "seamDistance": 0.754,
+      "seamDb": 1.44,
+      "sampleJump": 0.0187
+     },
+     "penalty": 4.261,
+     "notes": [
+      "2.3 s silence in the loop"
+     ]
+    }
+   ]
+  },
+  "recap": {
+   "caption": "reflective cinematic war montage, emotional strings and piano, slow build to powerful brass, aftermath of battle, epic and bittersweet",
+   "bpm": 76,
+   "key_scale": "D minor",
+   "target_lufs": -16.5,
+   "candidates": [
+    {
+     "file": "recap__1000.flac",
+     "seed": 1000,
+     "took_s": 89.6,
+     "I": -12.2,
+     "LRA": 12.3,
+     "TP": 0.1,
+     "clip": 1,
+     "bands": {
+      "low": 0.613,
+      "mid": 0.321,
+      "high": 0.067
+     },
+     "longestSilence": 4.1000000000000005,
+     "loop": {
+      "start": 6.316,
+      "end": 88.421,
+      "seconds": 82.11,
+      "crossfade": 3.16,
+      "seamDistance": 0.802,
+      "seamDb": 0.2,
+      "sampleJump": 0.064
+     },
+     "penalty": 2.408,
+     "notes": [
+      "1 clipped samples"
+     ],
+     "kept": "sc_recap",
+     "final": {
+      "I": -16.6,
+      "LRA": 12.1,
+      "TP": -4.5,
+      "bytes": 1337520,
+      "gainDb": -4.6
+     }
+    },
+    {
+     "file": "recap__1074.flac",
+     "seed": 1074,
+     "took_s": 89.7,
+     "I": -13.2,
+     "LRA": 13.9,
+     "TP": -0.1,
+     "clip": 0,
+     "bands": {
+      "low": 0.64,
+      "mid": 0.32,
+      "high": 0.039
+     },
+     "longestSilence": 1.6500000000000001,
+     "loop": {
+      "start": 6.316,
+      "end": 63.158,
+      "seconds": 56.84,
+      "crossfade": 3.16,
+      "seamDistance": 0.86,
+      "seamDb": 1.21,
+      "sampleJump": 0.0157
+     },
+     "penalty": 2.6,
+     "notes": [
+      "seam level jump 4.1 dB (1 s)"
+     ]
+    },
+    {
+     "file": "recap__1037.flac",
+     "seed": 1037,
+     "took_s": 88.3,
+     "I": -14.2,
+     "LRA": 4.4,
+     "TP": 0,
+     "clip": 0,
+     "bands": {
+      "low": 0.777,
+      "mid": 0.204,
+      "high": 0.019
+     },
+     "longestSilence": 2.5,
+     "loop": {
+      "start": 6.316,
+      "end": 69.474,
+      "seconds": 63.16,
+      "crossfade": 3.16,
+      "seamDistance": 0.453,
+      "seamDb": 1.24,
+      "sampleJump": 0.0159
+     },
+     "penalty": 3.36,
+     "notes": [
+      "2.5 s silence in the loop"
+     ]
+    }
+   ]
+  }
+ }
+}

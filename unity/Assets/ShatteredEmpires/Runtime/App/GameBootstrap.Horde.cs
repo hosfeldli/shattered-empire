@@ -185,6 +185,7 @@ namespace SE.Runtime.App
                 if (d < best) { best = d; bx = dx; bz = dz; }
             }
             float dist = best < float.MaxValue ? Mathf.Sqrt(best) : 200f;
+            audioDirector.MireNear = 1f - Mathf.Clamp01((dist - 8f) / (40f + rts.Distance * .6f));   // fb/music: the Mire set where the Blight is near
             float closeness = (1f - Mathf.Clamp01((dist - 5f) / 35f)) * (1f - Mathf.Clamp01((rts.Distance - 12f) / 70f));
             float pan = 0;
             if (dist > .5f && dist < 200f)
@@ -299,6 +300,7 @@ namespace SE.Runtime.App
             if (s.WaveNo > hordeWave && s.Phase == HordeState.Wave)
             {
                 hordeAudio?.Horn(GameSettings.ReducedMotion ? .7f : 1f);
+                audioDirector?.Stinger("wave");   // fb/music
                 fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : tide ? .45f : .3f);
                 if (tide) hordeHud?.Announce("THE TIDE", "Every hive empties at once. Hold this and the line is yours.", new Color(.95f, .2f, .15f), time, "FINAL WAVE");
                 else

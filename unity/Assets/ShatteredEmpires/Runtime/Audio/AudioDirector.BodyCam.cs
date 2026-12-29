@@ -25,7 +25,7 @@ namespace SE.Runtime.Audio
             if (s == null)
             {
                 s = bcVoices[bcNext] = root.AddComponent<AudioSource>();
-                s.playOnAwake = false; s.spatialBlend = 0f; s.priority = 8; s.dopplerLevel = 0f;
+                s.playOnAwake = false; s.spatialBlend = 0f; s.priority = 8; s.dopplerLevel = 0f; s.reverbZoneMix = 0f;
             }
             bcNext = (bcNext + 1) % bcVoices.Length;
             return s;
@@ -46,7 +46,7 @@ namespace SE.Runtime.Audio
         {
             if (!RecordedAudio.Loops.TryGetValue(key, out var clip)) return null;
             var s = root.AddComponent<AudioSource>();
-            s.playOnAwake = false; s.spatialBlend = 0f; s.loop = true; s.clip = clip; s.volume = 0f; s.priority = 8;
+            s.playOnAwake = false; s.spatialBlend = 0f; s.loop = true; s.clip = clip; s.volume = 0f; s.priority = 8; s.reverbZoneMix = 0f;
             return s;
         }
 

@@ -128,7 +128,7 @@ namespace SE.Runtime.App
             if (e.Chaff) fx.Chaff(at, heading, FlareScale(), session.World.GroundHeight(at.x, at.z));
             else fx.Flares(at, heading, FlareScale(), session.World.GroundHeight(at.x, at.z));
             fbFlareAt = Time.realtimeSinceStartup; fbFlareP = at; fbFlareHeading = heading;   // the -fb-shots 'flares' group frames it
-            audioDirector?.Play("launch", at, 0.5f, 5f, 1, rts.Distance);
+            audioDirector?.Play("flare", at, 0.5f, 5f, 1, rts.Distance);   // fb/music: a recorded flare pop (the launch take without one)
         }
 
         /// <summary>fb/flares: how large a flare salvo is drawn for the current camera distance: 1 close in, growing with the

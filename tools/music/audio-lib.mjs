@@ -140,13 +140,15 @@ export function makeLoop(data, rate, { bpm, beatsPerBar = 4, minLoop = 40, tailG
   return { data: out, S: best.S, E: best.E, seamDistance: best.dist, crossfade: X };
 }
 
-/** Seam check on a finished loop: the jump in short-term level across the wrap point (dB), from the last and first 100 ms. */
+/** Seam check on a finished loop: the jump in level across the wrap point (dB), from the last and first 100 ms and 1 s. */
 export function seamJump(data, rate) {
   const m = mono(data), k = Math.round(0.1 * rate);
   const rms = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += m[i] * m[i]; return Math.sqrt(s / (b - a)) + 1e-6; };
   const end = rms(m.length - k, m.length), start = rms(0, k);
   const sampleJump = Math.abs(m[m.length - 1] - m[0]);
-  return { db: Math.abs(20 * Math.log10(end / start)), sampleJump };
+  // the same over the last and first second: a whole bar dropping out (or swelling) across the wrap
+  const K = Math.min(rate, m.length >> 2), end1 = rms(m.length - K, m.length), start1 = rms(0, K);
+  return { db: Math.abs(20 * Math.log10(end / start)), db1s: Math.abs(20 * Math.log10(end1 / start1)), sampleJump };
 }
 
 export function gainDb(data, db) { const g = 10 ** (db / 20); for (const ch of data) for (let i = 0; i < ch.length; i++) ch[i] *= g; }

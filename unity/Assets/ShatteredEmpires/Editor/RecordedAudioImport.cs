@@ -7,9 +7,9 @@ namespace SE.EditorTools
     {
         void OnPreprocessAudio()
         {
-            if (!assetPath.Contains("/Audio/Recorded/")) return;
+            if (!assetPath.Contains("/Audio/Recorded/") && !assetPath.Contains("/Audio/Score/")) return;   // fb/music: + the generated score
             var importer = (AudioImporter)assetImporter;
-            bool music = assetPath.Contains("music_");
+            bool music = assetPath.Contains("music_") || assetPath.Contains("/Audio/Score/");
             bool ambience = assetPath.Contains("amb_") || assetPath.Contains("blight_swarm_");   // long loops stream
             bool engine = assetPath.Contains("engine_");
             // Spatial clips were already converted to mono by the edit pipeline. A second

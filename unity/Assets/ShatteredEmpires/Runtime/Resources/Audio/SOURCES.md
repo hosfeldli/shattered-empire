@@ -223,5 +223,30 @@ the 2B `acestep-v15-sft` DiT, DiT-only, 50 steps, guidance 6), from the captions
 ranked, looped on bar lines, loudness-matched and encoded by `tools/music/master-score.mjs`. `Score/score-report.json` holds every
 candidate's measurements (EBU R128 loudness, true peak, clipping, band balance, loop seam) and the seed of each keeper.
 
+| Track | Layer | Seed | Loudness | True peak |
+|---|---|---|---|---|
+| sc_menu_theme | menu_theme | 1037 | -16 LUFS | -1.3 dBTP |
+| sc_menu_theme_b | menu_theme | 1000 | -16.1 LUFS | -2.8 dBTP |
+| sc_calm_plains | calm_plains | 1037 | -19.1 LUFS | -5.3 dBTP |
+| sc_calm_plains_b | calm_plains | 1000 | -19.1 LUFS | -5.1 dBTP |
+| sc_calm_forest | calm_forest | 1037 | -19 LUFS | -5.9 dBTP |
+| sc_calm_highland | calm_highland | 1000 | -19.1 LUFS | -7.2 dBTP |
+| sc_calm_frost | calm_frost | 1074 | -19.1 LUFS | -3.7 dBTP |
+| sc_calm_ash | calm_ash | 1037 | -19 LUFS | -4.7 dBTP |
+| sc_calm_home | calm_home | 1037 | -19 LUFS | -3.9 dBTP |
+| sc_tension | tension | 1037 | -17.5 LUFS | -1.7 dBTP |
+| sc_battle_low | battle_low | 1000 | -16.5 LUFS | -3.6 dBTP |
+| sc_battle_med | battle_med | 1000 | -15.6 LUFS | -1.1 dBTP |
+| sc_battle_med_b | battle_med | 1037 | -15.6 LUFS | -1 dBTP |
+| sc_battle_high | battle_high | 1000 | -14.5 LUFS | -1.1 dBTP |
+| sc_victory | victory | 1037 | -15.1 LUFS | -1.8 dBTP |
+| sc_defeat | defeat | 1000 | -15 LUFS | -4.2 dBTP |
+| sc_sting_wave | sting_wave | 1000 | -15.1 LUFS | -1.7 dBTP |
+| sc_sting_breach | sting_breach | 1000 | -15 LUFS | -3.6 dBTP |
+| sc_sting_captured | sting_captured | 1000 | -15 LUFS | -2.2 dBTP |
+| sc_mire_calm | mire_calm | 1037 | -19 LUFS | -5 dBTP |
+| sc_mire_tension | mire_tension | 1037 | -17.5 LUFS | -4.9 dBTP |
+| sc_mire_battle | mire_battle | 1074 | -14.6 LUFS | -0.4 dBTP |
+| sc_recap | recap | 1000 | -16.6 LUFS | -4.5 dBTP |
 
 <!-- fb/music end -->
