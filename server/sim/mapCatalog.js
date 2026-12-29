@@ -217,8 +217,8 @@ export const MAP_CATALOG = [
     ],
   },
   {
-    id: 'mirefen_gap', name: 'Mirefen Gap', players: 2, teamSize: 1, size: 84, style: 'continents',
-    description: 'Two fen lakes and the rivers that feed them cut the map from coast to coast. Mirefen holds the dry gap between the lakes; coastal bridges and upstream fords open the flanks.',
+    id: 'mirefen_gap', name: 'Tarfen Gap', players: 2, teamSize: 1, size: 84, style: 'continents',
+    description: 'Two fen lakes and the rivers that feed them cut the map from coast to coast. Tarfen holds the dry gap between the lakes; coastal bridges and upstream fords open the flanks.',
     base: { elev: .14, moist: .45 },
     noise: { elev: .05, moist: .16, scale: 7, moistScale: 6, warp: 8, warpScale: 14, knolls: { amp: 2.6, scale: 5, above: .1 } },
     border: 5,
@@ -249,7 +249,7 @@ export const MAP_CATALOG = [
       { key: 'north', at: [.28, .15], kind: 'town', name: 'Hollin' },
       { key: 'south', at: [.23, .79], kind: 'coastal', name: 'Marrow Quay' },
       { key: 'post', at: [.36, .52], kind: 'military', name: 'Fen Post' },
-      { key: 'gap', at: [.5, .5], kind: 'metro', name: 'Mirefen', center: true },
+      { key: 'gap', at: [.5, .5], kind: 'metro', name: 'Tarfen', center: true },
     ],
     names: { home: 'Brackley', north: 'Saltash', south: 'Wrenmouth', post: 'Reed Post' },
     outposts: [
