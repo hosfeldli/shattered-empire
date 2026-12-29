@@ -37,7 +37,7 @@ namespace SE.Runtime.Audio
         float cinematicGain = 1, cinematicCityGain;
         float3 cinematicCityPoint;
         readonly System.Random rng = new System.Random(3);
-        public float Master = 1f, Effects = 1f, Ambience = .65f, MusicVolume = .4f;
+        public float Master = 1f, Effects = 1f, Ambience = .65f, MusicVolume = .6f;
         float time, battleHeat, voiceGain = 1, environmentAt;
         /// <summary>How much fighting is around the view (EffectsRenderer.BattleIntensityNear; world pass 2026-12-12): drives
         /// the distant-battle rumble bed, which rises as the camera pulls back while single shots thin out.</summary>
@@ -131,7 +131,7 @@ namespace SE.Runtime.Audio
         public void Load()
         {
             Master = PlayerPrefs.GetFloat("se.vol.master", 1f); Effects = PlayerPrefs.GetFloat("se.vol.fx", 1f);
-            Ambience = PlayerPrefs.GetFloat("se.vol.amb", .65f); MusicVolume = PlayerPrefs.GetFloat("se.vol.music", .4f);
+            Ambience = PlayerPrefs.GetFloat("se.vol.amb", .65f); MusicVolume = PlayerPrefs.GetFloat("se.vol.music", .6f);
         }
 
         public void Save()

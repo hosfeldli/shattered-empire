@@ -40,7 +40,7 @@ namespace SE.Runtime.App
             string scene = opts.Get("music-scene"); if (string.IsNullOrEmpty(scene)) scene = "war";
             while (audioDirector == null) yield return null;
             // the default mix (Settings' reset values), not this machine's saved sliders; not saved
-            if (!opts.Has("music-keep-volume")) { audioDirector.Master = 1f; audioDirector.Effects = 1f; audioDirector.Ambience = .65f; audioDirector.MusicVolume = .4f; }
+            if (!opts.Has("music-keep-volume")) { audioDirector.Master = 1f; audioDirector.Effects = 1f; audioDirector.Ambience = .65f; audioDirector.MusicVolume = .6f; }
             var rec = audioDirector.ListenerObject.AddComponent<MixRecorder>();
             float t0 = Time.realtimeSinceStartup;
             if (scene == "menu")

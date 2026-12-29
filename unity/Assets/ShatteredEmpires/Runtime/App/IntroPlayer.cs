@@ -120,9 +120,9 @@ namespace SE.Runtime.App
             sound = gameObject.AddComponent<AudioSource>();
             sound.playOnAwake = false; sound.spatialBlend = 0f; sound.priority = 0;
             sound.ignoreListenerVolume = true; sound.ignoreListenerPause = true;
-            // the trailer is mixed music and effects: Master scales it, the Music slider at its default (40 %) or above plays
+            // the trailer is mixed music and effects: Master scales it, the Music slider at 40 % or above (the default is 60 %) plays
             // it at full level and below that turns it down to silence
-            float master = PlayerPrefs.GetFloat("se.vol.master", 1f), music = PlayerPrefs.GetFloat("se.vol.music", .4f);
+            float master = PlayerPrefs.GetFloat("se.vol.master", 1f), music = PlayerPrefs.GetFloat("se.vol.music", .6f);
             sound.volume = soundFrom = Mathf.Clamp01(master) * Mathf.Clamp01(music / .4f);
 
             video = gameObject.AddComponent<VideoPlayer>();

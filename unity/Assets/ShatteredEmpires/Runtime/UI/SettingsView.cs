@@ -567,7 +567,7 @@ namespace SE.Runtime.UI
                     break;
                 case "Audio":
                     var a = game?.Audio;
-                    if (a != null) { a.Master = 1f; a.Effects = 1f; a.Ambience = .65f; a.MusicVolume = .4f; a.Save(); }
+                    if (a != null) { a.Master = 1f; a.Effects = 1f; a.Ambience = .65f; a.MusicVolume = .6f; a.Save(); }
                     break;
                 case "Interface":
                     GameSettings.ResetInterface();
