@@ -26,8 +26,14 @@ namespace SE.Runtime.Military
 
         const byte ModeSkip = 0, ModeJob = 1, ModeMain = 2;
 
+        /// <summary>fb/farfps (diagnostics): pass 1's parts this frame in ms: the managed pre-pass, the Burst job, the hand-back
+        /// pass, and the fallen men (SquadLosses, timed by Update); the stress report's "SCALE sub" line.</summary>
+        public static readonly double[] Pass1Parts = new double[4];
+        static double MsSince(ref long t) { long now = System.Diagnostics.Stopwatch.GetTimestamp(); double ms = (now - t) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; t = now; return ms; }
+
         unsafe void Pass1Jobs(UnitStore store, HexGrid grid, float time, float dt)
         {
+            long tp = System.Diagnostics.Stopwatch.GetTimestamp();
             int n = store.SlotCount;
             if (jobMode.Length < n) jobMode = new byte[System.Math.Max(n, jobMode.Length * 2)];
             // managed pre-pass: decide per slot (cheap), and run the special cases now
@@ -45,6 +51,7 @@ namespace SE.Runtime.Military
                 foreach (int id in emergingScratch)
                     if (store.SlotOf.TryGetValue(id, out int es) && es < n && jobMode[es] == ModeJob) { jobMode[es] = ModeSkip; Pass1Slot(es, store, grid, time, dt); }
             }
+            Pass1Parts[0] = MsSince(ref tp);
             bool bracket = store.Bracket(out var id0, out var m0, out var id1, out var m1, out float f, out bool single, out float span);
             ulong hRec, hMode, hKind, hPx, hPz, hSpeed, hWheel, hTread, hGait, hStill, hSqX, hSqZ, hSqVx, hSqVz, hSqTx, hSqTz, hHit, hHp;
             ulong hId0 = 0, hM0 = 0, hId1 = 0, hM1 = 0;
@@ -93,6 +100,7 @@ namespace SE.Runtime.Military
                     UnsafeUtility.ReleaseGCObject(hId1); UnsafeUtility.ReleaseGCObject(hM1);
                 }
             }
+            Pass1Parts[1] = MsSince(ref tp);
             // slots the job handed back (no continuous motion: hex path interpolation needs the grid), and the armour list
             for (int s = 0; s < n; s++)
             {
@@ -106,6 +114,7 @@ namespace SE.Runtime.Military
                     armorSlots[armorCount++] = s;
                 }
             }
+            Pass1Parts[2] = MsSince(ref tp);
         }
 
         [BurstCompile]

@@ -319,9 +319,14 @@ namespace SE.Runtime.App
                 public string Name; public int Frames; public float Start;
                 public double Wall, Main, Render, Gpu, Sim, Apply, Dirty, Calls, Batches, SetPass, Tris, Shadows, UnitsDrawn, UnitsCulled, Instances, CellsDrawn, CellsTotal, BView, Units, Buildings, RigJob, RigReplay, RigManaged;
                 public readonly double[] Phase = new double[10], Draw = new double[5], Split = new double[3], Sub = new double[SE.Runtime.Military.UnitRenderer.SubNames.Length];
+                public readonly double[] Loop = new double[12];   // fb/farfps: player-loop slots (FrameLoopTimer.Names)
+                public double Hud, Net, Boot, FrameMc;
+                public readonly double[] Anim = new double[5], CityParts = new double[5], Pass1 = new double[4];
+                public readonly double[] PhaseMc = new double[10];   // fb/farfps: GameBootstrap.Update's HUD and network parts, and its whole
                 public readonly List<double> Frame = new List<double>();
             }
             static Seg cur;
+            static ulong lastCyc;   // fb/farfps: main-thread cycles at the previous frame's sample
             static readonly List<string> done = new List<string>();
 
             public static void Reset() { cur = null; done.Clear(); head = filled = 0; }
@@ -393,6 +398,15 @@ namespace SE.Runtime.App
                 for (int i = 0; i < 5; i++) cur.Draw[i] += b.drawMs[i];
                 for (int i = 0; i < 3; i++) cur.Split[i] += b.unitsSplitMs[i];
                 for (int i = 0; i < cur.Sub.Length; i++) cur.Sub[i] += b.units.SubMs[i];
+                if (FrameLoopTimer.Installed) { var l = FrameLoopTimer.LastFrameMs; for (int i = 0; i < 12; i++) cur.Loop[i] += l[i]; }
+                cur.Hud += b.stallHud; cur.Net += b.stallNet; cur.Boot += b.lastBootMs;
+                for (int i = 0; i < 10; i++) cur.PhaseMc[i] += b.phaseMc[i];
+                for (int i = 0; i < 5; i++) cur.Anim[i] += SE.Runtime.Cities.CityRenderer.AnimMs[i];
+                for (int i = 0; i < 5; i++) cur.CityParts[i] += b.city.FrameParts[i];
+                for (int i = 0; i < 4; i++) cur.Pass1[i] += SE.Runtime.Military.UnitRenderer.Pass1Parts[i];
+                ulong cyc = ThreadCycles.Now();
+                if (lastCyc != 0 && cyc > lastCyc) cur.FrameMc += (cyc - lastCyc) * 1e-6;
+                lastCyc = cyc;
                 cur.RigJob += SE.Runtime.Military.UnitRenderer.LastRigJob; cur.RigReplay += SE.Runtime.Military.UnitRenderer.LastRigReplay; cur.RigManaged += SE.Runtime.Military.UnitRenderer.LastRigManaged;   // fb/squadjob
             }
 
@@ -422,6 +436,19 @@ namespace SE.Runtime.App
                    .Append(" | rig squads job ").Append((s.RigJob / n).ToString("0")).Append(" replay ").Append((s.RigReplay / n).ToString("0")).Append(" managed ").Append((s.RigManaged / n).ToString("0")).Append(" | update:");
                 for (int i = 0; i < s.Sub.Length; i++) sub.Append(' ').Append(SE.Runtime.Military.UnitRenderer.SubNames[i]).Append(' ').Append((s.Sub[i] / n).ToString("0.00"));
                 Debug.Log(sub.ToString());
+                // fb/farfps: where the rest of the main thread's frame goes (the player-loop slots around GameBootstrap.Update)
+                var loop = new StringBuilder();
+                loop.Append("SCALE loop ").Append(s.Name).Append(" | animate");
+                for (int i = 0; i < 5; i++) loop.Append(' ').Append(SE.Runtime.Cities.CityRenderer.AnimNames[i]).Append(' ').Append((s.Anim[i] / n).ToString("0.00"));
+                loop.Append(" | pass1 pre ").Append((s.Pass1[0] / n).ToString("0.00")).Append(" job ").Append((s.Pass1[1] / n).ToString("0.00")).Append(" post ").Append((s.Pass1[2] / n).ToString("0.00")).Append(" losses ").Append((s.Pass1[3] / n).ToString("0.00"));
+                loop.Append(" | city objectives ").Append((s.CityParts[0] / n).ToString("0.00")).Append(" territory ").Append((s.CityParts[1] / n).ToString("0.00"))
+                    .Append(" cells ").Append((s.CityParts[2] / n).ToString("0.00")).Append(" patches ").Append((s.CityParts[3] / n).ToString("0.00")).Append(" districts ").Append((s.CityParts[4] / n).ToString("0.00"));
+                loop.Append(" | bootstrap ").Append((s.Boot / n).ToString("0.00")).Append(" hud ").Append((s.Hud / n).ToString("0.00")).Append(" net ").Append((s.Net / n).ToString("0.00")).Append(" |");
+                for (int i = 0; i < 12; i++) loop.Append(' ').Append(FrameLoopTimer.Names[i]).Append(' ').Append((s.Loop[i] / n).ToString("0.00"));
+                // main-thread Mcycles a frame, and per phase (cycles per wall ms: a phase well under the frame's rate waits)
+                loop.Append(" | main Mcyc/frame ").Append((s.FrameMc / n).ToString("0.0")).Append(" (").Append((s.FrameMc / Math.Max(1e-3, s.Wall)).ToString("0.00")).Append(" per ms) phase Mcyc");
+                for (int i = 0; i < 10; i++) loop.Append(' ').Append(PhaseNames[i]).Append(' ').Append((s.PhaseMc[i] / n).ToString("0.0")).Append('/').Append(s.Phase[i] > 0 ? (s.PhaseMc[i] / s.Phase[i]).ToString("0.00") : "-");
+                Debug.Log(loop.ToString());
             }
 
             public static string Report()
