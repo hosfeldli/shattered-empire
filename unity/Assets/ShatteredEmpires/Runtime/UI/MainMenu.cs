@@ -217,6 +217,12 @@ namespace SE.Runtime.UI
                     blightSetup.Format = "2v2"; (blightSetup.Rules ??= new MatchRulesOptions()).BlightMode = "versus"; Go("blight"); break;
                 case "friends": case "code": case "browse": Go("multiplayer"); Go(id); break;
                 case "guide": Go("training"); Go("guide"); break;
+                // aabal: Settings › Server, off and (starting the hosted server) on
+                case "settings_server": case "settings_server_on":
+                    if (id == "settings_server_on") App.LocalServerHost.Start();
+                    SettingsView.OpenOn = "Server";
+                    Go("settings");
+                    break;
                 default: Go(id); break;
             }
         }
@@ -907,6 +913,8 @@ namespace SE.Runtime.UI
             serverField.RegisterValueChangedCallback(e => game.Server = e.newValue);
             Btn("Public", () => serverField.value = App.LaunchOptions.PublicServer, srv);
             if (Application.isEditor || Debug.isDebugBuild) Btn("Local", () => serverField.value = App.LaunchOptions.LocalServer, srv);
+            // aabal: the server this PC hosts (Settings › Server), while it runs
+            if (App.LocalServerHost.Running) Btn("My server", () => serverField.value = App.LocalServerHost.LoopbackUrl, srv).tooltip = "Play on the server this PC is hosting (Settings › Server)";
             return p.Root;
         }
 

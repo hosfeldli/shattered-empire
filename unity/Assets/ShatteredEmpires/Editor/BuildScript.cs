@@ -87,8 +87,42 @@ namespace SE.EditorTools
                         $"build={buildId}\nversion={buildVersion}\ndate={DateTime.UtcNow:yyyy-MM-ddTHH:mm:ss.fffZ}\n");
                     Debug.Log("build_id.txt = " + buildId);
                 }
+                CopyServerHost(dir);
             }
             if (Application.isBatchMode) EditorApplication.Exit(s.result == BuildResult.Succeeded ? 0 : 1);
+        }
+
+        /// <summary>aabal (host your own server, Settings › Server; Runtime/App/LocalServerHost.cs): the game's own Node server
+        /// next to the player, in ServerHost/: server/ (the repository's, as built), node_modules/ws (its one dependency, with its
+        /// licence) and a package.json marking the folder as ES modules. About 4 MB. No Node runtime: the player's installed
+        /// Node.js is used, unless tools/release.ps1 -BundleNode adds ServerHost/node/node.exe.</summary>
+        static void CopyServerHost(string dir)
+        {
+            try
+            {
+                string repo = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string src = Path.Combine(repo, "server"), ws = Path.Combine(repo, "node_modules", "ws");
+                if (!File.Exists(Path.Combine(src, "index.js")) || !Directory.Exists(ws)) { Debug.LogWarning("ServerHost: server/ or node_modules/ws missing; the build cannot host a server"); return; }
+                string host = Path.Combine(dir, "ServerHost");
+                if (Directory.Exists(host)) Directory.Delete(host, true);
+                CopyTree(src, Path.Combine(host, "server"));
+                CopyTree(ws, Path.Combine(host, "node_modules", "ws"));
+                File.WriteAllText(Path.Combine(host, "package.json"), "{\n  \"name\": \"shattered-empires-server\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n");
+                Debug.Log("ServerHost copied -> " + host);
+            }
+            catch (Exception e) { Debug.LogWarning("ServerHost: could not copy the server: " + e.Message); }
+        }
+
+        static void CopyTree(string from, string to)
+        {
+            Directory.CreateDirectory(to);
+            foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
+            foreach (var d in Directory.GetDirectories(from))
+            {
+                string name = Path.GetFileName(d);
+                if (name == "node_modules" || name.StartsWith(".")) continue;
+                CopyTree(d, Path.Combine(to, name));
+            }
         }
 
         /// <summary>Removes the files only the other scripting backend writes from a Windows player folder: IL2CPP's

@@ -151,3 +151,14 @@ Object.assign(WEAPONS.flak, { name: 'AA missiles', mode: 'projectile', cooldown:
 Object.assign(WEAPONS.airburst, { name: 'SAM missiles', cooldown: 3, burst: 1, flight: .3, impact: 'missile', guided: true, airburst: false,
   seeker: 'radar', aaMissile: true });
 WEAPONS.aam.seeker = 'ir';   // the fighter jet's missiles (and the SAM Launcher's, actionUnitUpgrades.sam: radar)
+// aabal (2026-12-28, user: "Should anti-air counter bombers harder, for example with more range against them? Yes, AA
+// should still win 50%"). Every AA missile launcher (mobile air defence, perimeter AA turret, AA Battery, headquarters AA)
+// can reach bomberReach further against a bomber, so it locks on while the bomber is still lining up its straight run;
+// helicopters, jets, the Warthog and drones are always engaged at the normal range (actionCombat.attackRange / acquire).
+// BOMBER_REACH is 0 for now: the "bomber wins 67%" behind the request was a 6-seed run of tools/counter-matrix.mjs that
+// does not reproduce. Over 60 seeds equal-value mobile AA already beats bombers 52% / 46% / 71% (budgets 3000 / 4000 /
+// 6000), and 75% at the default budget 1500, where the 2 bombers are worth 31% more than the 4 AA. 1.6 gives
+// 63% / 55% / 72% and 83%. docs/feedback/2026-12-28b/progress/aabal.md.
+export const BOMBER_REACH = 0;
+WEAPONS.flak.bomberReach = BOMBER_REACH;
+WEAPONS.airburst.bomberReach = BOMBER_REACH;
