@@ -199,6 +199,7 @@ namespace SE.Runtime.App
             fx = new EffectsRenderer();
             wildlife = new Wildlife();
             fx.Blast += wildlife.Disturb;
+            fx.Blast += SE.Runtime.Rendering.TreeInteraction.Blast;   // fb/treelook: trees lean from the shock front
             atmosphere = new Atmosphere(cam, sun);
             weather = new WeatherPresenter();
             atmosphere.RegionalWeather = true;
