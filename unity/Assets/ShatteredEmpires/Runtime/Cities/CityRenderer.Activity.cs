@@ -22,12 +22,18 @@ namespace SE.Runtime.Cities
                 activityDishes = new InstanceBatch(satelliteDish, RenderResources.Instanced, 32) { Bounds = bounds };
             }
             activityBoxes.Clear(); activityRotors.Clear(); activityDishes.Clear();
+            long ta = System.Diagnostics.Stopwatch.GetTimestamp();
             AnimateTurrets(time);   // turret heads draw at every zoom, before the close-range cut below
+            AnimMark(0, ref ta);
             AnimateSiloDoors();     // so do the silo blast doors (CityRenderer.SiloDoors.cs)
             AnimateFacilityDoors(); // fb/unitexit: the production doors opening for a unit coming out (CityRenderer.FacilityDoors.cs)
+            AnimMark(1, ref ta);
             AnimateGates(time);     // fb/unitexit: the wall gates opening for friendly units (CityRenderer.Gates.cs)
+            AnimMark(2, ref ta);
             AnimateDefenceSlots(time, distance);   // fb/turrets: the empty defence slots' blue outlines (CityRenderer.DefenceSlots.cs)
+            AnimMark(3, ref ta);
             UpdateConstruction(time, focus, distance);   // fb/construct: the staged building sites, every zoom (CityRenderer.Construction.cs)
+            AnimMark(4, ref ta);
             float windSpeed = math.clamp(math.length(wind), .1f, 3f);
             var direction = math.normalizesafe(new float2(wind.x, wind.z), new float2(1, .3f));
             float flagYaw = math.atan2(-direction.y, direction.x);
@@ -90,6 +96,16 @@ namespace SE.Runtime.Cities
                     activityDishes.Add(InstanceData.TRS(MapSpace.W(p), MapSpace.Yaw(phase), new float3(.13f), new float4(.84f, .86f, .81f, 0)));
                 }
             }
+        }
+
+        /// <summary>fb/farfps: Animate's parts (turrets, doors, gates, defence slots, construction) in ms, this frame (the stress report).</summary>
+        public static readonly string[] AnimNames = { "turrets", "doors", "gates", "slots", "construction" };
+        public static readonly double[] AnimMs = new double[5];
+        static void AnimMark(int k, ref long since)
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            AnimMs[k] = (now - since) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            since = now;
         }
 
         void ActivityBox(float3 position, float3 size, float3 color) => activityBoxes.Add(InstanceData.TRS(MapSpace.W(position), 0, size, new float4(color, 0)));

@@ -527,7 +527,9 @@ namespace SE.Runtime.Military
                 }
             }
             else Pass1Jobs(store, grid, time, dt);   // client phase 3: Burst job over the plain ground slots (UnitRenderer.Jobs.cs)
+            long tl = System.Diagnostics.Stopwatch.GetTimestamp();
             SquadLosses(store, world, time);   // fb/deaths: men a squad lost fall where they stood (UnitRenderer.Casualties.cs)
+            Pass1Parts[3] = MsSince(ref tl);
             SubMark(SubPass1);
             long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
             PassTwo(store, world, structures, civColor, camX, focus, camDist, time, dt, t0, t1, grid, view, level, cullView, vehicleScale, markerScale,

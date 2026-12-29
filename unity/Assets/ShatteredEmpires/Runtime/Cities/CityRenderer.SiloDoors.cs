@@ -20,6 +20,8 @@ namespace SE.Runtime.Cities
         readonly Dictionary<int, float> siloLaunchAt = new Dictionary<int, float>();
         readonly List<int> siloIds = new List<int>();
         float siloScanAt = -1f;
+        bool siloDoorsMoving;   // fb/farfps: a launch was animating last rebuild (one more rebuild once it is over)
+        int siloDoorKey;        // fb/farfps: the silos' drawn state at the last rebuild
         InstanceBatch siloDoorSlabs, siloDoorDetail;
 
         /// <summary>A strategic missile left silo `id` now: open its doors, and close them once the launch has passed.</summary>
@@ -57,15 +59,31 @@ namespace SE.Runtime.Cities
                 siloDoorSlabs = new InstanceBatch(MeshKit.Box, RenderResources.Surface(SurfaceKind.Concrete), 16) { Bounds = bounds };
                 siloDoorDetail = new InstanceBatch(MeshKit.Box, RenderResources.Instanced, 64) { Bounds = bounds };
             }
-            siloDoorSlabs.Clear(); siloDoorDetail.Clear();
             float now = Time.time;
-            if (now >= siloScanAt || now < siloScanAt - 2f)
+            bool rescan = now >= siloScanAt || now < siloScanAt - 2f;
+            if (rescan)
             {
                 siloScanAt = now + 1f;
                 siloIds.Clear();
                 foreach (var b in structures.Buildings.Values)
                     if (b.Type == "missile_silo" && b.HasPosition) siloIds.Add(b.Id);
             }
+            // fb/farfps (2026-12-29): shut doors do not move, so the leaves are rebuilt only when a silo's drawn state changes
+            // (built, damage stage, fog memory, place) or the once-a-second rescan (ground changes), and while a launch opens
+            // or closes a pair; the batches keep their contents (and uploaded buffers) in between. Rebuilding every silo
+            // every frame cost 0.6 ms a frame at every zoom in the 8,000-unit stress scene. -perf-legacy silodoors: as before.
+            int key = siloIds.Count;
+            foreach (int id in siloIds)
+                unchecked
+                {
+                    key = key * 31 + id;
+                    if (structures.Buildings.TryGetValue(id, out var sb))
+                        key = key * 31 + (sb.Done ? 1 : 0) + (sb.Memory ? 2 : 0) + MeshStage(StructureStore.DamageBand(sb.Hp)) * 4 + sb.Tile * 16 + (sb.HasYaw ? (int)(sb.Yaw * 1000f) : 0);
+                }
+            bool moving = siloLaunchAt.Count > 0;
+            if (!rescan && !moving && !siloDoorsMoving && key == siloDoorKey && !PerfFlags.LegacySiloDoors) return;
+            siloDoorsMoving = moving; siloDoorKey = key;
+            siloDoorSlabs.Clear(); siloDoorDetail.Clear();
             foreach (int id in siloIds)
             {
                 if (!structures.Buildings.TryGetValue(id, out var b) || !b.Done || !b.HasPosition) continue;

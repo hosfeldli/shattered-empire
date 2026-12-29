@@ -67,7 +67,15 @@ namespace SE.Runtime.Cities
             /// head they were looked up for, and their paint (zero: the head's own colour).</summary>
             public string Trim, TrimFor;
             public float3 Team;
+            /// <summary>fb/farfps: the head's batch and its trim's, looked up once per head (AnimateTurrets), and the head they are for.</summary>
+            public InstanceBatch Batch, TrimBatch;
+            public string BatchFor;
         }
+        int turretRevision = int.MinValue;
+        /// <summary>fb/farfps (diagnostics): turret mounts animated, and heads drawn, this frame.</summary>
+        public static int HeadMounts, HeadsDrawn, KitHeads;
+        public static double KitMs;   // fb/farfps diagnostics: heads with an upgrade kit drawn this frame and their cost (MountKit)
+   // fb/farfps: the structure revision the mounts were last checked against
 
         readonly Dictionary<int, TurretMount> mounts = new Dictionary<int, TurretMount>();
         /// <summary>Headless MG positions (the bunker, 2026-11-18): the embrasure centre per building id (map space). Its
@@ -355,11 +363,26 @@ namespace SE.Runtime.Cities
             bool cullHeads = !PerfFlags.LegacyTurrets && turretImages != null;
             foreach (var batch in headBatches.Values) if (batch != null) { batch.AutoBounds = cullHeads; batch.Clear(); }
             staleMounts.Clear();
+            // fb/farfps (2026-12-29): with a couple of thousand heads on the map this loop cost 1.3 ms a frame at the far zoom
+            // (8,000-unit stress scene). A head's building is only looked up again (a large record copied out of the store)
+            // when the store's revision moved (a removal, completion or move always bumps it); its batches are looked up by
+            // name once per head, not twice a frame; and it is culled with a sphere test in managed code instead of three box
+            // tests through the engine. -perf-legacy turretanim: the old loop.
+            bool legacy = PerfFlags.LegacyTurretAnim;
+            HeadMounts = mounts.Count; HeadsDrawn = 0; KitHeads = 0; KitMs = 0;
+            bool recheck = legacy || structures.Revision != turretRevision;
+            turretRevision = structures.Revision;
             foreach (var pair in mounts)
             {
-                if (!structures.Buildings.TryGetValue(pair.Key, out var b) || !b.Done || !b.HasPosition) { staleMounts.Add(pair.Key); continue; }
+                if (recheck && (!structures.Buildings.TryGetValue(pair.Key, out var b) || !b.Done || !b.HasPosition)) { staleMounts.Add(pair.Key); continue; }
                 var m = pair.Value;
-                var batch = HeadBatch(m.Head);
+                InstanceBatch batch;
+                if (legacy) batch = HeadBatch(m.Head);
+                else
+                {
+                    if (!ReferenceEquals(m.BatchFor, m.Head)) { m.BatchFor = m.Head; m.Batch = HeadBatch(m.Head); m.TrimFor = null; }
+                    batch = m.Batch;
+                }
                 if (batch == null) continue;
                 float want, slew;
                 switch (m.Kind)
@@ -370,7 +393,7 @@ namespace SE.Runtime.Cities
                     default: slew = 1.3f; break;
                 }
                 // fb/buildfeel: a turret just finished comes alive: a beat, then a fast sweep out to each side and back to its rest
-                if (m.Wake < 0f && !PerfFlags.OffBuildFeel && JustBuilt.TryGetValue(pair.Key, out float built)) { JustBuilt.Remove(pair.Key); m.Wake = built + .45f; if (!m.Memory && b.Owner >= 0) ConstructionFx.Add(new BuildFx { At = m.Pivot, Kind = 6, Owner = b.Owner, Radius = .2f }); }
+                if (m.Wake < 0f && !PerfFlags.OffBuildFeel && JustBuilt.Count > 0 && JustBuilt.TryGetValue(pair.Key, out float built)) { JustBuilt.Remove(pair.Key); m.Wake = built + .45f; if (!m.Memory && structures.Buildings.TryGetValue(pair.Key, out var wb) && wb.Owner >= 0) ConstructionFx.Add(new BuildFx { At = m.Pivot, Kind = 6, Owner = wb.Owner, Radius = .2f }); }
                 float woke = m.Wake >= 0f ? time - m.Wake : -1f;
                 if (woke >= 0f && woke < 2.4f && !m.Memory)
                 {
@@ -391,19 +414,29 @@ namespace SE.Runtime.Cities
                 if (cullHeads)
                 {
                     var at = MapSpace.W(pivot);
-                    var hb = new Bounds(new Vector3(at.x, at.y, at.z), Vector3.one * (m.Scale * 2f + 3f));
-                    if (turretImages.For(hb, out _, out _, out _) == 0) continue;
+                    if (!legacy) { if (!turretImages.AnyVisible(at, (m.Scale * 2f + 3f) * .87f)) continue; }   // the old box's half-diagonal
+                    else
+                    {
+                        var hb = new Bounds(new Vector3(at.x, at.y, at.z), Vector3.one * (m.Scale * 2f + 3f));
+                        if (turretImages.For(hb, out _, out _, out _) == 0) continue;
+                    }
                 }
                 batch.Add(InstanceData.TRS(MapSpace.W(pivot), MapSpace.Yaw(m.Aim), new float3(m.Scale), new float4(m.Color, 0)));
+                HeadsDrawn++;
                 // fb/defpass3: the head's team-painted panels in their own batch (looked up once per head; no allocation per frame)
-                if (!ReferenceEquals(m.TrimFor, m.Head)) { m.TrimFor = m.Head; m.Trim = TrimOf(m.Head); }
+                if (!ReferenceEquals(m.TrimFor, m.Head)) { m.TrimFor = m.Head; m.Trim = TrimOf(m.Head); m.TrimBatch = m.Trim != null ? HeadBatch(m.Trim) : null; }
                 if (m.Trim != null)
                 {
-                    var trim = HeadBatch(m.Trim);
+                    var trim = legacy ? HeadBatch(m.Trim) : m.TrimBatch;
                     var paint = math.any(m.Team != 0f) ? m.Team : m.Color;
                     trim?.Add(InstanceData.TRS(MapSpace.W(pivot), MapSpace.Yaw(m.Aim), new float3(m.Scale), new float4(paint, 0)));
                 }
-                if (m.Kit != 0) MountKit(m, pivot, time, pair.Key);   // CityRenderer.UpgradeKit.cs
+                if (m.Kit != 0)
+                {
+                    long tk = System.Diagnostics.Stopwatch.GetTimestamp();
+                    MountKit(m, pivot, time, pair.Key);   // CityRenderer.UpgradeKit.cs
+                    KitMs += (System.Diagnostics.Stopwatch.GetTimestamp() - tk) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; KitHeads++;
+                }
             }
             foreach (int id in staleMounts) mounts.Remove(id);
             // memory pass 8: smoke/fire emitters and embrasures of buildings that are gone (only recomposed buildings

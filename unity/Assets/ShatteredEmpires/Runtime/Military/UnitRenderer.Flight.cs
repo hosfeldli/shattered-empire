@@ -64,7 +64,7 @@ namespace SE.Runtime.Military
         {
             if (flPitch.Length >= n) return;
             Array.Resize(ref flPitch, n); Array.Resize(ref flVx, n); Array.Resize(ref flVz, n); Array.Resize(ref flAccel, n); Array.Resize(ref flTurn, n); Array.Resize(ref flSide, n);
-            Array.Resize(ref flRef, n); Array.Resize(ref flLift, n);
+            Array.Resize(ref flRef, n); Array.Resize(ref flLift, n); Array.Resize(ref flAhead, n);
         }
 
         // fb/cleanup (2026-12-22, user: "planes shouldn't so tightly sit at their height above the ground, they should slowly
@@ -83,6 +83,11 @@ namespace SE.Runtime.Military
         // points (bomb release, missiles, flak, flares, Spire globs). Weapon effects therefore leave the aircraft where it is
         // drawn.
         float[] flRef = new float[0], flLift = new float[0];
+        // fb/farfps: the highest ground along the track ahead (the four look-ahead samples), refreshed every fourth frame per
+        // aircraft, staggered by slot. GroundHeight is the full drawn-surface function (sectors, coast, pads, craters): five
+        // calls per aircraft per frame were ~2 ms at 8,000 units. The reference eases with a ~1 s time constant, so a target
+        // a few frames old does not show; the ground under the aircraft is still read every frame. -perf-legacy airlook.
+        float[] flAhead = new float[0];
         TerrainView airGround;   // set each frame in Update
         const float TerrainLook = 2.6f, TerrainReach = 7f, TerrainClimb = .55f, TerrainSink = .22f, TerrainClear = .3f, TerrainBlend = .5f;
         static readonly float[] TerrainAhead = { 0f, .2f, .4f, .65f, 1f };   // look-ahead sample points, as shares of the reach
@@ -96,15 +101,21 @@ namespace SE.Runtime.Military
             float v = Mathf.Sqrt(vx * vx + vz * vz);
             float reach = Mathf.Min(TerrainReach, v * TerrainLook);
             float target = here;
-            if (reach > .05f)
+            if (reset || dt <= 0f || PerfFlags.LegacyAirLook || ((frameNo + s) & 3) == 0)
             {
-                float dx = vx / v, dz = vz / v;
-                for (int k = 1; k < TerrainAhead.Length; k++)
+                float ahead = float.NegativeInfinity;
+                if (reach > .05f)
                 {
-                    float d = reach * TerrainAhead[k];
-                    target = Mathf.Max(target, view.GroundHeight(x + dx * d, z + dz * d));
+                    float dx = vx / v, dz = vz / v;
+                    for (int k = 1; k < TerrainAhead.Length; k++)
+                    {
+                        float d = reach * TerrainAhead[k];
+                        ahead = Mathf.Max(ahead, view.GroundHeight(x + dx * d, z + dz * d));
+                    }
                 }
+                flAhead[s] = ahead;
             }
+            target = Mathf.Max(target, flAhead[s]);
             if (reset || dt <= 0f) { flRef[s] = target; flLift[s] = target - here; return 0f; }
             float before = flRef[s];
             float gap = target - flRef[s];
