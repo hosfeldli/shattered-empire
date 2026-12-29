@@ -79,6 +79,12 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'razedold') args.push('-battle', 'fbrazedold', '-fb-only', 'razed');
   // --scenario=walls (fb/citywalls, 2026-12-23): your city's wall at each level, hostiles turned back at a gate, a breach, a large rock (group 'walls')
   if (arg('scenario', '') === 'walls') args.push('-battle', 'fbwalls', '-fb-only', 'walls');
+  // rcpolish (2026-12-28; server devRcPolishScenario.js, client GameBootstrap.RcPolishShots.cs): --scenario=samroof the HQ roof's
+  // city AA launcher at defence level 2 and 3; --scenario=sitefog a construction site in the fog before and after it is finished;
+  // --scenario=tidewalls a ~70 s camera run of the Black Tide breaking on your reinforced wall (for a recording, no stills)
+  if (arg('scenario', '') === 'samroof') args.push('-battle', 'fbsamroof2');
+  if (arg('scenario', '') === 'sitefog') args.push('-battle', 'fbsitefog');
+  if (arg('scenario', '') === 'tidewalls') args.push('-battle', 'fbwallstide', '-objective', 'horde');
   // --scenario=ally (fb/allybuild, 2026-12-28): a teammate's base helped (wall, slot turret, bunker) and its wheels, your Tier III
   // base with six slot turrets and no wall (the wall entry); a horde sandbox, where the AI seat is your ally (group 'allybuild')
   if (arg('scenario', '') === 'ally') args.push('-battle', 'fbally', '-objective', 'horde', '-fb-only', 'allybuild');

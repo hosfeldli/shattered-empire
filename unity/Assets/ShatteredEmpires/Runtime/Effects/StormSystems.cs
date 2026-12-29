@@ -164,6 +164,13 @@ namespace SE.Runtime.Effects
             return best;
         }
 
+        /// <summary>Distance from a map position to a system's centre (a hurricane's eye, a squall's core), world units.</summary>
+        public float CentreDistance(int i, float mapX, float mapZ)
+        {
+            float dx = Dx(shown[i].X, mapX), dz = mapZ - shown[i].Z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+
         /// <summary>Distance from a map position to a system's edge (negative inside), world units.</summary>
         public float EdgeDistance(int i, float mapX, float mapZ)
         {

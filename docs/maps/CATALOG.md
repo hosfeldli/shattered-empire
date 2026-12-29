@@ -31,7 +31,7 @@ Counts below are totals on the map (authored entries × symmetry, plus centre si
 | Id | Name | Format | Size | Sym | Style | Main | Outposts | Rivers / fords |
 |---|---|---|---|---|---|---|---|---|
 | twin_rivers | Twin Rivers | 1v1 | 76 | 2 | continents | 9 | 10 | 2 / 4 |
-| mirefen_gap | Mirefen Gap | 1v1 | 84 | 2 | continents | 9 | 10 | 2 / 2 |
+| mirefen_gap | Tarfen Gap | 1v1 | 84 | 2 | continents | 9 | 10 | 2 / 2 |
 | fortress_pass | Fortress Pass | 1v1 | 84 | 2 | continents | 9 | 10 | 2 / 2 |
 | serpentine | Serpentine | 1v1 | 80 | 2 | continents | 10 | 10 | 2 / 2 |
 | saltmarsh_estuary | Saltmarsh Estuary | 2v2 | 108 | 2 | archipelago | 11 | 12 | 2 / 2 |
@@ -56,7 +56,7 @@ energy or supply outpost. Ring of Fire has no radar outpost: it has two energy o
 | Map | Lanes and chokepoints | Water | High ground | Centre objective |
 |---|---|---|---|---|
 | Twin Rivers | 3 lanes: north and south coast roads (bridged), direct route over fords to the ridge saddle | one river per side, 2 fords each | central ridge with two mountain spines; western uplands behind each start | Ridgeway (metro) on the saddle |
-| Mirefen Gap | dry gap between two fen lakes; flanks over coastal bridges and upstream fords | two fen lakes and their feeder rivers, coast to coast | low; one ridge | Mirefen (metro) in the gap |
+| Tarfen Gap | dry gap between two fen lakes; flanks over coastal bridges and upstream fords | two fen lakes and their feeder rivers, coast to coast | low; one ridge | Tarfen (metro) in the gap |
 | Fortress Pass | one winding canyon to the centre; two narrow goat trails far north and south | one river per side | impassable peak wall across the map; terraced canyon | The Keep (metro) in the canyon |
 | Serpentine | S-shaped route round ridge ends and the central Coil; hill saddle over the northern ridge (slow for infantry) | river fords cut the bends | long folding ridges | no centre site (the Coil ridge) |
 | Saltmarsh Estuary | north and south land bridges over a tidal sound; a causeway from each shore to the isle | sound, lagoons, salt marsh, the Mere river | western bluffs, a coastal ridge | Tidewater Isle (metro) |

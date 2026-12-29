@@ -297,7 +297,7 @@ namespace SE.Runtime.Cities
                 if (b.Type == "city_turret" && b.HasPosition && slotClearings.Count < MaxClearings) slotClearings.Add(new float3(b.X, b.Z, SlotClearRadius));
                 // fb/buildfeel: no shrub or tree grows up through a finished field defence and its dressing (its body's reach and a margin)
                 else if (!PerfFlags.OffDefenceDress && b.HasPosition && !b.Memory && RoadsideDefense(b.Type) && slotClearings.Count < MaxClearings)
-                    slotClearings.Add(new float3(b.X, b.Z, DefenseClearance(b.Type) + .22f));
+                    slotClearings.Add(new float3(b.X, b.Z, DefenceClearRadius(b.Type)));
             }
             // and a field position being built: no ferns or shrubs growing up through its pit and formwork
             foreach (var s in buildSites.Values)
@@ -322,6 +322,18 @@ namespace SE.Runtime.Cities
                 if (r.w < time && slotClearings.Count < MaxClearings) slotClearings.Add(r.xyz);
             }
             clearTerrain.SetClearings(slotClearings);
+        }
+        /// <summary>
+        /// rcpolish (2026-12-28): the tree-free disc round a finished field defence: its whole drawn body (berm, blast ring,
+        /// the SAM site's radar mast, dump and camouflage net; <see cref="VisualExtent"/>) plus a canopy's overhang, so no
+        /// tree stands beside or through the berm. Before, the disc reached only the blast ring (a tree grew through the
+        /// SAM site's net).
+        /// </summary>
+        static float DefenceClearRadius(string type)
+        {
+            float r = DefenseClearance(type) + .22f, ext = VisualExtent(type, out _);
+            if (type == "aa_battery" || type == "artillery_post") ext += .12f;   // the dump and net beyond the berm
+            return math.max(r, ext + .3f);
         }
         const float ClearingGrace = 6f;
         readonly System.Collections.Generic.List<float4> recentClearings = new System.Collections.Generic.List<float4>();

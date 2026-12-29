@@ -50,6 +50,7 @@ import { makeUnit } from './unitShape.js';   // Scale Phase 3: one hidden class 
 import { razeWalls, rubbleWire, wallBreaches, wallRubble, wallTiles } from './cityWalls.js';   // fb/citywalls
 import { placeRocks, rocksWire } from './staticObstacles.js';   // fb/citywalls: large rocks block the ground
 import { stageWalls } from './devWallsScenario.js';   // fb/citywalls: the walls capture staging
+import { stageRcPolish } from './devRcPolishScenario.js';   // rcpolish: the pre-release check's stagings (HQ roof SAM, the tide on the walls, site fog)
 import { stageExit } from './devExitScenario.js';   // fb/unitexit: the unit exit, gate and tilt capture staging
 import { stageAlly } from './devAllyScenario.js';   // fb/allybuild: the allies-building capture staging
 import { stageBaseGround } from './devBaseGroundScenario.js';   // fb/baseground: the base ground capture staging
@@ -1326,6 +1327,7 @@ export class ActionGame extends Game {
     if (key === 'fbrubble' || key === 'fbrubbleold') return stageRubble(this, key);   // fb/rubble 2026-12-25: ruins, rubble, wrecks and a battered field
     if (key === 'fbbattlefx' || key === 'fbbattlefxcollapse') return stageBattleFx(this, key);   // fb/battlefx 2026-12-25: destruction and a big battle with artillery
     if (typeof key === 'string' && key.startsWith('fbexit')) return stageExit(this, key);   // fb/unitexit 2026-12-28: units leaving their buildings, gates, hull tilt
+    if (key === 'fbsamroof2' || key === 'fbsamroof3' || key === 'fbwallstide' || key === 'fbsitefog' || key === 'fbsitefogdone') return stageRcPolish(this, key);   // rcpolish 2026-12-28
     if (typeof key === 'string' && key.startsWith('fbwalls')) return stageWalls(this, key);   // fb/citywalls 2026-12-23: the city walls captures
     if (key === 'fbally') return stageAlly(this, key);   // fb/allybuild 2026-12-28: a teammate's base helped, your Tier III base without a wall (needs objective 'horde')
     if (typeof key === 'string' && key.startsWith('fbbase')) return stageBaseGround(this, key);   // fb/baseground 2026-12-26: your base at each tier (ground, roads, plots)

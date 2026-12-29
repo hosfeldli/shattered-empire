@@ -91,6 +91,10 @@ namespace SE.Runtime.UI
             }
         }
 
+        /// <summary>rcpolish: whether this player carries a release version stamp (tools/release.ps1 writes build_id.txt
+        /// version=; a local build from BuildScript without -buildVersion has none, and the bundle version is only "1.0").</summary>
+        public static bool ReleaseStamped => ValidVersion(Updater.Current?.Version ?? "");
+
         /// <summary>The last version whose notes the player saw ("" when none): versions newer than it are badged new.</summary>
         public static string SeenVersion => PlayerPrefs.GetString(SeenKey, "");
 

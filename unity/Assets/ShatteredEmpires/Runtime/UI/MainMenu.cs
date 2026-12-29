@@ -57,7 +57,8 @@ namespace SE.Runtime.UI
             pageHost = Box("se-menu-page-host", frame);
             var foot = Box("se-menu-foot", frame);
             statusLabel = Line("", "se-menu-status", foot);
-            Line($"v{Application.version} · Windows preview" + (App.Updater.CurrentBuild.Length > 0 ? " · build " + App.Updater.CurrentBuild : ""), "se-menu-version", foot);
+            // rcpolish: the release's version (build_id.txt version=, as the crash reports send it), never the bundle's "1.0"
+            Line((ReleaseNotes.ReleaseStamped ? $"v{ReleaseNotes.CurrentVersion} · Windows preview" : "Development build") + (App.Updater.CurrentBuild.Length > 0 ? " · build " + App.Updater.CurrentBuild : ""), "se-menu-version", foot);
             UpdateBanner.Attach(frame, foot);   // in-app updater (App/Updater.cs): hidden unless an update is on offer
             ReleaseNotes.Attach(this, foot);    // "What's new" link; the notes window after an update (UI/ReleaseNotes.cs)
 
@@ -1018,8 +1019,8 @@ namespace SE.Runtime.UI
                 Description = "Two rivers frame a central ridge. Roads built along the coast bridge both rivers; the direct route wades the fords to the Ridgeway saddle." },
             new MapCatalogEntry { Id = "serpentine", Name = "Serpentine", Players = 2, TeamSize = 1, Size = 80,
                 Description = "Long ridges fold the valley into an S around the Coil; river fords cut the bends and a saddle lets infantry climb straight over." },
-            new MapCatalogEntry { Id = "mirefen_gap", Name = "Mirefen Gap", Players = 2, TeamSize = 1, Size = 84,
-                Description = "Two fen lakes cut the map coast to coast. Mirefen holds the dry gap between them; bridges you build on the coast and upstream fords open the flanks." },
+            new MapCatalogEntry { Id = "mirefen_gap", Name = "Tarfen Gap", Players = 2, TeamSize = 1, Size = 84,
+                Description = "Two fen lakes cut the map coast to coast. Tarfen holds the dry gap between them; bridges you build on the coast and upstream fords open the flanks." },
             new MapCatalogEntry { Id = "fortress_pass", Name = "Fortress Pass", Players = 2, TeamSize = 1, Size = 84,
                 Description = "A wall of impassable peaks splits the map: one winding canyon to the Keep, and two narrow goat trails far to the north and south." },
             new MapCatalogEntry { Id = "three_crowns", Name = "Three Crowns", Players = 3, TeamSize = 1, Size = 96,

@@ -1624,6 +1624,13 @@ namespace SE.Runtime.Landscape
                             float head = math.saturate(t / .1f), tail = math.saturate((1 - t) / .1f);
                             float taper = (source ? math.sqrt(math.max(0, 1 - (1 - head) * (1 - head))) : 1f)
                                 * (fadeEnd ? math.sqrt(math.max(0, 1 - (1 - tail) * (1 - tail))) : 1f);
+                            // rcpolish (2026-12-28, a river ended square on open grass): a spring, or a river that ends on dry
+                            // land, narrows over its whole last reach and its water thins out (depth to 0, WaterSurface.shader
+                            // fades it into the wet ground) instead of stopping at full width; drawing only, navigation unchanged
+                            float spring = (source ? math.smoothstep(0f, 1f, t) : 1f) * (fadeEnd ? math.smoothstep(0f, 1f, 1 - t) : 1f);
+                            taper *= math.lerp(.18f, 1f, spring);
+                            float thin = (source ? math.smoothstep(.05f, .8f, t) : 1f) * (fadeEnd ? math.smoothstep(.05f, .8f, 1 - t) : 1f);
+                            var midHere = thin < 1f ? Pack(new float3(1, cls, 1), (stream ? 0.18f : deep ? 0.80f : 0.24f) * thin) : mid;
                             // natural variation: each bank wanders on its own (broad pools and narrows plus a finer
                             // ripple), sampled from the map position so neighbouring ribbons meet exactly; the
                             // ribbon's middle moves to midway between the two banks
@@ -1644,7 +1651,7 @@ namespace SE.Runtime.Landscape
                             // scrolls the ripples along it); standing water keeps (0, 1, 0)
                             var flowN = new float3(dir.x * flowSpeed, 1f, -dir.y * flowSpeed);
                             wv[vw++] = new TerrainVertex { Position = new float3(px - side.x - OriginX, y, -(pz - side.y)), Normal = flowN, Color = bank, Biome = RiverLift(v, px - side.x, pz - side.y, y, new float2(-side.x, side.y)) };
-                            wv[vw++] = new TerrainVertex { Position = new float3(px - OriginX, y, -pz), Normal = flowN, Color = mid, Biome = RiverLift(v, px, pz, y, default, new float2(side.x, -side.y)) };
+                            wv[vw++] = new TerrainVertex { Position = new float3(px - OriginX, y, -pz), Normal = flowN, Color = midHere, Biome = RiverLift(v, px, pz, y, default, new float2(side.x, -side.y)) };
                             wv[vw++] = new TerrainVertex { Position = new float3(px + side.x - OriginX, y, -(pz + side.y)), Normal = flowN, Color = bank, Biome = RiverLift(v, px + side.x, pz + side.y, y, new float2(side.x, -side.y)) };
                             // The river has a wet earthen margin, sampled on the same
                             // ground as the landscape rather than a floating decorative plate.
@@ -1652,7 +1659,9 @@ namespace SE.Runtime.Landscape
                                 for (int edge = 0; edge < 2; edge++)
                                 {
                                     // fb/infra: a ford's broad gravel bars, a deep river's narrow, steep, dark banks
-                                    var margin = p + side * shoreSide * (edge == 0 ? (deep ? .80f : stream ? .73f : .95f) : (deep ? 1.28f : stream ? 1.38f : 1.78f));
+                                    // rcpolish: at a spring the wet margin stays a little wider than the thinning water (a damp, marshy head)
+                                    var marginSide = spring < 1f ? math.normalizesafe(side, new float2(-dir.y, dir.x)) * math.max(math.length(side), half * .55f * (1 - spring)) : side;
+                                    var margin = p + marginSide * shoreSide * (edge == 0 ? (deep ? .80f : stream ? .73f : .95f) : (deep ? 1.28f : stream ? 1.38f : 1.78f));
                                     float gy = v.GroundHeight(margin.x, margin.y) + .0015f;
                                     var pos = new float3(margin.x - OriginX, gy, -margin.y);
                                     int cell = HexMath.TileAt(margin.x, margin.y, W, H, WrapFlag != 0);
@@ -1660,7 +1669,9 @@ namespace SE.Runtime.Landscape
                                     BlurAttrs(v, dryCell, margin.x, margin.y, out var dry, out var dryBio);   // shoreline: the same blended ground as beside it
                                     var tint = edge == 0 ? (deep ? new float3(.17f, .15f, .12f) : stream ? new float3(.40f, .38f, .32f) : new float3(.64f, .61f, .53f)) : dry;
                                     // the inner margin is wet earth (Terrain.shader wet band), on a ford pale dry gravel; the outer one dry ground
-                                    hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, margin.x, margin.y), Color = Pack(tint, edge == 0 ? (deep ? .85f : stream ? .62f : .96f) : 1f), Biome = edge == 0 ? default : PackBiome(dryBio) };
+                                    // rcpolish: the wet band closes into dry ground at a spring's tip (no square end of wet earth)
+                                    bool tip = source && s == 0 || fadeEnd && s == 12;
+                                    hv[vh++] = new TerrainVertex { Position = pos, Normal = Normal(v, margin.x, margin.y), Color = tip ? Pack(dry, 1f) : Pack(tint, edge == 0 ? (deep ? .85f : stream ? .62f : .96f) : 1f), Biome = edge == 0 && !tip ? default : PackBiome(dryBio) };
                                     bmin = math.min(bmin, pos); bmax = math.max(bmax, pos);
                                 }
                         }
