@@ -143,10 +143,12 @@ Shader "SE/FireBody"
             float near = 1 - saturate((dist - 3) / 12);
             // the world-fixed field, streaked upward (vertical striations) and rising through the flame, taken at two depths
             // along the chord (the near third and the far third), so the flame has depth and its licks parallax
+            // two samples near the camera, one (mid-chord) further out where the flame is small on screen
             float n = 0, hgt = 0;
-            [unroll] for (int k = 0; k < 2; k++)
+            int ns = near > .01 ? 2 : 1;
+            [loop] for (int k = 0; k < ns; k++)
             {
-                float3 p = ro + rd * lerp(tIn, tOut, k == 0 ? .3 : .7);
+                float3 p = ro + rd * lerp(tIn, tOut, ns == 1 ? .5 : (k == 0 ? .3 : .7));
                 // the field's scale follows the flame's size (a big flame has big licks), anchored in the world
                 float sc = 1.6 / max(R, .06);
                 float3 pa = float3(p.x * sc, (p.y - t * rise) * sc * .42, p.z * sc);
@@ -154,8 +156,8 @@ Shader "SE/FireBody"
                 float nk = FBN(pa) * .6 + FBN(float3(pa.x * 2.3, pa.y * 2.0 - t * rise * sc * .3, pa.z * 2.3) + 7.7) * .4;
                 // fine detail only near the camera
                 nk += (FBN(pa * 5.3 + 2.1) - .5) * .2 * near;
-                n += nk * .5;
-                hgt += saturate((p.y - i.data2.x) / H) * .5;
+                n += nk / ns;
+                hgt += saturate((p.y - i.data2.x) / H) / ns;
             }
             n = .5 + (n - .5) * 2.0;
             float3 p = ro + rd * dist;
