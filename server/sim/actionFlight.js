@@ -67,8 +67,12 @@ const GROUND = .045;         // altitude of an aircraft on the ground
 // to the client.
 export const ROTARY_ALT = { helicopter: { cruise: 1.65, engaged: .95 }, drone: { cruise: 1.95, engaged: 1.2 } };
 const FLIGHT = {
-  fighter: { bank: .96, roll: 1.5, pitch: 1.1, climb: .3, dive: .5, cruise: 2.8, runAlt: .52, runSpeed: .9, loiter: 3.0,
-    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .45, drag: .3, glide: .17, diveSlope: .6, runIn: 4.2 },
+  // airflight (2026-12-29, user: "the warthog doesn't shoot out of its nose like it should"): the gun run is a real dive
+  // onto the target. The dive line (diveSlope .55, ~29 degrees) aims at the target and bottoms out GUN_PULL short of it; the
+  // cannon opens 4.8 out, high in the dive, so the nose points down at the impacts for the whole burst (runIn 4.2 -> 6.4:
+  // lined up before the dive starts; dive .5 -> .62: the descent the line asks for)
+  fighter: { bank: .96, roll: 1.5, pitch: 2.6, climb: .3, dive: .62, cruise: 2.8, runAlt: .52, runSpeed: .9, loiter: 3.0,
+    loiterSpeed: .85, rotate: .5, approach: .6, thrust: .45, drag: .3, glide: .17, diveSlope: .55, runIn: 6.4 },
   // aircombat (2026-12-28): runIn 3.2 -> 5.6, so the bomber is lined up and level before its stick starts to fall (it
   // releases each bomb ahead of its mark: STICK.lead)
   bomber: { bank: .8, roll: .9, pitch: .7, climb: .2, dive: .52, cruise: 8.8, runAlt: 6.6, runSpeed: 1, loiter: 3.8,
@@ -92,12 +96,17 @@ export function racetrackSize(type, kind) {
   return { half: (ORBIT_HALF[type] || 3) * s, radius: loiterRadius(type) * s };
 }
 
-const EXTEND = 4.5;          // distance flown past the target before turning back
-const GUN_OPEN = 2.5, GUN_CLOSE = .6;   // the cannon opens fire between these distances short of the target
-const BURST_TICKS = 10;      // one-second burst
-const IMPACT_BEFORE = .85, IMPACT_AFTER = .6;   // the walk of impacts around the target, along the track
+const EXTEND = 6;            // distance flown past the target before turning back (airflight: 4.5 -> 6, room for the longer run-in)
+// airflight (2026-12-29): the cannon opens between GUN_OPEN and GUN_CLOSE short of the target (was 2.5 / .6: a one-second
+// burst carried the jet past its own impacts, so it was drawn firing backwards); a longer 1.1 s burst whose impacts walk
+// from 1.2 short of the target to .7 past it, finished while the target is still ahead of and below the nose. The dive
+// bottoms out GUN_PULL short of the target. STRAFE_TICK .55 -> .63 keeps the damage a pass deals (a target under the walk
+// now takes ~5.9 ticks of fire instead of ~6.8).
+const GUN_OPEN = 4.8, GUN_CLOSE = 3.0, GUN_PULL = .5;
+const BURST_TICKS = 11;      // 1.1 s burst
+const IMPACT_BEFORE = 1.2, IMPACT_AFTER = .7;   // the walk of impacts around the target, along the track
 const HIT_R = .22;           // impact spread either side of the track
-const STRAFE_TICK = .55;     // share of attack per burst tick on each target under the impacts
+const STRAFE_TICK = .63;     // share of attack per burst tick on each target under the impacts
 const VID_GAU8 = WEAPON_KEYS.indexOf('gau8');
 const ORBIT_ORDERS = new Set(['patrol', 'intercept', 'scout', 'support', 'orbit', 'route', 'escort']);   // escort: airctl 2026-12-28
 
@@ -204,6 +213,7 @@ function ovalHeading(u, ov, lead) {
   guideK = Math.abs(a + (c >= 0 ? lead : -lead)) > ov.half ? -1 / ov.radius : 0;
   return Math.atan2(da * ax + dc * az, da * az - dc * ax);
 }
+const ENTRY = { x: 0, z: 0 };   // airflight: the entry point being flown to (reused, no allocation)
 // set by the guidance above: distance off the oval, and the curvature of the path being flown (1/radius, + right)
 let ovalOff = 0, guideK = 0;
 
@@ -255,6 +265,54 @@ function dogfightAlt(game, u, foe, fd, err, spec) {
   return clamp((foe.altitude || 1) + .35 + weave - turnDive, WEAVE.floor, spec.cruise + WEAVE.ceil);
 }
 
+// airflight (2026-12-29, user: "dog fight or jets doing anti-air don't look correct"): how a fighter jet flies against an
+// aircraft (u.dogfight, airSuperiority.js picks it and fires). Returns the heading error to fly; DF holds the wanted
+// airspeed and height. Phases in u.dfPhase (until u.dfUntil): 0 pursue, 1 extend, 2 / 3 break turn right / left.
+//  - pursue another jet, bomber or Warthog: lead pursuit while far (onto where it will be), easing to lag pursuit close in
+//    (aiming a little behind it), so the jet stays behind its quarry and inside its nose cone instead of flying past it
+//  - pursue a helicopter or drone: a slashing attack. Full speed, diving in from above along the line of sight, a missile
+//    once it sits in the nose cone, then straight through and away
+//  - overshoot (the quarry passes behind the wing line close in): extend, wings level at full power (climbing away from a
+//    slow quarry) for EXT_JET / EXT_SLOW seconds, then come round for the next pass
+//  - break: a hostile jet chasing this one sits close behind it with this jet in its nose: a maximum-rate turn toward the
+//    attacker's side, nose low, for BREAK_FOR seconds. Two jets on each other's tails turn into each other: a scissors.
+// Deterministic (game time, positions), no allocation.
+const DFM = { lagNear: 2.2, lag: .3, leadMax: 1.2, overshoot: 1.5, offTail: 1.45, extJet: 1.5, extSlow: .5,
+  slashLow: .3, slashSlope: .45, breakNear: 3.4, breakOff: 2.0, breakCone: .8, breakFor: 1.6 };
+const DF = { want: 0, alt: 0 };
+function dogfightMove(game, u, foe, fdx, fdz, fd, v, pace, spec) {
+  const fixed = isFixedWing(foe.type), bearing = Math.atan2(fdx, fdz), off = angleDelta(u.yaw, bearing);
+  const foeAlt = foe.altitude || 1, alt0 = u.altitude || 0;
+  if (u.dfPhase && game.time >= u.dfUntil) u.dfPhase = 0;
+  if (!u.dfPhase && fixed && foe.dogfight === u.id && fd < DFM.breakNear && Math.abs(off) > DFM.breakOff
+    && Math.abs(angleDelta(foe.yaw, bearing + Math.PI)) < DFM.breakCone) {
+    u.dfPhase = off >= 0 ? 2 : 3; u.dfUntil = game.time + DFM.breakFor;
+  }
+  if (u.dfPhase === 1) {
+    DF.want = pace;
+    DF.alt = fixed ? clamp(foeAlt + .3, WEAVE.floor, spec.cruise + WEAVE.ceil) : spec.cruise;
+    return 0;
+  }
+  if (u.dfPhase >= 2) {
+    DF.want = pace * spec.chaseSpeed;
+    DF.alt = Math.max(WEAVE.floor, alt0 - .6);
+    return (u.dfPhase === 2 ? 1 : -1) * Math.PI;
+  }
+  const lead = fixed
+    ? fd < DFM.lagNear ? -DFM.lag * clamp((DFM.lagNear - fd) / DFM.lagNear * 2, 0, 1) : clamp(fd / Math.max(v, 1), 0, DFM.leadMax)
+    : clamp(fd / Math.max(v, 1), 0, DFM.leadMax) * .6;
+  const err = angleDelta(u.yaw, Math.atan2(fdx + (foe.vx || 0) * lead, fdz + (foe.vz || 0) * lead));
+  if (fd < DFM.overshoot && Math.abs(off) > DFM.offTail) { u.dfPhase = 1; u.dfUntil = game.time + (fixed ? DFM.extJet : DFM.extSlow); }
+  if (fixed) {
+    DF.want = pace * (fd < 3.5 ? spec.chaseSpeed : 1);
+    DF.alt = dogfightAlt(game, u, foe, fd, err, spec);
+  } else {
+    DF.want = pace;
+    DF.alt = clamp(foeAlt + DFM.slashLow + Math.max(0, fd - 1) * DFM.slashSlope, WEAVE.floor * .9, spec.cruise);
+  }
+  return err;
+}
+
 function fixedWing(game, u, pace, spec, stopUnit) {
   // spawned aloft (from a headquarters or a scenario) it is already flying; on a pad it starts from rest
   if (u.airspeed == null) u.airspeed = (u.altitude || 0) > .2 ? pace * .8 : 0;
@@ -273,11 +331,16 @@ function fixedWing(game, u, pace, spec, stopUnit) {
     // fighter jet chase (airSuperiority.js): lead pursuit onto where the quarry will be, at about the corner speed
     // when close (a tighter turn), holding a little above its height; overshot and close: extend, then come round
     const fdx = dxBetween(u.x, foe.x), fdz = foe.z - u.z, fd = Math.hypot(fdx, fdz);
-    const lead = clamp(fd / Math.max(v, 1), 0, 1.2);
-    err = angleDelta(u.yaw, Math.atan2(fdx + (foe.vx || 0) * lead, fdz + (foe.vz || 0) * lead));
-    if (fd < .8 && Math.abs(err) > 1.5) err = 0;
-    want = pace * (fd < 3.5 ? spec.chaseSpeed : 1);
-    alt = dogfightAlt(game, u, foe, fd, err, spec);
+    if (ACTION_UNITS[foe.type]?.air) {
+      const m = dogfightMove(game, u, foe, fdx, fdz, fd, v, pace, spec);
+      err = m; want = DF.want; alt = DF.alt;
+    } else {
+      const lead = clamp(fd / Math.max(v, 1), 0, 1.2);
+      err = angleDelta(u.yaw, Math.atan2(fdx + (foe.vx || 0) * lead, fdz + (foe.vz || 0) * lead));
+      if (fd < .8 && Math.abs(err) > 1.5) err = 0;
+      want = pace * (fd < 3.5 ? spec.chaseSpeed : 1);
+      alt = dogfightAlt(game, u, foe, fd, err, spec);
+    }
   } else if (run) {
     const px = dxBetween(run.tx, u.x), pz = u.z - run.tz, sh = Math.sin(run.h), ch = Math.cos(run.h);
     const s = px * sh + pz * ch;
@@ -286,12 +349,18 @@ function fixedWing(game, u, pace, spec, stopUnit) {
       want = pace * spec.runSpeed;
       // the dive: a line down onto the run altitude where the gun window opens; pull out once the pass is fired
       // (the bomber holds its run height to the end of its stick of bombs, R34)
-      const pulled = run.drop !== undefined ? run.drop >= BOMB_MARKS.length : s > -GUN_CLOSE && !run.burst || s > .2;
-      const line = Math.min(spec.cruise, spec.runAlt + Math.max(0, -s - GUN_OPEN) * spec.diveSlope);
+      const pulled = run.drop !== undefined ? run.drop >= BOMB_MARKS.length : s > -GUN_PULL && !run.burst || s > .2;
+      // airflight: the dive line ends in a round-out (a parabola over the run the pitch rate needs to arrest the sink), so the
+      // Warthog levels at its run altitude instead of sinking through it
+      const xd = Math.max(0, -s - GUN_PULL), x0 = Math.max(.3, spec.diveSlope * v * v / spec.pitch);
+      const line = Math.min(spec.cruise, spec.runAlt + spec.diveSlope * (xd < x0 ? xd * xd / (2 * x0) : xd - x0 / 2));
       // (the dive waits until the aircraft is lined up: it holds its height while still turning onto the line)
       // aircombat: the bomber flies its run straight and level at its run height (it let down on the approach leg) and
       // climbs out once the last bomb has left the bay
       alt = pulled ? spec.cruise : run.drop !== undefined ? spec.runAlt : Math.abs(angleDelta(u.yaw, run.h)) < .6 ? line : Math.max(line, Math.min(alt0, spec.cruise));
+      // airflight: on the dive line the sink follows the line's own slope at this speed (feed-forward, as on a glide slope),
+      // so the Warthog is down the line in a steady ~29 degree dive when it opens fire instead of still pushing over
+      if (run.drop === undefined && !pulled && line < spec.cruise && alt === line && alt0 > line - .3) sink = spec.diveSlope * v * Math.min(1, xd / x0);
     } else if (run.drop !== undefined) {
       // R34: the bomber comes round for its next run along the SAME line, on a wide racetrack whose run leg passes
       // through the aim point heading run.h: it extends past the target, makes a long arc, flies back offset, and a
@@ -304,7 +373,11 @@ function fixedWing(game, u, pace, spec, stopUnit) {
       alt = Math.min(alt, clamp(spec.runAlt + Math.max(0, near - (LINEUP + 5)) * .3, spec.runAlt, spec.cruise));
       if (s < 0 && s > -(LINEUP + 3) && Math.abs(ct) < 1.2 && Math.abs(angleDelta(u.yaw, run.h)) < .5) alt = spec.runAlt;
     } else if (run.phase === 'extend') err = angleDelta(u.yaw, run.h);
-    else {
+    else if (run.entry) {
+      // airflight: out to the entry point of the next pass first (reposition), then round onto the target
+      ENTRY.x = run.ex; ENTRY.z = run.ez;
+      err = steer(u, ENTRY, r);
+    } else {
       // reposition: turn round toward the target, committed to one side while it is behind
       err = angleDelta(u.yaw, Math.atan2(dxBetween(u.x, run.tx), run.tz - u.z));
       if (Math.abs(err) > 2.2) err = (run.side || 1) * Math.PI;
@@ -494,18 +567,26 @@ function rotary(game, u, pace, stopUnit) {
 function startRun(game, u, target) {
   const dx = dxBetween(u.x, target.x), dz = target.z - u.z, d = Math.hypot(dx, dz);
   const toward = Math.atan2(dx, dz);
-  u.run = { t: target.id, tx: target.x, tz: target.z, h: u.yaw, phase: 'extend', fired: 0, since: game.time, burst: null, passes: 0 };
+  u.run = { t: target.id, tx: target.x, tz: target.z, h: u.yaw, phase: 'extend', fired: 0, since: game.time, burst: null, passes: 0, ex: 0, ez: 0, entry: 0 };
   const runIn = FLIGHT[u.type].runIn;
-  if (d > runIn + .6 && Math.abs(angleDelta(u.yaw, toward)) < 1.25) Object.assign(u.run, { phase: 'run', h: toward });
+  // airflight: straight onto the attack line only when the nose is already on the target and the wings are near level;
+  // laid in the middle of a hard turn the line was overshot and the pass missed wide (was any heading within 1.25)
+  if (d > runIn + .6 && Math.abs(angleDelta(u.yaw, toward)) < .35 && Math.abs(u.turnRate || 0) < .6) Object.assign(u.run, { phase: 'run', h: toward });
   else if (d > runIn + .6) reposition(game, u, u.run);
 }
 
 // Turn back for the next pass (air-movement pass 2026-12-12): a hard banked turn (the way the aircraft is already
 // turning, else alternating sides) until the nose comes round onto the target; the attack line is then laid from
 // where it rolls out (attackRuns), so it starts the run on the line instead of chasing a far initial point.
+// airflight (2026-12-29): the turn goes out to an entry point first, runIn + 2.5 from the target on a bearing swung .9 rad
+// round from where the aircraft is (the turn's side), so it rolls out far enough away to line up, dive and fire, and each
+// pass comes in on a new heading. (Turning straight back at the target, it often rolled out inside the run-in, extended
+// over the target and lost it.)
 function reposition(game, u, run) {
   const side = Math.abs(u.turnRate || 0) > .2 ? Math.sign(u.turnRate) : run.passes % 2 ? 1 : -1;
-  Object.assign(run, { phase: 'reposition', side, fired: 0, since: game.time, passes: run.passes + 1 });
+  const spec = FLIGHT[u.type], b = Math.atan2(dxBetween(run.tx, u.x), u.z - run.tz) + side * .9, R = (spec?.runIn || 4) + 2.5;
+  Object.assign(run, { phase: 'reposition', side, fired: 0, since: game.time, passes: run.passes + 1,
+    ex: wrapX(run.tx + Math.sin(b) * R), ez: run.tz + Math.cos(b) * R, entry: spec?.runIn ? 1 : 0 });
 }
 
 function acquireGround(game, u, civ, near) {
@@ -733,12 +814,17 @@ export function attackRuns(game, u, def, hooks, stopUnit) {
     u.run = null; u.attack = null; u.target = 0;
     returnToBase(game, u, resume);
   } else if (run.phase === 'extend') {
-    if (s > EXTEND || game.time - run.since > 4.5) reposition(game, u, run);
+    if (s > EXTEND || game.time - run.since > 5.5) reposition(game, u, run);
+  } else if (run.entry) {
+    // airflight: flying out to the entry point (the target may have moved: it is re-read each tick, the point is not)
+    // (done once there, or once as far out from the target as the point is: from there the turn back still leaves the run-in)
+    if (Math.hypot(dxBetween(u.x, run.ex), run.ez - u.z) < 1.3 || Math.hypot(dxBetween(u.x, run.tx), run.tz - u.z) > FLIGHT[u.type].runIn + 2.2
+      || game.time - run.since > 9) Object.assign(run, { entry: 0, since: game.time });
   } else {
     // rolled out with the nose on the target: lay the attack line from here; too close for a run-in, extend again first
     const tdx = dxBetween(u.x, run.tx), tdz = run.tz - u.z, toward = Math.atan2(tdx, tdz), d = Math.hypot(tdx, tdz);
     if (Math.abs(angleDelta(u.yaw, toward)) < .25 && Math.abs(u.turnRate || 0) < .6) {
-      if (d > FLIGHT[u.type].runIn + .4) Object.assign(run, { phase: 'run', h: toward, since: game.time, fired: 0 });
+      if (d > (u.type === 'fighter' ? GUN_OPEN + 1.8 : FLIGHT[u.type].runIn + .4)) Object.assign(run, { phase: 'run', h: toward, since: game.time, fired: 0 });   // airflight: lined up and level, the Warthog needs only its gun range and a second
       else Object.assign(run, { phase: 'extend', h: u.yaw, since: game.time });
     } else if (game.time - run.since > 16) reposition(game, u, run);
   }
