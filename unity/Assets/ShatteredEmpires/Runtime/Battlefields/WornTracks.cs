@@ -18,7 +18,7 @@ namespace SE.Runtime.Battlefields
     /// deep ruts with a trodden crown at 2, a full-width dirt road with its own ruts at 3. Rebuilt only when the rows change
     /// (the 1 Hz battlefield block's keyed delta); two instanced batches, one draw each. Off: <c>-perf-off worntracks</c>.
     /// </summary>
-    public sealed class WornTracks : IDisposable
+    public sealed partial class WornTracks : IDisposable
     {
         const int Queue = (int)RenderQueue.Geometry - 4;   // with the battlefield marks: after the draped overlays, before units
         readonly WorldModel world;
@@ -32,7 +32,7 @@ namespace SE.Runtime.Battlefields
         int lastEpoch = -1;
         readonly Dictionary<int, int> masks = new Dictionary<int, int>();
         /// <summary>Diagnostics: decals drawn (all three batches).</summary>
-        public int Decals => (trail?.Count ?? 0) + (road?.Count ?? 0) + (patch?.Count ?? 0);
+        public int Decals => (trail?.Count ?? 0) + (road?.Count ?? 0) + (patch?.Count ?? 0) + Lines;   // fb/groundfix: + ribbons
 
         public WornTracks(WorldModel w) { world = w; }
 
@@ -125,7 +125,7 @@ namespace SE.Runtime.Battlefields
         /// <summary>Rebuild the decals when the worn-track rows change.</summary>
         public void Update(BattlefieldState bf)
         {
-            if (PerfFlags.OffWornTracks || !world.Ready) { if (ready) { trail.Clear(); road.Clear(); patch.Clear(); } return; }
+            if (PerfFlags.OffWornTracks || !world.Ready) { if (ready) { trail.Clear(); road.Clear(); patch.Clear(); } ribbon?.Clear(); return; }
             var rows = bf?.Tracks ?? Array.Empty<TileValue>();
             ulong h = 1469598103934665603UL ^ (ulong)world.Epoch;
             unchecked { foreach (var r in rows) { h ^= (uint)r.Tile * 2654435761u ^ (uint)r.Value; h *= 1099511628211UL; } }
@@ -136,6 +136,7 @@ namespace SE.Runtime.Battlefields
             masks.Clear();
             var grid = world.Grid;
             foreach (var r in rows) if (r.Tile >= 0 && r.Tile < grid.N) masks[r.Tile] = (int)r.Value;
+            if (!PerfFlags.OffTrackLine) { BuildLines(); return; }   // fb/groundfix: continuous ribbons (WornTracks.Lines.cs)
             foreach (var kv in masks)
             {
                 int t = kv.Key, mask = kv.Value, edges = 0, best = 0, d1 = -1, d2 = -1;
@@ -212,6 +213,7 @@ namespace SE.Runtime.Battlefields
         {
             if (!ready || PerfFlags.OffWornTracks) return;
             if (patch.Count > 0) patch.DrawImages(images);
+            if (ribbon != null && ribbon.Count > 0) ribbon.DrawImages(images);   // fb/groundfix
             if (trail.Count > 0) trail.DrawImages(images);
             if (road.Count > 0) road.DrawImages(images);
         }
@@ -219,6 +221,7 @@ namespace SE.Runtime.Battlefields
         public void Dispose()
         {
             trail?.Dispose(); road?.Dispose(); patch?.Dispose();
+            DisposeLines();   // fb/groundfix
             foreach (var o in new UnityEngine.Object[] { trailMat, roadMat, patchMat, trailTex, roadTex, patchTex, quad }) if (o != null) UnityEngine.Object.Destroy(o);
         }
     }
