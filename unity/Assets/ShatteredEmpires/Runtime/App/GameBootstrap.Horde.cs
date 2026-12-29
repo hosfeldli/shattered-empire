@@ -113,7 +113,6 @@ namespace SE.Runtime.App
         {
             if (net != null && !ReferenceEquals(net, hordeNet)) { if (hordeNet != null) hordeNet.Message -= HordeMessage; hordeNet = net; net.Message += HordeMessage; }
             bool active = hordeState.Active && phase == Phase.Playing;
-            if (fx != null) fx.TideCalm = active;   // tideclean: no wide fire-light pools or heat glows on the ground in the Black Tide
             if (!active)
             {
                 if (hordeHud != null && hordeHud.Visible) hordeHud.SetVisible(false);

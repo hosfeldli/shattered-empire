@@ -12,15 +12,6 @@ namespace SE.Runtime.Effects
     {
         static readonly float3 SporeHazeA = new float3(.34f, .4f, .27f), SporeHazeB = new float3(.27f, .31f, .24f);
 
-        /// <summary>
-        /// fb/tideclean (2026-12-29; the user on a Brute attacking a base: the red-orange glow on the ground "should be
-        /// removed"): set each frame while a Black Tide match plays (GameBootstrap.Horde). A fire's heat light then stays tight
-        /// round the flames (it lights the burning building and what stands in the fire, not a wide orange pool over the
-        /// ground and the swarm) and fires lay no glow decal on the ground (EffectsRenderer.Flames SubmitFlameSpotLights,
-        /// Wildfire DrawFireGlow). Fewer, smaller lights: cheaper, never dearer.
-        /// </summary>
-        public bool TideCalm;
-
         /// <summary>A slow, wide, faint puff of spores over the slick at p, drifting with <paramref name="drift"/> (map units a second).</summary>
         public void SporeHaze(float3 p, float size, float alpha, float3 drift, float life = 9f)
         {

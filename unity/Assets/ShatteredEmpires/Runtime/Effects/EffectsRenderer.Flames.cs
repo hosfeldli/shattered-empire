@@ -205,9 +205,7 @@ namespace SE.Runtime.Effects
                 var s = spotAt[i];
                 float fade = math.saturate((spotUntil[i] - t) / .4f);
                 float flicker = .8f + .12f * math.sin(t * 12.1f + i * 1.93f) + .08f * math.sin(t * 25.3f + i * 4.1f);
-                // fb/tideclean (TideCalm, a Black Tide match): tight round the flames, no wide orange pool over the ground and the swarm
-                if (TideCalm) LightCandidate(s.xyz + new float3(0, .08f + s.w * .6f, 0), FireColor, (.35f + s.w * 1.4f) * .5f * flicker * fade, .18f + s.w * .5f);
-                else LightCandidate(s.xyz + new float3(0, .08f + s.w * .6f, 0), FireColor, (.35f + s.w * 1.4f) * flicker * fade, .45f + s.w * 2.4f);
+                LightCandidate(s.xyz + new float3(0, .08f + s.w * .6f, 0), FireColor, (.35f + s.w * 1.4f) * flicker * fade, .45f + s.w * 2.4f);
             }
         }
 
