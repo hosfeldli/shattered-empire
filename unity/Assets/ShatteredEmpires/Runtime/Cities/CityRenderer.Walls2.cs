@@ -21,7 +21,7 @@ namespace SE.Runtime.Cities
     /// leaves (CityRenderer.Gates.cs) plated in steel so they read as shut.</item>
     /// <item><b>Damage, three steps</b> that read at command zoom: chipped (soot scorches across the top and faces, merlons
     /// knocked off, spalls), breached (deep bites with the walkway fallen in as a tilted slab, rubble cones both sides, rebar),
-    /// wrecked (most of the wall bitten down, upper courses leaning out, tower tops thrown down, burnt ground both sides).</item>
+    /// wrecked (most of the wall bitten down, upper courses leaning out, tower tops thrown down).</item>
     /// </list>
     /// Composed into the cell like the old pieces (no per-frame work), about the same instance count (the tie holes and per-face
     /// cracks went). -perf-off walls2 (or defpass2) draws the old wall.
@@ -32,7 +32,7 @@ namespace SE.Runtime.Cities
         static readonly float[] TowerH2 = { 0f, .25f, .33f }, TowerW2 = { 0f, .13f, .17f };
         static readonly float3 WallFooting = new float3(.40f, .39f, .36f), WalkTop = new float3(.70f, .68f, .62f), EarthBank = new float3(.33f, .29f, .23f);
         static readonly float3 HazardYellow = new float3(.86f, .66f, .12f), HazardDark = new float3(.12f, .12f, .11f), SlitDark = new float3(.07f, .07f, .07f);
-        static readonly float3 Soot = new float3(.13f, .12f, .11f), BurntGround = new float3(.16f, .14f, .12f), LampWarm = new float3(1f, .78f, .42f);
+        static readonly float3 WallSoot = new float3(.13f, .12f, .11f), LampWarm = new float3(1f, .78f, .42f);
 
         static bool Walls2 => !PerfFlags.OffWalls2;
 
@@ -45,6 +45,18 @@ namespace SE.Runtime.Cities
 
         static quaternion Lean(float bearing, float outward, float roll = 0f)
             => math.mul(quaternion.RotateY(MapSpace.Yaw(bearing)), math.mul(quaternion.RotateX(outward), quaternion.RotateZ(roll)));
+
+        /// <summary>Broken concrete heaped at a point: three tilted slabs across a span w, the biggest up to h tall.</summary>
+        void Chunks(float2 at, float a, float w, float h, int seed, float memory)
+        {
+            for (int j = 0; j < 3; j++)
+            {
+                var p = at + Tan(a) * ((j - 1f) * w * .3f + (Hash(seed, j) - .5f) * w * .15f) + Polar(a) * ((Hash(seed, j + 3) - .5f) * .04f);
+                float s = 1f - .25f * j;
+                PutRot(Part.Concrete, new float3(p.x, Ground(p.x, p.y) - .006f, p.y), Lean(a + (Hash(seed, j + 6) - .5f) * 1.6f, (Hash(seed, j + 9) - .5f) * .9f, (Hash(seed, j + 12) - .5f) * .7f),
+                    new float3(w * .38f * s, h * s, w * .26f * s), RubbleConcrete * memory * (.84f + .14f * Hash(seed, j + 15)));
+            }
+        }
 
         /// <summary>A finished wall piece, the defpass2 profile (WallPiece hands over after its construction forms).</summary>
         void WallPiece2(float2 origin, float r, float mid, float half, int level, int band, float3 stone, float3 team, int seed, int wallSite, float memory)
@@ -102,8 +114,7 @@ namespace SE.Runtime.Cities
                         // the walk fallen in: a slab tilted down into the yard, a cone of rubble under it
                         PutRot(Part.Concrete, new float3(walkAt.x, y + walkH * .25f, walkAt.y), Lean(a, -.45f - .25f * Hash(seed, k + 142)), new float3(chordW * .8f, walkT * .9f, .018f), face * .82f);
                         var inFoot = origin + Polar(a) * (r - t - walkT - .03f);
-                        Put(Hash(seed, k + 143) < .5f ? Part.CollapseB : Part.RubbleC, new float3(inFoot.x, Ground(inFoot.x, inFoot.y) - .008f, inFoot.y), a + Hash(seed, k + 144) * 3f,
-                            new float3(chordW * .75f, .04f + .02f * li, .09f), RubbleConcrete * memory * .92f);
+                        Chunks(inFoot, a, chordW * .75f, .03f + .012f * li, seed + k * 7 + 143, memory * .92f);
                     }
                 }
                 else if (k % 2 == 0)
@@ -139,8 +150,7 @@ namespace SE.Runtime.Cities
                             new float3(.0035f, .035f + .012f * li, .0035f), RebarRust * memory);
                     }
                     var foot = origin + Polar(a + (Hash(seed, k + 30) - .5f) * chordW / r) * (r + tLow * .5f + .05f);
-                    Put(Hash(seed, k + 32) < .5f ? Part.CollapseB : Part.RubbleC, new float3(foot.x, Ground(foot.x, foot.y) - .008f, foot.y), a + Hash(seed, k + 33) * 3f,
-                        new float3(chordW * .85f, .045f + .02f * li, .1f), RubbleConcrete * memory);
+                    Chunks(foot, a, chordW * .85f, .032f + .012f * li, seed + k * 7 + 32, memory);
                 }
                 // the outer face: a rib at the panel joint, the team band along the top of the lower course, grime at the foot
                 float outR = r + (tLow - t) * .5f + tLow * .5f;
@@ -159,9 +169,9 @@ namespace SE.Runtime.Cities
                     float w = chordW * (.35f + .35f * Hash(seed, k + 161));
                     float u = (Hash(seed, k + 162) - .5f) * (chordW - w);
                     var top = origin + Polar(a + u / r) * r;
-                    Put(Part.Box, new float3(top.x, y + sh + (bite == 0f && !lean ? .014f : 0f), top.y), a, new float3(w, .0035f, t * 1.02f), Soot * memory);
+                    Put(Part.Box, new float3(top.x, y + sh + (bite == 0f && !lean ? .014f : 0f), top.y), a, new float3(w, .0035f, t * 1.02f), math.lerp(WallSoot, face, .6f) * memory);
                     var sf = origin + Polar(a + u / r) * (outR + .0025f);
-                    Put(Part.Box, new float3(sf.x, y + sh * .25f, sf.y), a, new float3(w * .8f, sh * (.45f + .3f * Hash(seed, k + 163)), .003f), math.lerp(Soot, face, .25f) * memory);
+                    Put(Part.Box, new float3(sf.x, y + sh * .25f, sf.y), a, new float3(w * .8f, sh * (.45f + .3f * Hash(seed, k + 163)), .003f), math.lerp(WallSoot, face, .25f) * memory);
                 }
                 if (band >= 1 && Hash(seed, k * 5 + 170) < .25f + .2f * band)
                 {
@@ -171,13 +181,6 @@ namespace SE.Runtime.Cities
                     Put(Part.Box, new float3(sp.x, y + py, sp.y), a, new float3(pw, pw * .65f, .005f), Spall * memory, SpallLift);
                     if (band >= 2) Put(Part.Box, new float3(sp.x, y + py + pw * .25f, sp.y), a, new float3(pw * 1.05f, .0035f, .006f), RebarRust * memory);
                 }
-                // wrecked: burnt ground both sides of the line
-                if (band >= 3 && k % 2 == 0)
-                    for (int s = -1; s <= 1; s += 2)
-                    {
-                        var g = origin + Polar(a) * (r + s * (t + .09f));
-                        Put(Part.Box, new float3(g.x, Ground(g.x, g.y) - .006f, g.y), a + Hash(seed, k + 180 + s), new float3(chordW * 1.3f, .009f, .12f), BurntGround * memory);
-                    }
             }
             // the ends: a post (level 1), a square tower (2), a tall tower with a fighting top (3)
             for (int e = -1; e <= 1; e += 2)
@@ -225,7 +228,7 @@ namespace SE.Runtime.Cities
                     Put(Part.Box, new float3(at.x, y + body - .002f, at.y), a, new float3(tw * .85f, .005f, tw * .85f), BreakFace * memory);
                     var fall = origin + Polar(a + e * (tw * 1.2f) / r) * (r + tw * .9f);
                     PutRot(Part.Concrete, new float3(fall.x, Ground(fall.x, fall.y) - .01f, fall.y), Lean(a + e * .7f, 1.25f), new float3(tw * 1.05f, th * .34f, tw * .95f), stone * .82f);
-                    Put(Part.RubbleC, new float3(fall.x, Ground(fall.x, fall.y) - .008f, fall.y), a, new float3(tw * 1.4f, .05f, tw * 1.2f), RubbleConcrete * memory);
+                    Chunks(fall, a, tw * 1.4f, .035f, seed + e * 11 + 228, memory);
                     continue;
                 }
                 if (level == 2)
@@ -305,11 +308,11 @@ namespace SE.Runtime.Cities
                 if (band >= 1)
                 {
                     // scorched round the gate; wrecked, a heap at the pier's foot
-                    Put(Part.Box, new float3(outF.x, y + ph * .1f, outF.y), a, new float3(pierW * .9f, ph * (.3f + .2f * band), .004f), math.lerp(Soot, stone, .3f) * memory);
+                    Put(Part.Box, new float3(outF.x, y + ph * .1f, outF.y), a, new float3(pierW * .9f, ph * (.3f + .2f * band), .004f), math.lerp(WallSoot, stone, .3f) * memory);
                     if (band >= 2)
                     {
                         var foot = origin + Polar(a + e * (pierW * .6f) / r) * (r + pierW * .7f);
-                        Put(Part.RubbleC, new float3(foot.x, Ground(foot.x, foot.y) - .008f, foot.y), a + Hash(seed, e + 210), new float3(pierW * 1.1f, .04f + .015f * li, pierW), RubbleConcrete * memory);
+                        Chunks(foot, a, pierW * 1.1f, .03f + .01f * li, seed + e * 5 + 210, memory);
                     }
                 }
             }
