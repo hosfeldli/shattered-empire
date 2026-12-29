@@ -179,6 +179,8 @@ namespace SE.Runtime.Effects
                 if (d > reach) continue;
                 p.y = GroundOr(p);
                 bool front = fireEdges[i] != 0, near = d < ViewDistance * .6f;
+                // fb/firelook: far out a hex is one big flame card and a few big wind-blown embers (EffectsRenderer.FireFar.cs)
+                if (FarFireOn) { budget -= FarFire(i, p, fireLevel[i], front); continue; }
                 // behind the front the stand burns lower (the mass of the fire is its leading edge)
                 budget -= ForestFlames(p, front ? fireLevel[i] : fireLevel[i] * .55f, near, front);
                 if (front && FlameLook) budget -= FrontFire(i, p, near);
