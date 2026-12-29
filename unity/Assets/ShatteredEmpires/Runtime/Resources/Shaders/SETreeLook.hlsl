@@ -118,7 +118,7 @@ void SE_CanopyCut(float3 positionWS, float2 pixel)
         if (t <= 0) continue;
         float perp = length(q - d * t);
         float a = (1.0 - smoothstep(R * .55, R, perp)) * saturate(t / (R * .35));
-        keep = min(keep, 1.0 - a * .9);
+        keep = min(keep, 1.0 - a);   // clean hole in the middle, dithered rim
     }
     clip(keep - SE_StaticIGN(pixel) * .999 - .0005);
 }
