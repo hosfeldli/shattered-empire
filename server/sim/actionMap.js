@@ -5,6 +5,7 @@ import { CAPTURE, OUTPOST_TYPES, RUIN_TYPES } from './actionDefinitions.js';
 import { centerOf, distance, dxBetween, HEAVY_GROUND, LIGHT_GROUND, tileAt } from './actionNavigation.js';
 import { MAP_SEED, mapPoint, mirrorTile, rotatePoint, rotateTile, siteTiles, symmetryOf, tileOf } from './authoredMaps.js';
 import { ownedStarts, sketchGen, sketchMetrics } from './sketchMaps.js';
+import { seatSector } from './blightMaps.js';
 
 const NAMES = ['Ironford', 'Ashby Crossing', 'Gantry', 'Saltreach', 'Signal Point', 'Northlight', 'Hollowgate',
   'Cinderhold', 'Pylon Ridge', 'Dry Dock', 'Ember Station', 'Scrapton', 'Clearwater', 'Terminal', 'Quarry Nine',
@@ -275,14 +276,31 @@ export function buildActionMap(game) {
     }
   }
   const autoCities = gen?.cities !== false;
+  // blight3gates (2026-12-29): each Blight seat faces its own gate; snapping the planned seats to the nearest hex candidates
+  // could leave one seat two steps further from its gate than another (13 vs 11 on a 104 map: the validator's 15 %).
+  // The seats aim at one common distance to their gates' inner mouths (the mean of the anchors' own; the validator's march
+  // is a chamfer that reads within ~3 % of the straight line), a hex off it costing twice a hex of drift.
+  const seatGate = [];
+  let marchGoal = 0;
+  if (blightPlan && layout) {
+    for (let i = 0; i < starts; i++) {
+      const lane = blightPlan.lanes.find((l) => l.sector === seatSector(i, starts, blightPlan.gates));
+      const p = lane?.path?.[lane.path.length - 1] || null;
+      seatGate.push(p);
+      if (p) marchGoal += distance(layout.anchors[i], p);
+    }
+    const known = seatGate.filter(Boolean).length;
+    marchGoal = known ? marchGoal / known : 0;
+  }
   for (let i = 0; i < starts && !sketch; i++) {
     if (layout) {
       // the planned anchor: the buildable, road-reachable candidate nearest it, kept well apart from the other starts
-      const at = layout.anchors[i];
+      const at = layout.anchors[i], gt = seatGate[i] || null;
       let best = null, bd = Infinity;
       for (const c of candidates) {
         if (occupied.has(c.tile) || !reach[c.tile] || !locations.every((o) => distance(o, c) >= gap * 1.6)) continue;
-        const d = distance(at, c) - (blightPlan ? 0 : c.score * .2);   // (blightmaps: the plan is the fairness: no drift for a better site)
+        const d = distance(at, c) - (blightPlan ? 0 : c.score * .2)   // (blightmaps: the plan is the fairness: no drift for a better site)
+          + (gt ? Math.abs(distance(c, gt) - marchGoal) * 2 : 0);
         if (d < bd || d === bd && c.tile < best.tile) { bd = d; best = c; }
       }
       // (the ring fallback below ignores the plan's bearings, so even a candidate several gaps off the anchor is better)

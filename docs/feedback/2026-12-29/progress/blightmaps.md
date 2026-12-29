@@ -36,7 +36,7 @@ sites, lanes) and `ActionGame` (the default).
   (`ActionGame` `blightLayoutOptions`); a host's explicit layout stands. Any other match reads `blight` as Any. Lobby:
   New Skirmish / Blight / lobby "Generation" rows have a **Blight** layout (`MainMenu.Generation.cs`).
 - **The heartland.** The co-op seats stand close on a small ring about the centre (one player: in the middle), a
-  mountain wall rings them, broken by **G gates** (G = players, at least 3; 2 players get 4; at most 8). Each gate faces
+  mountain wall rings them, broken by **G gates** (G = players, at least 3, at most 8; the user, 2026-12-29: 2 players get 3). Each gate faces
   a seat (or, for 1-2 players, the gates are spread evenly), so every player stands the same march from a gate.
 - **Gates (chokepoints).** A 4-7 hex corridor through the wall, its cheeks running ~6 out along the lane; a hill platform
   either side of its inner mouth (guns over the gate). Measured: 4-7 hexes across on every seed. Several gates, opening
@@ -103,7 +103,7 @@ wave 30. Before = the old maps, after = the Blight generator.
 - Lanes share the waves evenly (4 players, waves per lane: 55/78/64/44, 63/71/82/58, 73/61/67/63).
 - The AI burns no hives on the new maps (16/6/2 before): it holds the gates (`laneHold`) and never sorties down a
   valley. Not tuned here (AI behaviour, not the map).
-- 2 players still fall on Veteran (as before, later): two seats defend four gates. Left as is (see decisions).
+- 2 players still fell on Veteran with four gates (as before, later). The user (2026-12-29): two players get three gates (see below).
 
 ## Item 5: screenshots (status: done)
 
@@ -170,3 +170,19 @@ wave 30. Before = the old maps, after = the Blight generator.
 
 ### Interface
 - The random map Generation options have a Blight layout (the default for Blight matches; other modes read it as Any).
+
+## Follow-up: three gates for two players (blight3gates, 2026-12-29)
+
+The user: "three gates for 2 players". `blightGates`: one or two seats get 3 gates (was 4 for two).
+
+- **Seat fairness.** Snapping the planned seats to the nearest hex candidate could leave one seat two steps further
+  from its gate (13 vs 11 on 104: the validator's 15 %; already 2/12 on the old four-gate rule). `actionMap` now aims
+  every Blight seat at one common straight-line distance to its gate's inner mouth (the mean of the anchors' own), a
+  hex off it costing twice a hex of drift. Validator sweeps (`tools/blight-maps.mjs --seeds 12`): 2 players 104 and 152,
+  1 and 3 players 152: 12/12 ok each. 4 players 152: 11/12; seed 24881 fails as before (seat [13,13,13,11], was
+  [13,13,13,10]): a river runs through seat 3's apron, so no candidate within 7 of its anchor. Left for the generator
+  (rivers through a seat apron).
+- **AI matches, Veteran Survival, 2 players, 104, seeds 3-11** (`tools/blight-sim.mjs`; runs in
+  `fb/blight3gates_runs`): four gates 19/15/21/15/16/17/17/21/18 (mean 17.7), three gates 22/15/15/14/20/16/18/16/19
+  (mean 17.2): every run overrun, no measurable change for the AI. All gates are open by wave 12 either way and the AI
+  falls later; it still never sorties against hives (AI work). A human pair has one gate fewer to hold.
