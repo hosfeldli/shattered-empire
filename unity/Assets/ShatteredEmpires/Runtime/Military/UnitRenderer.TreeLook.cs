@@ -45,7 +45,9 @@ namespace SE.Runtime.Military
             {
                 bool heavy = kind == Kind.Tank || kind == Kind.AutoTank || kind == Kind.SpGun || kind == Kind.Launcher || kind == Kind.AirDefense;
                 bool large = heavy || kind == Kind.Apc || kind == Kind.Ifv || kind == Kind.Truck;
-                if (large)
+                // merge treelook+forestdrive (2026-12-29): the hull push is drawn once, by forestdrive's _SE_Pushers (it matches the
+                // server's felled lanes and bends grass too); this path stays only as the fallback with -perf-off treefell
+                if (large && PerfFlags.OffTreeFell)
                 {
                     // only the trees in the hull's own path are shoved (forestdrive fells those on the server); beside it they brush and spring back
                     float uy = MapSpace.Yaw(mapYaw);
