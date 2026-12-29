@@ -16,6 +16,7 @@ namespace SE.Runtime.Effects
     public sealed partial class EffectsRenderer
     {
         static readonly int FlameAtlasId = Shader.PropertyToID("_SE_FlameAtlas");
+        static readonly int FlameFlowId = Shader.PropertyToID("_SE_FlameFlow");   // fb/firelook
         const int AtlasFrames = 8, AtlasFrame = 48;
         static Texture2D flameAtlas;
         /// <summary>While set, Flame particles emitted use the flipbook (stretch flag 8 in the particle record).</summary>
@@ -31,6 +32,15 @@ namespace SE.Runtime.Effects
             {
                 flameAtlas = baked;
                 Shader.SetGlobalTexture(FlameAtlasId, flameAtlas);
+                // fb/firelook: its optical flow (tools/blender/build_flame_flow.py) for the motion-vector blend; without it the
+                // shader's flow sample reads a linear mid grey (no motion) and the blend is the old crossfade
+                var flow = Resources.Load<Texture2D>("Textures/FlameFlow");
+                if (flow == null)
+                {
+                    flow = new Texture2D(1, 1, TextureFormat.RGBA32, false, true) { name = "SE flame flow (none)" };
+                    flow.SetPixel(0, 0, new Color32(128, 128, 0, 255)); flow.Apply(false, true);
+                }
+                Shader.SetGlobalTexture(FlameFlowId, flow);
                 return;
             }
             int size = AtlasFrames * AtlasFrame;

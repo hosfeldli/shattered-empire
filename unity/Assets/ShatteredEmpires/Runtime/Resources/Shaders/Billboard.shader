@@ -68,6 +68,24 @@ Shader "SE/Billboard"
             float4 _SE_FxLimits;        // x the largest screen height fraction a smoke puff may cover; y 1 = lit smoke with self-shadow
             float _SE_FlameLook;        // fb/flames: 1 layered flames (turbulent flipbook, cooling sooty tips, billowing ribbons); 0 the old look (-perf-off flames)
             float _DstBlend;            // the material's blend: 1 (One) additive, 10 (OneMinusSrcAlpha) alpha blended
+            // fb/firelook (2026-12-29): x 1 = the fire graded for ACES (a near-LDR body, HDR only in the additive core, white only
+            // at the root), y the fire's emissive scale for the time of day (Atmosphere: night exposure no longer blows fires
+            // out), z 1 = the flame flipbook blended along its motion vectors (_SE_FlameFlow), w 1 = smoke lit from below by the
+            // fire under it (a negative heat on a smoke particle). All 0 when unset: the look before.
+            float4 _SE_FireGrade;
+            // the flipbook's optical flow (tools/blender/build_flame_flow.py): per frame, where each texel moves by the next
+            // frame (rg = .5 + d / (2 * range), frame-uv units), the same 8 x 8 layout as the atlas
+            TEXTURE2D(_SE_FlameFlow); SAMPLER(sampler_SE_FlameFlow);
+            #define SE_FLOW_RANGE .16
+            // the graded blackbody ramp (sRGB-ish, linearised at the end): deep red at the thin cool edges, orange through the
+            // body, yellow where it is thick, near-white only at the hot root (root 1 there, 0 from ~60% up the tongue)
+            half3 SE_FireRamp(float heat, float root)
+            {
+                half3 c = lerp(half3(.30h, .03h, .005h), half3(.90h, .25h, .03h), (half)saturate(heat * 2.0));
+                c = lerp(c, half3(1, .52h, .11h), (half)saturate(heat * 2.2 - .85));
+                c = lerp(c, half3(1, .80h, .48h), (half)(saturate(heat * 3.0 - 1.95) * root));
+                return c;
+            }
 
             // Displacement and velocity under drag k and constant acceleration a over time t (exact for v' = a - k v).
             void SE_DragMotion(float3 v0, float3 a, float k, float t, out float3 offset, out float3 vel)
@@ -318,6 +336,10 @@ Shader "SE/Billboard"
                 smoke = SE_SmokeNight(smoke, i.color.rgb, (half)pow(saturate(1 - s.a), 1.5h));
                 // the fire: the heat atlas scaled by the particle's remaining heat (it cools over its life)
                 half heat = (half)i.shape.w;
+                // fb/firelook: fire smoke glowing from below (a negative heat: the fire under it lights its belly, warm and
+                // strongest low in the sprite and where the billow is thick); it carries no fire of its own
+                half under = (half)(_SE_FireGrade.w > .5 && heat < 0 ? -heat : 0);
+                heat = max(heat, 0);
                 // the smoke bake's light and shade carry the billows: the fire glows through them unevenly, brightest in the
                 // thick, lit lobes (a uniform glow read as a flat cut-out)
                 half detail = saturate(avg * 1.6h);
@@ -330,6 +352,11 @@ Shader "SE/Billboard"
                 fire = lerp(fire, half3(1, .93h, .72h), saturate(e * 2.6h - 1.7h));
                 half glow = saturate(e * 2.6h);
                 half3 rgb = lerp(SRGBToLinear(saturate(smoke)), SRGBToLinear(fire) * (1 + heat * .5h) * (.55h + .6h * detail), glow);
+                if (under > 0)
+                {
+                    half low = (half)pow(saturate(1 - i.uv.y * 1.25), 1.6);
+                    rgb += half3(1, .34h, .07h) * (under * low * (.35h + .65h * saturate(avg * 1.4h)) * (half)max(_SE_FireGrade.y, .2) * .9h);
+                }
                 // thin edges thinner (the 64-voxel sim's coverage ends in a hard rim), and a soft foot on the frame's cut
                 half a = pow(saturate(max(s.a, glow * .85h)), 1.35h) * i.color.a * smoothstep(0, .07, i.uv.y);
                 // a playing fireball past its first dome: its narrow burning stem thins out (a mushroom read as a warhead, and
@@ -360,6 +387,7 @@ Shader "SE/Billboard"
                 float t = _Time.y;
                 half3 color;
                 half a;
+                float fireRoot = -1;   // fb/firelook: >= 0 on a graded fire fragment (1 at the tongue's root)
                 if (i.kind > 0.5 && i.kind < 1.5 && i.shape.y > .5)
                 {
                     // R6 flipbook flame: two neighbouring frames of the baked 8 x 8 loop blended, each particle at its own
@@ -382,16 +410,35 @@ Shader "SE/Billboard"
                         uv = clamp(uv + bend * float2(.15, .07) * i.uv.y, .005, .995);
                     }
                     if (frac(i.shape.z * .173) > .5) uv.x = 1 - uv.x;
-                    half4 s0 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (float2(fmod(f0, 8), floor(f0 / 8)) + uv) / 8);
-                    half4 s1 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (float2(fmod(f1, 8), floor(f1 / 8)) + uv) / 8);
+                    float2 cell0 = float2(fmod(f0, 8), floor(f0 / 8)), cell1 = float2(fmod(f1, 8), floor(f1 / 8));
+                    float2 uv0 = uv, uv1 = uv;
+                    // fb/firelook: blended along the motion vectors instead of a crossfade (the cross-dissolve read as a
+                    // strobing double image at 16-26 frames a second): frame f0 carried forward by fb of its flow, f1 pulled
+                    // back by the rest. The flow is in frame space, which is where uv already is (mirrored or not).
+                    if (_SE_FireGrade.z > .5)
+                    {
+                        float2 dv = ((float2)SAMPLE_TEXTURE2D(_SE_FlameFlow, sampler_SE_FlameFlow, (cell0 + uv) / 8).rg - .5) * (2 * SE_FLOW_RANGE);
+                        uv0 = clamp(uv - dv * fb, .005, .995);
+                        uv1 = clamp(uv + dv * (1 - fb), .005, .995);
+                    }
+                    half4 s0 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (cell0 + uv0) / 8);
+                    half4 s1 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (cell1 + uv1) / 8);
                     half4 fs = lerp(s0, s1, (half)fb);
                     float heat = saturate(fs.r * (1.05 + i.shape.w * .25));   // a2 shots: the bodies read dim and see-through
                     // fb/flames: hot at the root, cooling toward the tips, and a fast flicker per tongue
                     if (look) heat = saturate(heat * lerp(1.12, .8, saturate(i.uv.y * 1.1)) * (.9 + .1 * sin(t * 23.0 + i.shape.z * 5.0)));
+                    if (_SE_FireGrade.x > .5)
+                    {
+                        fireRoot = saturate(1 - i.uv.y * 1.65);
+                        color = SE_FireRamp(heat, fireRoot) * lerp(i.color.rgb, 1, .35) * (.92 + .15 * heat);
+                    }
+                    else
+                    {
                     color = lerp(half3(.30, .025, .004), half3(.95, .26, .025), saturate(heat * 2.2));
                     color = lerp(color, half3(1, .58, .12), saturate(heat * 2.4 - .7));
                     color = lerp(color, half3(1, .9, .62), saturate(heat * 2.6 - 1.75));
                     color *= i.color.rgb * (.9 + .35 * heat);
+                    }
                     // the hot air: a faint halo only right around the tongue (never a glow disc on the ground)
                     half halo = fs.g * (1 - fs.a) * .22;
                     color = lerp(color, half3(1, .4, .08) * i.color.rgb, saturate(halo * 2));
@@ -445,6 +492,7 @@ Shader "SE/Billboard"
                     color = lerp(half3(1, .45, .08), color, saturate(body * 3));
                     a = saturate(body + glow * glow) * i.color.a;
                     color *= i.color.rgb;
+                    if (_SE_FireGrade.x > .5) fireRoot = saturate(1 - uv.y * 1.65);
                 }
                 else if (i.kind > 1.5 && i.kind < 2.5)
                 {
@@ -483,6 +531,7 @@ Shader "SE/Billboard"
                     color = lerp(i.color.rgb, half3(1.0h, .88h, .55h), hot * hot * .85h) * (1 + i.shape.w);
                     // the alpha-blended body's ragged outer fringe darkens toward soot (real fuel fire smokes at its edges)
                     if (_SE_FlameLook > .5 && _DstBlend > 5) color = lerp(color, half3(.16h, .07h, .03h), (half)(saturate((r - .5) * 2.2) * .55));
+                    if (_SE_FireGrade.x > .5) fireRoot = hot;
                 }
                 else if (i.kind > 2.5)
                 {
@@ -540,7 +589,13 @@ Shader "SE/Billboard"
                         a *= saturate((scene - here) / .07);
                     }
                 }
-                return half4(SE_MixFog(SRGBToLinear(saturate(color)) * (1 + min(i.shape.w, 2)), i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));   // fog lit toward the sun, as on the ground
+                float emis = 1 + min(i.shape.w, 2);
+                // fb/firelook: graded fire under ACES. The alpha-blended body stays near LDR (it is the flame's colour, not its
+                // light), the additive core keeps its HDR only toward the root (bloom from the base, orange tips), and the
+                // whole fire is held at one brightness through the day (_SE_FireGrade.y undoes the night exposure lift)
+                if (fireRoot >= 0)
+                    emis = (_DstBlend > 5 ? min(emis, 1.2) : 1 + min(i.shape.w, 1.6) * lerp(.35, 1, fireRoot)) * _SE_FireGrade.y;
+                return half4(SE_MixFog(SRGBToLinear(saturate(color)) * emis, i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));   // fog lit toward the sun, as on the ground
             }
             ENDHLSL
         }
