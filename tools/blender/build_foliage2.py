@@ -486,9 +486,10 @@ class Mesh:
         xs = [p[0] for p, *_ in self.v]; ys = [p[1] for p, *_ in self.v]; zs = [p[2] for p, *_ in self.v]
         return min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)
 
-    def write(self):
+    def write(self, prefix=None):
+        prefix = PREFIX if prefix is None else prefix
         os.makedirs(OUT, exist_ok=True)
-        with open(os.path.join(OUT, PREFIX + self.name + '.bytes'), 'wb') as fh:
+        with open(os.path.join(OUT, prefix + self.name + '.bytes'), 'wb') as fh:
             fh.write(b'SEM1'); fh.write(struct.pack('<II', len(self.v), len(self.i)))
             for p, *_ in self.v: fh.write(struct.pack('<3f', *p))
             for _, n, *_ in self.v: fh.write(struct.pack('<3f', *n))
@@ -496,7 +497,7 @@ class Mesh:
             for _, _, _, s, _ in self.v: fh.write(struct.pack('<f', float(s)))
             for *_, uv in self.v: fh.write(struct.pack('<2f', *uv))
             fh.write(struct.pack('<%dI' % len(self.i), *self.i))
-        print('[se] %-24s %5d verts %4d tris' % (PREFIX + self.name, len(self.v), self.tris()))
+        print('[se] %-24s %5d verts %4d tris' % (prefix + self.name, len(self.v), self.tris()))
 
 
 def R(x0, y0, x1, y1, inset=4):   # an atlas rectangle in pixels -> uv (u0, v0), (u1, v1)
@@ -899,18 +900,513 @@ def grass_patch(name, tufts, radius, seed, flowers_every=3, lo=False, lawn=0):
 
 GRASS = [grass_patch('GrassPatch', 20, .21, 17, lawn=58), grass_patch('GrassPatchLo', 10, .21, 17, lo=True, lawn=20)]
 
+
+# ------------------------------------------------------------------ broadleaf 3 (fb/broadleaf, 2026-12-29)
+# User: "the geometry of a tree is very clear and honestly this isn't how a tree looks ... oak trees have such clear geometry
+# that we need to find a better design, the oak trees and bushes have the same issue of strange shading". The F2 crowns were
+# 5-7 lobes, each lit as its own ball (normals spherized per lobe, a lit top over a dark underside baked per lobe): "lit balls
+# on sticks" with a hard light/shadow edge per clump, and radial cards that showed as streaks edge-on.
+# Broadleaf 3 grows each tree on a real branch skeleton (trunk, limbs, sub-branches, twigs; per-species habit after photo
+# references: open-grown oak = short heavy trunk forking low into 3-5 limbs that spread near horizontally, a dome wider than
+# tall; broadleaf = a leader with ascending limbs, an ovoid crown; poplar = a column of steep short laterals; birch = a slender
+# leader with arching, drooping twigs), and hangs MANY small clumps of leaf cards on the branch tips. Cards lie roughly
+# tangent to the crown (face-on from outside: no edge-on streaks), rolled at random. Lighting:
+#   - normals: 75 % from the WHOLE crown envelope (an ellipsoid fitted to the clumps), 25 % from the card's own clump, so the
+#     crown lights as one leafy mass with only a soft ripple per clump;
+#   - occlusion (vertex alpha, the shader's canopy AO) and value: ray cast through the crown (every clump a soft sphere), so
+#     deep and underside leaves are dark and the sunlit shell is bright, with no per-lobe top/bottom bands; limbs inside the
+#     crown take the same occlusion in their colour.
+# Written as F3_<name> (ModelLibrary loads them unless -perf-off broadleaf; the F2 models stay for before/after shots).
+PREFIX3 = 'F3_'
+_FIB = []
+for _k in range(40):   # fixed ray directions over the sphere (Fibonacci), for the occlusion
+    _y = 1 - (_k + .5) / 40 * 2; _rr = math.sqrt(max(0., 1 - _y * _y)); _a = _k * 2.39996323
+    _FIB.append((math.cos(_a) * _rr, _y, math.sin(_a) * _rr))
+_FIB = np.array(_FIB, np.float64)
+
+
+def crown_occlusion(points, clumps, opacity=.75):
+    """Sky visibility of each point through the crown: rays in 40 directions (weighted to the sky), each clump a soft sphere
+    that takes `opacity` of the light along its diameter. points: N x 3, clumps: [(centre, radius)]. Returns N values 0-1."""
+    if not len(points) or not clumps: return np.ones(len(points))
+    P = np.asarray(points, np.float64)[:, None, None, :]                  # N 1 1 3
+    D = _FIB[None, :, None, :]                                            # 1 D 1 3
+    C = np.array([c for c, _ in clumps], np.float64)[None, None, :, :]    # 1 1 K 3
+    R = np.array([r for _, r in clumps], np.float64)[None, None, :]
+    oc = P - C
+    b = (oc * D).sum(-1)                                                  # N D K
+    cc = (oc * oc).sum(-1) - R * R
+    disc = b * b - cc
+    s = np.sqrt(np.maximum(disc, 0))
+    t0 = np.maximum(-b - s, 0.); t1 = -b + s
+    chord = np.where((disc > 0) & (t1 > 0), np.maximum(t1 - t0, 0.), 0.)
+    trans = np.prod(1 - opacity * np.clip(chord / (2 * R), 0, 1), axis=2)  # N D
+    w = np.clip(.30 + .70 * _FIB[:, 1], .05, None)                        # the sky above lights most, the ground a little
+    return (trans * w[None, :]).sum(1) / w.sum()
+
+
+class Limb:
+    def __init__(self, pts, radii, depth): self.pts, self.radii, self.depth, self.kids = pts, radii, depth, []
+
+
+def grow_limb(r, start, d, length, radius, depth, sp, out):
+    """One branch as a polyline bending with the species' tropism and a random wiggle; children along it; recurse."""
+    nseg = sp['segs'][min(depth, len(sp['segs']) - 1)]
+    pts, radii = [start], [radius]
+    p, d = start, norm(d)
+    for k in range(nseg):
+        trop = sp['trop'][min(depth, len(sp['trop']) - 1)]
+        w = sp['wiggle']
+        d = norm(add(add(d, (0, trop, 0)), (r.uniform(-w, w), r.uniform(-w, w) * .5, r.uniform(-w, w))))
+        p = add(p, d, length / nseg)
+        pts.append(p); radii.append(radius * (1 - .45 * (k + 1) / nseg))
+    limb = Limb(pts, radii, depth); out.append(limb)
+    if depth >= sp['depth']: return limb
+    nk = sp['kids'][depth]
+    nk = r.randint(nk[0], nk[1])
+    for j in range(nk):
+        t = sp['kid_t'][0] + (sp['kid_t'][1] - sp['kid_t'][0]) * (j + r.uniform(.2, .8)) / nk
+        seg = min(nseg - 1, int(t * nseg)); f = t * nseg - seg
+        a, b = pts[seg], pts[seg + 1]
+        at = add(a, sub(b, a), f)
+        ad = norm(sub(b, a))
+        # a child leaves at the species' angle, turned about the parent at the golden angle (no two on one side)
+        perp = norm(cross(ad, (0, 1, 0) if abs(ad[1]) < .95 else (1, 0, 0)))
+        perp = rot(perp, ad, j * 2.39996 + r.uniform(-.5, .5) + depth * 1.1)
+        ang = r.uniform(*sp['angle'][min(depth, len(sp['angle']) - 1)])
+        cd = norm(add(mul(ad, math.cos(ang)), perp, math.sin(ang)))
+        cd = norm(add(cd, (0, sp['kid_up'], 0)))
+        ln = length * r.uniform(*sp['ratio']) * (1 - .35 * t if sp.get('taper_kids') else 1)
+        rad = radii[seg] * r.uniform(.50, .64)
+        limb.kids.append(grow_limb(r, at, cd, ln, rad, depth + 1, sp, out))
+    return limb
+
+
+def resample(pts, radii, spacing):
+    """Keep a polyline's points about `spacing` apart along it (first and last always): fewer bark rings on long limbs."""
+    kp, kr, acc = [pts[0]], [radii[0]], 0.
+    for k in range(1, len(pts) - 1):
+        acc += math.dist(pts[k], pts[k - 1])
+        if acc >= spacing: kp.append(pts[k]); kr.append(radii[k]); acc = 0.
+    kp.append(pts[-1]); kr.append(radii[-1])
+    return kp, kr
+
+
+def colonize(r, sp):
+    """A skeleton by space colonization (Runions et al. 2007): attraction points fill the species' crown envelope (a lumpy
+    ellipsoid, denser toward its shell), and branches grow from the top of the trunk toward the points near them until every
+    point is reached. Radii by the pipe model (a parent's area is its children's). Returns the chains as Limbs: the trunk
+    (depth 0, ending at the fork), and from every branching the lighter children as new chains one depth further out."""
+    th, tr = sp['trunk_h'], sp['trunk_r']
+    ec, er, ymin = sp['env_c'], sp['env_r'], sp['env_ymin']
+    bumps = [(r.uniform(0, math.tau), r.uniform(0, math.tau), r.randint(2, 4)) for _ in range(3)]
+    A = []
+    while len(A) < sp['attractors']:
+        d = (r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-1, 1)); l = math.sqrt(sum(x * x for x in d))
+        if l > 1 or l < 1e-3: continue
+        d = mul(d, 1 / l)
+        az, el = math.atan2(d[2], d[0]), math.asin(max(-1, min(1, d[1])))
+        lump = 1 + sum(.10 * math.sin(f * az + p1) * math.cos(f * el + p2) for p1, p2, f in bumps)   # a billowing outline
+        s = r.random() ** sp.get('shell', .35) * lump
+        p = (ec[0] + d[0] * s * er[0], ec[1] + d[1] * s * er[1], ec[2] + d[2] * s * er[2])
+        if p[1] < ymin: continue
+        A.append(p)
+    D, di, dk = sp['step'], sp['influence'], sp['kill']
+    nodes = [(0, -.012, 0)]; parent = [-1]
+    nt = max(2, int(th / D))
+    for k in range(1, nt + 1):
+        nodes.append((r.uniform(-.008, .008), th * k / nt, r.uniform(-.008, .008))); parent.append(k - 1)
+    t_last = len(nodes) - 1
+    active = [i >= int(nt * sp.get('grow_from', .8)) for i in range(len(nodes))]
+    # the main limbs, started from the fork in the species' habit (an oak's spread low and wide); growth carries them on
+    nl = sp.get('seed_limbs', 0)
+    a0 = r.uniform(0, math.tau)
+    for j in range(nl):
+        a = a0 + j * math.tau / nl + r.uniform(-.4, .4)
+        el = r.uniform(*sp['seed_el'])
+        d = (math.cos(a) * math.cos(el), math.sin(el), math.sin(a) * math.cos(el))
+        prev = t_last if j % 2 == 0 or nt < 3 else t_last - 1
+        for k in range(max(1, int(sp['seed_len'] * r.uniform(.8, 1.2) / D))):
+            q = add(nodes[prev], d, D)
+            d = norm(add(d, (r.uniform(-.1, .1), .04, r.uniform(-.1, .1))))
+            nodes.append(q); parent.append(prev); active.append(True); prev = len(nodes) - 1
+    Aa = np.array(A, np.float64)
+    trop = np.array((0, sp['trop'], 0))
+    kid_of = {}
+    for it in range(260):
+        if not len(Aa): break
+        P = np.array(nodes, np.float64)
+        ai = np.nonzero(np.array(active))[0]
+        dd = np.linalg.norm(Aa[:, None, :] - P[ai][None, :, :], axis=2)
+        near = dd.argmin(1); dmin = dd.min(1)
+        infl = np.nonzero(dmin < di)[0]
+        if not len(infl): break
+        grow = {}
+        for a in infl: grow.setdefault(int(ai[near[a]]), []).append(a)
+        added = []
+        for n, al in grow.items():
+            v = Aa[al] - P[n]; v = (v / np.linalg.norm(v, axis=1)[:, None]).sum(0)
+            v = v / max(1e-6, np.linalg.norm(v)) + trop + np.array([r.uniform(-.08, .08) for _ in range(3)])
+            v = v / max(1e-6, np.linalg.norm(v))
+            q = P[n] + D * v
+            if any(math.dist(nodes[c], q) < D * .5 for c in kid_of.get(n, ())): continue
+            kid_of.setdefault(n, []).append(len(nodes))
+            nodes.append(tuple(q)); parent.append(n); active.append(True); added.append(q)
+        if not added: break
+        Q = np.array(added)
+        Aa = Aa[np.linalg.norm(Aa[:, None, :] - Q[None, :, :], axis=2).min(1) > dk]
+    N = len(nodes)
+    kids = [[] for _ in range(N)]
+    for i in range(1, N): kids[parent[i]].append(i)
+    rad = [0.] * N
+    for i in range(N - 1, -1, -1):
+        rad[i] = 1. if not kids[i] else sum(rad[c] ** 2.0 for c in kids[i]) ** (1 / 2.0)
+    k = tr / rad[0]
+    rad = [max(.0012, x * k) for x in rad]
+    for i in range(t_last + 1): rad[i] = tr * (1 - .30 * i / max(1, t_last))
+    rad = [min(x, tr * .72) if i > t_last else x for i, x in enumerate(rad)]
+    chains = []
+
+    def walk(start, depth, pts):
+        n = start
+        while True:
+            ks = sorted(kids[n], key=lambda c: -rad[c])
+            if not ks: break
+            if n >= t_last - 1 and depth == 0 and len(ks) > 1:
+                for c in ks: walk(c, 1, [n, c])
+                break
+            for c in ks[1:]: walk(c, depth + 1, [n, c])
+            n = ks[0]; pts.append(n)
+        chains.append((depth, pts))
+    walk(1, 0, [0, 1])
+    limbs = []
+    for depth, idx in chains:
+        step = 1 if depth == 0 else (2 if depth <= 1 else 3)
+        keep = idx[::step] + ([idx[-1]] if (len(idx) - 1) % step else [])
+        if len(keep) < 2: keep = [idx[0], idx[-1]]
+        pts = [nodes[i] for i in keep]
+        for _ in range(2):   # smooth the zig-zag of the growth steps (the ends stay put)
+            pts = [pts[0]] + [tuple(.25 * a + .5 * b + .25 * c for a, b, c in zip(pts[j - 1], pts[j], pts[j + 1])) for j in range(1, len(pts) - 1)] + [pts[-1]]
+        rr = [rad[i] for i in keep]
+        if depth: rr = [x * (1 - .62 * (j / max(1, len(rr) - 1)) ** 1.5) for j, x in enumerate(rr)]   # taper to a fine tip
+        l = Limb(pts, rr, depth)
+        limbs.append(l)
+    limbs.sort(key=lambda l: l.depth)
+    print('[se] colonize %d nodes, %d chains, %d points left' % (N, len(limbs), len(Aa)))
+    return limbs, limbs[0]
+
+
+def branch_tree(name, sp, seed, lo=False):
+    """A broadleaf on a branch skeleton with many small leaf clumps on its tips (see the section header). sp: the species."""
+    r = random.Random(seed)
+    t = Mesh(name)
+    th, tr = sp['trunk_h'], sp['trunk_r']
+    if sp.get('sc'):
+        limbs, trunk = colonize(r, sp)
+    else:
+        limbs = []
+        # the trunk: a sinuous stem to the fork; a leader runs on above it for excurrent species
+        trunk_pts = [(0, -.012, 0)]
+        for k in range(1, 5):
+            trunk_pts.append((r.uniform(-.012, .012), th * k / 4, r.uniform(-.012, .012)))
+        trunk = Limb(trunk_pts, [tr * (1 - .30 * k / 4) for k in range(5)], 0); limbs.append(trunk)
+        top = trunk_pts[-1]
+        if sp.get('leader'):
+            lead = grow_limb(r, top, (0, 1, 0), sp['leader'], tr * .68, 1, dict(sp, trop=[.0, .0], wiggle=.05, depth=1), [])
+            limbs.append(lead)
+            # laterals up the leader (poplar, birch, broadleaf)
+            lp = lead.pts
+            n = sp['laterals']
+            for j in range(n):
+                u = (j + .5) / n
+                seg = min(len(lp) - 2, int(u * (len(lp) - 1))); f = u * (len(lp) - 1) - seg
+                at = add(lp[seg], sub(lp[seg + 1], lp[seg]), f)
+                a = j * 2.39996 + r.uniform(-.3, .3)
+                el = sp['lat_el'][0] + (sp['lat_el'][1] - sp['lat_el'][0]) * u + r.uniform(-.08, .08)
+                d = (math.cos(a) * math.cos(el), math.sin(el), math.sin(a) * math.cos(el))
+                ln = sp['lat_len'] * (sp['lat_shape'](u)) * r.uniform(.8, 1.15)
+                grow_limb(r, at, d, ln, tr * .38 * (1 - .5 * u), 2 if sp['depth'] > 2 else 1, sp, limbs)
+        # the limbs from the fork (decurrent: oak, broadleaf)
+        for j in range(sp['limbs']):
+            a = j * math.tau / sp['limbs'] + r.uniform(-.35, .35) + seed
+            el = r.uniform(*sp['limb_el'])
+            d = (math.cos(a) * math.cos(el), math.sin(el), math.sin(a) * math.cos(el))
+            start = add(top, (0, -r.uniform(0, th * .22), 0)) if j else top
+            grow_limb(r, start, d, sp['limb_len'] * r.uniform(.82, 1.12), tr * r.uniform(.55, .70), 1, sp, limbs)
+        for k in range(sp.get('dead', 0)):   # a dead limb sticking out bare (drawn in the hi model only)
+            a = r.uniform(0, math.tau)
+            d = (math.cos(a) * .8, .45, math.sin(a) * .8)
+            dl = grow_limb(r, add(top, (0, -.02, 0)), d, sp['limb_len'] * .9, tr * .30, 2, dict(sp, depth=2), [])
+            dl.dead = True; limbs.append(dl)
+    # the leaf clumps: on every tip, and along the outer part of the finest branches
+    maxd = max(l.depth for l in limbs)
+    clumps = []
+    for l in limbs:
+        if getattr(l, 'dead', False) or l is trunk: continue
+        tip = sp.get('sc') or l.depth >= sp['clump_depth'] or not l.kids
+        if tip:
+            rc = r.uniform(*sp['clump_r'])
+            clumps.append((add(l.pts[-1], (0, rc * .25, 0)), rc, l))
+            for u in (sp['clump_along'] if not sp.get('sc') or l.depth >= 2 else ()):
+                k = int(u * (len(l.pts) - 1)); p = l.pts[k]
+                if r.random() < .75: clumps.append((add(p, (r.uniform(-.02, .02), rc * .3, r.uniform(-.02, .02))), rc * r.uniform(.7, .95), l))
+        elif l.depth == sp['clump_depth'] - 1:
+            # the outer half of the branch below the twigs leafs out too (the crown is a mass, not leaves on stick ends)
+            for u in sp.get('inner_along', ()):
+                k = int(u * (len(l.pts) - 1)); p = l.pts[k]
+                if r.random() < .7:
+                    rc = r.uniform(*sp['clump_r']) * .9
+                    clumps.append((add(p, (r.uniform(-.02, .02), rc * .35, r.uniform(-.02, .02))), rc, l))
+    # the crown envelope (an ellipsoid round the clumps) and the occluders
+    mins = [min(c[0][j] - c[1] for c in clumps) for j in range(3)]
+    maxs = [max(c[0][j] + c[1] for c in clumps) for j in range(3)]
+    ce = tuple((a + b) / 2 for a, b in zip(mins, maxs)); re = tuple(max(.02, (b - a) / 2) for a, b in zip(mins, maxs))
+    occl = [(c, rc * sp['density']) for c, rc, _ in clumps]
+    # Lo: about half the clumps, each larger (the same crown, fewer and bigger cards; the occlusion stays the hi crown's)
+    leafy = [(c, rc * 1.25, l) for c, rc, l in clumps if r.random() < sp.get('lo_keep', .5)] if lo else clumps
+
+    def env_n(p):
+        g = tuple((p[j] - ce[j]) / (re[j] * re[j]) for j in range(3))
+        return norm(add(norm(g), (0, .22, 0)))
+
+    # bark: tubes, darkened where the crown shades them
+    bark_ids = []
+    for l in limbs:
+        if lo and (l.depth > sp['lo_bark'] or getattr(l, 'dead', False)): continue
+        if sp.get('sc') and l is not trunk and l.radii[0] < sp['trunk_r'] * sp['min_bark'] * (2.2 if lo else 1): continue   # twigs hidden in their clumps
+        sides = 7 if l is trunk else (5 if l.depth <= 1 else 3)
+        if lo: sides = 5 if l is trunk else 3
+        pts, radii = resample(l.pts, l.radii, (.045, .065, .09, .13)[min(3, l.depth)] * (2.0 if lo else 1.0))
+        v0 = len(t.v)
+        if os.environ.get('SE_DEBUG'): print('[se]   chain d%d r%.4f rings %d sides %d' % (l.depth, l.radii[0], len(pts), sides))
+        t.tube(pts, [max(x, .0012) for x in radii], sides, sp['bark'], sp.get('marks') if l is trunk else None)
+        bark_ids.append((v0, len(t.v)))
+    if sp.get('flare', True) and not lo:
+        for k in range(4):
+            a = k * math.pi / 2 + .4
+            v0 = len(t.v)
+            t.tube([(math.cos(a) * tr * 1.9, -.014, math.sin(a) * tr * 1.9), (math.cos(a) * tr * .9, tr * .7, math.sin(a) * tr * .9),
+                    (math.cos(a) * tr * .3, tr * 1.9, math.sin(a) * tr * .3)], [tr * .30, tr * .40, tr * .42], 4, sp['bark'])
+    nb = len(t.v)
+    print('[se]   %s: bark %d tris, %d clumps' % (name, len(t.i) // 3, len(clumps)))
+    bark_ao = crown_occlusion([v[0] for v in t.v], occl, .8)
+    for k in range(nb):
+        p, n, c, s, uv = t.v[k]
+        f = .58 + .42 * float(bark_ao[k])
+        t.v[k] = (p, n, (int(c[0] * f), int(c[1] * f), int(c[2] * f), c[3]), s, uv)
+    # leaf cards
+    cells = sp['cells']
+    card_corners = []
+    rc2 = sum(rc * rc for _, rc, _ in leafy)
+    for (cc, rc, l) in leafy:
+        if 'cards_total' in sp: n = max(1, int(round(sp['cards_total'] * rc * rc / rc2 * (sp['lo_cards'] if lo else 1) + r.random() - .5)))
+        else: n = max(2, int(round(sp['cards'] * (rc / sp['clump_r'][1]) ** 2 * (sp['lo_cards'] if lo else 1))))
+        ldir = norm(sub(l.pts[-1], l.pts[-2]))
+        lobe_h, lobe_v = r.uniform(-1, 1), r.uniform(-1, 1)
+        for _ in range(n):
+            while True:
+                d = (r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-1, 1))
+                ll = math.sqrt(sum(x * x for x in d))
+                if .15 < ll <= 1: break
+            d = mul(d, 1 / ll); s = ll ** .45
+            p = add(cc, d, s * rc * .8)
+            eo = env_n(p)
+            fn = norm(add(add(mul(d, .55), mul(eo, .45)), (r.uniform(-.45, .45), r.uniform(-.2, .45), r.uniform(-.45, .45))))
+            # the twig (card v) runs out along the branch, lifted, turned into the card plane and rolled at random
+            twig = norm(add(ldir, (0, .5 - sp.get('hang', 0) * 1.4, 0)))
+            upd = sub(twig, mul(fn, dot(twig, fn)))
+            if dot(upd, upd) < 1e-4: upd = norm(cross(fn, (1, 0, 0)))
+            upd = rot(norm(upd), fn, r.uniform(-.9, .9))
+            right = norm(cross(upd, fn))
+            sz = r.uniform(*sp['size']) * (sp['lo_size'] if lo else 1)
+            cen = add(p, upd, sz * .25)
+            cell = cells[r.randrange(len(cells))]
+            card_corners.append((cen, mul(right, sz * .95), mul(upd, sz), cell, (cc, rc), lobe_h, lobe_v))
+    pts = []
+    for cen, rgt, up, *_ in card_corners:
+        pts += [add(add(cen, rgt, -1), up, -1), add(add(cen, rgt, 1), up, -1), add(add(cen, rgt, 1), up, 1), add(add(cen, rgt, -1), up, 1)]
+    ao = crown_occlusion(pts, occl, sp['opacity'])
+    lo_q, hi_q = np.percentile(ao, 4), np.percentile(ao, 97)
+    ao = np.clip((ao - lo_q) / max(1e-4, hi_q - lo_q), 0, 1) ** .9
+    ylo, yhi = mins[1], maxs[1]
+    k = 0
+    for cen, rgt, up, cell, (cc, rc), lobe_h, lobe_v in card_corners:
+        h = r.random() - .5 + lobe_h * .7
+
+        def shade(p, cc=cc, rc=rc, h=h, lobe_v=lobe_v):
+            nonlocal k
+            a = float(ao[k]); k += 1
+            topk = max(0., min(1., (p[1] - ylo) / max(.01, yhi - ylo)))
+            v = .50 + .36 * a + .08 * topk + lobe_v * .045
+            col = (CROWN[0] + h * .075, CROWN[1] - abs(h) * .02, CROWN[2] - h * .09)
+            return c8(col, v, max(.12, min(1., .14 + .86 * a)))
+
+        def normal_of(p, cc=cc, rc=rc):
+            own = norm(add(sub(p, cc), (0, rc * .3, 0)))
+            return norm(add(mul(env_n(p), .75), mul(own, .25)))
+        t.card(cen, rgt, up, cell[0], cell[1], normal_of, shade)
+    return t
+
+
+def bush3(name, sp, seed, lo=False, snow=None, base=None):
+    """A broadleaf bush (hazel, hawthorn, dogwood) on many stems: 5-8 stems rising and arching out of one root crown, a few
+    side shoots, and many small leaf clumps along the upper stems and on every tip, down to the ground at the edge (no blob).
+    Normals from the bush's envelope, occlusion ray cast through its clumps, as branch_tree; a grass and fern skirt."""
+    r = random.Random(seed)
+    m = Mesh(name)
+    limbs = []
+    for j in range(sp['stems']):
+        a = j * math.tau / sp['stems'] + r.uniform(-.4, .4)
+        el = r.uniform(*sp['stem_el'])
+        d = (math.cos(a) * math.cos(el), math.sin(el), math.sin(a) * math.cos(el))
+        st = (r.uniform(-.03, .03), -.01, r.uniform(-.03, .03))
+        grow_limb(r, st, d, sp['stem_len'] * r.uniform(.75, 1.15), .020, 1, sp, limbs)
+    clumps = []
+    for l in limbs:
+        rc = r.uniform(*sp['clump_r'])
+        clumps.append((add(l.pts[-1], (0, rc * .2, 0)), rc, l))
+        for u in sp['clump_along']:
+            p = l.pts[int(u * (len(l.pts) - 1))]
+            clumps.append((add(p, (0, rc * .2, 0)), rc * r.uniform(.75, 1.0), l))
+    mins = [min(c[0][j] - c[1] for c in clumps) for j in range(3)]; mins[1] = 0.
+    maxs = [max(c[0][j] + c[1] for c in clumps) for j in range(3)]
+    ce = tuple((a + b) / 2 for a, b in zip(mins, maxs)); ce = (ce[0], maxs[1] * .38, ce[2])
+    re = tuple(max(.02, (b - a) / 2) for a, b in zip(mins, maxs))
+    occl = [(c, rc * sp['density']) for c, rc, _ in clumps]
+    leafy = [(c, rc * 1.3, l) for c, rc, l in clumps if r.random() < .45] if lo else clumps
+    rc2 = sum(rc * rc for _, rc, _ in leafy)
+
+    def env_n(p):
+        g = tuple((p[j] - ce[j]) / (re[j] * re[j]) for j in range(3))
+        return norm(add(norm(g), (0, .35, 0)))
+    if not lo:
+        for l in limbs:
+            if l.depth > 1: continue   # side shoots hide in their clumps
+            m.tube(l.pts[::2] + ([l.pts[-1]] if (len(l.pts) - 1) % 2 else []), [max(.003, x) for x in (l.radii[::2] + ([l.radii[-1]] if (len(l.radii) - 1) % 2 else []))], 3, (.56, .44, .34))
+        sao = crown_occlusion([v[0] for v in m.v], occl, .8)
+        for k in range(len(m.v)):
+            p, n, c, s, uv = m.v[k]; f = .55 + .45 * float(sao[k])
+            m.v[k] = (p, n, (int(c[0] * f), int(c[1] * f), int(c[2] * f), c[3]), s, uv)
+    cards = []
+    for (cc, rc, l) in leafy:
+        n = max(1, int(round(sp['cards_total'] * rc * rc / rc2 * (sp['lo_cards'] if lo else 1) + r.random() - .5)))
+        ldir = norm(sub(l.pts[-1], l.pts[-2]))
+        lobe_h, lobe_v = r.uniform(-1, 1), r.uniform(-1, 1)
+        for _ in range(n):
+            while True:
+                d = (r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-1, 1))
+                ll = math.sqrt(sum(x * x for x in d))
+                if .15 < ll <= 1: break
+            d = mul(d, 1 / ll)
+            p = add(cc, d, ll ** .45 * rc * .8); p = (p[0], max(.03, p[1]), p[2])
+            eo = env_n(p)
+            fn = norm(add(add(mul(d, .5), mul(eo, .5)), (r.uniform(-.4, .4), r.uniform(-.1, .45), r.uniform(-.4, .4))))
+            twig = norm(add(ldir, (0, .4, 0)))
+            upd = sub(twig, mul(fn, dot(twig, fn)))
+            if dot(upd, upd) < 1e-4: upd = norm(cross(fn, (1, 0, 0)))
+            upd = rot(norm(upd), fn, r.uniform(-.9, .9)); right = norm(cross(upd, fn))
+            sz = r.uniform(*sp['size']) * (sp['lo_size'] if lo else 1)
+            cell = sp['cells'][r.randrange(len(sp['cells']))]
+            cards.append((add(p, upd, sz * .25), mul(right, sz * .95), mul(upd, sz), cell, (cc, rc), lobe_h, lobe_v))
+    pts = []
+    for cen, rgt, up, *_ in cards:
+        pts += [add(add(cen, rgt, -1), up, -1), add(add(cen, rgt, 1), up, -1), add(add(cen, rgt, 1), up, 1), add(add(cen, rgt, -1), up, 1)]
+    ao = crown_occlusion(pts, occl, sp['opacity'])
+    lo_q, hi_q = np.percentile(ao, 4), np.percentile(ao, 97)
+    ao = np.clip((ao - lo_q) / max(1e-4, hi_q - lo_q), 0, 1) ** .9
+    top = maxs[1]
+    k = 0
+    leaf_rgb = base or SGREEN
+    for cen, rgt, up, cell, (cc, rc), lobe_h, lobe_v in cards:
+        h = r.random() - .5 + lobe_h * .7
+
+        def shade(p, h=h, lobe_v=lobe_v):
+            nonlocal k
+            a = float(ao[k]); k += 1
+            ground = max(0., min(1., p[1] / (top * .5)))
+            v = (.50 + .36 * a + lobe_v * .05) * (.82 + .18 * ground)
+            al = max(.12, min(1., (.14 + .86 * a) * (.55 + .45 * ground)))
+            col = (leaf_rgb[0] + h * .07, leaf_rgb[1], leaf_rgb[2] - h * .08) if snow is None else leaf_rgb
+            if snow is None: return c8(col, v, al)
+            f = max(0., min(1., (p[1] / top - .5) / .3)) * max(0., min(1., a * 1.4 - .2))
+            return c8(tuple(x + (y - x) * f for x, y in zip(col, snow)), v + (1 - v) * f * .8, al + (1 - al) * f)
+
+        def normal_of(p, cc=cc, rc=rc):
+            own = norm(add(sub(p, cc), (0, rc * .3, 0)))
+            return norm(add(mul(env_n(p), .75), mul(own, .25)))
+        m.card(cen, rgt, up, cell[0], cell[1], normal_of, shade)
+    # the skirt (as shrub): grass tufts and fern fronds round the foot
+    rx = max(re[0], re[2])
+    for j in range(sp['skirt'] if not lo else sp['skirt'] // 3):
+        a = j / max(1, sp['skirt']) * math.tau + r.uniform(-.3, .3)
+        rr = rx * r.uniform(.55, .95)
+        b0 = (ce[0] + math.cos(a) * rr, -.02, ce[2] + math.sin(a) * rr)
+        outdir = (math.cos(a), 0, math.sin(a))
+        fern_card = (j % 3 == 1) and snow is None
+        hgt = top * (r.uniform(.30, .44) if not fern_card else r.uniform(.38, .52))
+        upv = mul(norm(add((0, 1, 0), outdir, .55 if fern_card else .30)), hgt * .5)
+        right = mul(norm(cross((0, 1, 0), outdir)), hgt * (.55 if fern_card else .75))
+        col = lambda p, hb=b0[1], hgt=hgt: c8(SGREEN if snow is None else SDRY, .55 + .40 * max(0, min(1, (p[1] - hb) / max(.01, hgt))), .35 + .65 * max(0, min(1, (p[1] - hb) / max(.01, hgt))))
+        cell = FERNC if fern_card else SKIRT
+        m.card(add(b0, upv), right, upv, cell[0], cell[1], None, col, normal=norm(add((0, 1, 0), outdir, .5)))
+    return m
+
+
+# the species (model units; the terrain scales a tree by .38-.61, 1 unit = 25 m)
+OAK3 = dict(trunk_h=.26, trunk_r=.060, limbs=4, limb_el=(.30, .62), limb_len=.40, leader=0, depth=3, segs=[4, 4, 3, 2],
+            trop=[0, .10, .06, .10], wiggle=.30, kids=[(0, 0), (3, 4), (2, 3)], kid_t=(.30, .98), angle=[(.5, .8), (.55, .95), (.5, .9)],
+            kid_up=.22, ratio=(.46, .62), clump_depth=3, clump_r=(.050, .080), clump_along=(.55,), inner_along=(.55, .85), cards=10, density=.85, opacity=.62,
+            size=(.040, .060), cells=(OAKC, OAKC, BL_A), bark=BARK, dead=1, lo_bark=1, lo_cards=.30, lo_size=1.55)
+BROAD3 = dict(trunk_h=.36, trunk_r=.042, limbs=3, limb_el=(.62, .95), limb_len=.30, leader=.44, laterals=4, lat_el=(.55, .85),
+              lat_len=.22, lat_shape=lambda u: 1.0 - .55 * u, depth=3, segs=[4, 4, 3, 2], trop=[0, .14, .08, .10], wiggle=.26,
+              kids=[(0, 0), (2, 3), (2, 3)], kid_t=(.35, .98), angle=[(.45, .75), (.5, .85), (.5, .85)], kid_up=.30, ratio=(.48, .64),
+              clump_depth=3, clump_r=(.046, .072), clump_along=(.55,), inner_along=(.5, .8), cards=10, density=.85, opacity=.62, size=(.038, .056),
+              cells=(BL_A, BL_B), bark=BARK, dead=0, lo_bark=1, lo_cards=.30, lo_size=1.55)
+POPLAR3 = dict(trunk_h=.22, trunk_r=.034, limbs=0, limb_el=(1, 1), limb_len=0, leader=.86, laterals=16, lat_el=(1.05, 1.25),
+               lat_len=.13, lat_shape=lambda u: .75 + .5 * math.sin(math.pi * min(1, u * 1.15)) - .45 * u, depth=2, segs=[4, 4, 3],
+               trop=[0, .22, .15], wiggle=.16, kids=[(0, 0), (1, 2)], kid_t=(.45, .95), angle=[(.3, .5), (.3, .55)], kid_up=.4,
+               ratio=(.45, .65), clump_depth=2, clump_r=(.036, .056), clump_along=(.45,), inner_along=(.6,), cards=9, density=.85, opacity=.60,
+               size=(.034, .050), cells=(BL_B,), bark=BARK, dead=0, lo_bark=1, lo_cards=.32, lo_size=1.5, flare=True)
+BIRCH3 = dict(trunk_h=.30, trunk_r=.024, limbs=0, limb_el=(1, 1), limb_len=0, leader=.58, laterals=14, lat_el=(.55, .95),
+              lat_len=.17, lat_shape=lambda u: 1.0 - .6 * u, depth=3, segs=[4, 4, 3, 3], trop=[0, .02, -.10, -.22], wiggle=.22,
+              kids=[(0, 0), (2, 3), (2, 2)], kid_t=(.35, .98), angle=[(.4, .7), (.45, .8), (.4, .7)], kid_up=-.05, ratio=(.48, .66),
+              clump_depth=3, clump_r=(.036, .054), clump_along=(.3, .65), inner_along=(.5, .8), cards=8, density=.75, opacity=.55, size=(.032, .046),
+              cells=(BIRCHC,), bark=BIRCH, marks=birch_marks, hang=.35, dead=0, lo_bark=1, lo_cards=.32, lo_size=1.5)
+# space-colonized crowns (the habit comes from the envelope, the trunk height and the tropism)
+POPLAR3 = dict(POPLAR3, sc=1, trunk_h=.20, env_c=(0, .66, 0), env_r=(.12, .45, .12), env_ymin=.24, attractors=320, step=.026, influence=.15,
+               kill=.036, trop=.12, shell=.45, grow_from=.6, cards_total=330, clump_r=(.030, .048), clump_along=(.6,), min_bark=.26)
+OAK3 = dict(OAK3, sc=1, trunk_h=.24, env_c=(0, .50, 0), env_r=(.49, .27, .47), env_ymin=.30, attractors=440, step=.030, influence=.21,
+            kill=.050, trop=.0, seed_limbs=4, seed_el=(.10, .38), seed_len=.26, shell=.35, grow_from=.75, cards_total=430, clump_r=(.036, .060), clump_along=(.6,), min_bark=.26)
+BROAD3 = dict(BROAD3, sc=1, trunk_h=.34, env_c=(0, .71, 0), env_r=(.31, .33, .30), env_ymin=.42, attractors=400, step=.030, influence=.20,
+              kill=.048, trop=.04, seed_limbs=3, seed_el=(.75, 1.05), seed_len=.12, shell=.35, grow_from=.75, cards_total=370, clump_r=(.034, .056), clump_along=(.6,), min_bark=.26)
+BIRCH3 = dict(BIRCH3, sc=1, trunk_h=.30, env_c=(0, .64, 0), env_r=(.20, .30, .20), env_ymin=.38, attractors=320, step=.026, influence=.17,
+              kill=.040, trop=-.05, shell=.40, grow_from=.7, cards_total=300, clump_r=(.028, .046), clump_along=(.6,), min_bark=.26)
+SPECIES3 = [('Broadleaf', branch_tree('TreeBroadleaf', BROAD3, 5), branch_tree('TreeBroadleafLo', BROAD3, 5, lo=True)),
+            SPECIES[1],
+            ('Poplar', branch_tree('TreePoplar', POPLAR3, 7), branch_tree('TreePoplarLo', POPLAR3, 7, lo=True)),
+            ('Oak', branch_tree('TreeOak', OAK3, 11), branch_tree('TreeOakLo', OAK3, 11, lo=True)),
+            ('Birch', branch_tree('TreeBirch', BIRCH3, 13), branch_tree('TreeBirchLo', BIRCH3, 13, lo=True))]
+BUSH3 = dict(stems=7, stem_el=(.72, 1.20), stem_len=.50, segs=[3, 3, 2], trop=[0, -.06, .02], wiggle=.30, depth=2,
+             kids=[(0, 0), (1, 2)], kid_t=(.35, .85), angle=[(.5, .8), (.5, .9)], kid_up=.10, ratio=(.45, .65),
+             clump_r=(.075, .115), clump_along=(.35, .7), cards_total=104, density=.85, opacity=.65, size=(.070, .100),
+             cells=(BL_A, BL_B, BL_A, OAKC), skirt=12, lo_cards=.24, lo_size=1.5)
+SNOWBUSH3 = dict(BUSH3, stems=6, stem_len=.45, cells=(BL_A, OAKC), skirt=6)
+SHRUBS3 = [bush3('Shrub', BUSH3, 3), bush3('ShrubLo', BUSH3, 3, lo=True),
+           bush3('ShrubSnow', SNOWBUSH3, 7, snow=SNOW, base=SDARK), bush3('ShrubSnowLo', SNOWBUSH3, 7, lo=True, snow=SNOW, base=SDARK)]
+
 # ------------------------------------------------------------------ impostors (bottom left of the atlas)
 SIDE_H, TOP_S, PAD = 376, 256, 8
 cells = {}
 x = PAD
-for key, hi, _ in SPECIES:
+IMP_SPECIES = SPECIES3   # fb/broadleaf: the far cards show the new trees (the F2 _lod2 cards share these cells)
+for key, hi, _ in IMP_SPECIES:
     x0b, x1b, y0b, y1b, z0b, z1b = hi.bounds()
     half_w = max(abs(x0b), abs(x1b), abs(z0b), abs(z1b))
     wpx = int(math.ceil(SIDE_H * (2 * half_w) / (y1b - y0b)))
     cells[key] = {'side': (x, PAD, wpx, SIDE_H), 'half_w': half_w, 'y0': y0b, 'y1': y1b}
     x += wpx + PAD
 assert x <= 1340, 'impostor side cells overflow their region: %d' % x
-for k, (key, _, _) in enumerate(SPECIES):
+for k, (key, _, _) in enumerate(IMP_SPECIES):
     cells[key]['top'] = (PAD + k * (TOP_S + PAD), SIDE_H + 3 * PAD, TOP_S, TOP_S)
 assert PAD + len(SPECIES) * (TOP_S + PAD) <= 1340 and SIDE_H + 3 * PAD + TOP_S <= 1024
 print('[se] impostor side cells end at x %d' % x)
@@ -1002,7 +1498,7 @@ def render_impostors():
     nt.links.new(ms.outputs[0], out.inputs['Surface'])
     cam_data = bpy.data.cameras.new('SE_ImpCam'); cam_data.type = 'ORTHO'
     cam = bpy.data.objects.new('SE_ImpCam', cam_data); scene.collection.objects.link(cam); scene.camera = cam
-    for key, hi, _ in SPECIES:
+    for key, hi, _ in IMP_SPECIES:
         ob = blender_object(hi, mat); scene.collection.objects.link(ob)
         c = cells[key]; hw = c['half_w']; y0b, y1b = c['y0'], c['y1']
         for view in ('side', 'top'):
@@ -1046,9 +1542,13 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 for key, hi, lo in SPECIES:
     hi.write(); lo.write()
 for m in SHRUBS + GRASS: m.write()
-render_impostors()
+for key, hi, lo in SPECIES3:   # fb/broadleaf
+    if key != 'Fir': hi.write(PREFIX3); lo.write(PREFIX3)
+for m in SHRUBS3: m.write(PREFIX3)
+if not os.environ.get('SE_NO_IMPOSTORS'): render_impostors()   # look-dev runs skip the Cycles render
 for key, hi, lo in SPECIES:
     far_cards(key, 'Tree%s_lod2' % key).write()
+    if key != 'Fir': far_cards(key, 'Tree%s_lod2' % key).write(PREFIX3)
 os.makedirs(TEX, exist_ok=True)
 save_png(A, os.path.join(TEX, 'FoliageAtlas2.png'), 'FoliageAtlas2')
 save_png(G, os.path.join(TEX, 'GrassAtlas.png'), 'GrassAtlas')

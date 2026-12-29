@@ -47,6 +47,7 @@ Shader "SE/Foliage"
         _Grass ("Grass patches (GrassAtlas cells, ground fields, distance shrink)", Float) = 0
         _GroundNoise ("Ground noise (as Terrain)", 2D) = "gray" {}
         _GroundDetail ("Ground detail (as Terrain)", 2D) = "gray" {}
+        _Broadleaf ("Broadleaf 3 (edge-on card fade, soft crown terminator; fb/broadleaf)", Float) = 0
     }
     SubShader
     {
@@ -72,6 +73,27 @@ Shader "SE/Foliage"
         #include "SETreeLook.hlsl"
         float _Wind, _Cutoff, _LeafMean, _Rock, _Foliage2, _Grass;
         float _SE_FirstPerson;   // bodycam2: 1 while the body cam is open (GameBootstrap.BodyCamControl)
+        // ---------------------------------------------------------------- fb/broadleaf (2026-12-29)
+        // The F3 broadleaf crowns (oak, broadleaf, poplar, birch, bushes: build_foliage2.py branch_tree / bush3) light from the
+        // whole crown's envelope and carry ray-cast crown occlusion; two shader terms go with them (_Broadleaf = 1, off with
+        // -perf-off broadleaf), on broadleaf leaf cards only (the atlas's left half: the spruce fronds on the right are untouched):
+        //   - a leaf card seen nearly edge-on dissolves (by its TRUE plane, from the screen derivatives of the position, not its
+        //     crown lighting normal), so no flat card ever shows as a streak; a static dither, the same in the depth pass;
+        //   - a softer terminator on the crown normals (the occlusion now models the depth, so the wrap can open up).
+        float _Broadleaf;
+        bool SE_BroadleafCard(float2 uv) { return _Broadleaf > .5 && uv.x < .5; }
+        // call in uniform control flow: the card's true plane normal (world), from the derivatives of its position
+        float3 SE_CardPlane(float3 positionWS) { return cross(ddy(positionWS), ddx(positionWS)); }
+        void SE_EdgeOnClip(float3 cardPlane, float3 positionWS, float2 pixel)
+        {
+            float l2 = dot(cardPlane, cardPlane);
+            if (l2 < 1e-20) return;
+            float facing = abs(dot(cardPlane * rsqrt(l2), normalize(_WorldSpaceCameraPos - positionWS)));
+            float keep = smoothstep(.07, .27, facing);
+            float2 p = floor(pixel);
+            clip(keep - frac(52.9829189 * frac(dot(p, float2(.06711056, .00583715)))) * .999 - .0005);
+        }
+        // ---------------------------------------------------------------- end fb/broadleaf
         TEXTURE2D(_GroundNoise); SAMPLER(sampler_GroundNoise);
         TEXTURE2D(_GroundDetail); SAMPLER(sampler_GroundDetail);
         TEXTURE2D(_LeavesTex); SAMPLER(sampler_LeavesTex);
@@ -439,6 +461,8 @@ Shader "SE/Foliage"
                 half lit = sun.shadowAttenuation * sun.distanceAttenuation * (1.0h - SE_CloudShadow(i.positionWS));
                 half nl = dot(n, sun.direction);
                 half diffuse = lerp(saturate(nl) * .75h + saturate((nl + .35h) / 1.35h) * .25h, saturate((nl + .30h) / 1.30h) * lerp(.42h, 1.0h, ao), leafK);
+                if (_Broadleaf > .5 && abs(i.impW.w - 1.0) > .5)   // fb/broadleaf: the soft crown terminator (every set but the fir)
+                    diffuse = lerp(saturate(nl) * .75h + saturate((nl + .35h) / 1.35h) * .25h, saturate((nl + .52h) / 1.52h) * lerp(.40h, 1.0h, ao), leafK);
                 half3 light = sun.color * diffuse * lit;
                 if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, n) + SE_FxLights(i.positionWS, half3(0, 1, 0)) * 1.4h * leafK;
                 half3 ambient = SE_Ambient(n) * lerp(half3(1, 1, 1), lerp(half3(.22h, .26h, .32h), half3(1.04h, 1.04h, 1.0h), ao), leafK);
@@ -473,6 +497,7 @@ Shader "SE/Foliage"
                 float2 tuv = grass ? SE_GrassUV(i.uv, i.grassCell.xy) : i.uv;
                 half4 tex = SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, tuv, ddx(i.uv) * (grass ? .25 : 1.0), ddy(i.uv) * (grass ? .25 : 1.0));
                 half alphaWidth = max((half)fwidth(tex.a), .0001h);
+                float3 cardPlane = SE_CardPlane(i.positionWS);   // fb/broadleaf (differentiated here, used on the leaf cards below)
                 float3 bloomP = i.objectPos / max(i.vary.z, .05) * 46.0;                 // shrub blossom cells (below), differentiated here
                 half bloomFar = smoothstep(.45h, .95h, (half)length(fwidth(bloomP)));
                 // foliage2 bark: the painted strip (u wraps by girth, v along the limb; birch for pale bark), explicit gradients
@@ -499,6 +524,7 @@ Shader "SE/Foliage"
                     half a = (tex.a - cut) / alphaWidth + .5h;
                     clip(a - .02h);
                     coverage = saturate(a);
+                    if (SE_BroadleafCard(i.uv) && _Wind < 1.5) SE_EdgeOnClip(cardPlane, i.positionWS, i.positionCS.xy);   // fb/broadleaf
                     // the painted leaf light and shade, eased a quarter toward flat: at the tactical zoom a full-contrast card
                     // reads as dark speckle between the leaves (stylized realism: quiet crowns, the silhouette and light carry them)
                     detail = lerp(1.0h, tex.rgb / max((half)_LeafMean, .02h), .55h);   // trees2: eased 45% toward flat (calm at the tactical zoom; the clump value structure carries the form)
@@ -621,6 +647,7 @@ Shader "SE/Foliage"
                 half diffuse = leaf ? saturate((nl + .55h) / 1.55h) : saturate(nl) * .75h + saturate((nl + .35h) / 1.35h) * .25h;
                 half canopyAO = leaf && v2 ? (half)i.grassTip.y : 1.0h;
                 if (leaf && v2) diffuse = saturate((nl + .30h) / 1.30h) * lerp(.42h, 1.0h, canopyAO);   // foliage round 2: the shaded heart gets less sun
+                if (leaf && v2 && SE_BroadleafCard(i.uv)) diffuse = saturate((nl + .52h) / 1.52h) * lerp(.40h, 1.0h, canopyAO);   // fb/broadleaf: soft terminator
                 if (grass) diffuse = lerp(.74h, 1.0h, saturate(nl)) * lerp(.90h, 1.0h, (half)i.grassTip.x);   // blades face every way; the tips catch more
                 half3 light = sun.color * diffuse * lit;
                 #if defined(_ADDITIONAL_LIGHTS)
@@ -738,11 +765,16 @@ Shader "SE/Foliage"
             half4 frag(DepthVaryings i) : SV_Target
             {
                 SE_LensClip(i.positionWS, i.positionCS);
+                float3 cardPlane = SE_CardPlane(i.positionWS);   // fb/broadleaf
                 SE_FadeClip(i.fade, i.positionCS.xy);   // fb/treelook
                 if (_Wind > .5 && _Wind < 1.5 && _Rock < .5) SE_CanopyCut(i.rootS.xyz, i.rootS.w, i.surface != 13u, i.positionCS.xy);
                 UNITY_BRANCH if (i.surface == 16u) { half4 data; clip(SE_ImpostorCoverage(SE_ImpostorSample(i.uv, i.impUV, i.impW, data).a) - .02h); return 0; }
                 if (i.surface == 14u) clip(SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, SE_GrassUV(i.uv, i.cell), ddx(i.uv) * .25, ddy(i.uv) * .25).a - (half)_Cutoff);
-                else if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff);
+                else if (i.surface == 12u)
+                {
+                    clip(SE_LeafAlpha(i.uv) - (half)_Cutoff);
+                    if (SE_BroadleafCard(i.uv) && _Wind < 1.5) SE_EdgeOnClip(cardPlane, i.positionWS, i.positionCS.xy);   // fb/broadleaf (as the forward pass)
+                }
                 return 0;
             }
             ENDHLSL
