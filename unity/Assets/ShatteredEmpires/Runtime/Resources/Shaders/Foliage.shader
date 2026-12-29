@@ -66,8 +66,10 @@ Shader "SE/Foliage"
         StructuredBuffer<SEInstance> _Instances;
         StructuredBuffer<uint> _SE_Visible;
         float4 _SE_VisibleParams;
-        uint SE_InstanceIndex(uint id) { return _SE_VisibleParams.x > .5 ? _SE_Visible[(uint)_SE_VisibleParams.y + id] : id; }
+        // fb/treelook: a visible-list entry carries the LOD crossfade in its high byte (SECull.compute Append)
+        uint SE_InstanceIndex(uint id) { return _SE_VisibleParams.x > .5 ? (_SE_Visible[(uint)_SE_VisibleParams.y + id] & 0x00FFFFFFu) : id; }
         float4 _SE_ImageOffset;
+        #include "SETreeLook.hlsl"
         float _Wind, _Cutoff, _LeafMean, _Rock, _Foliage2, _Grass;
         float _SE_FirstPerson;   // bodycam2: 1 while the body cam is open (GameBootstrap.BodyCamControl)
         TEXTURE2D(_GroundNoise); SAMPLER(sampler_GroundNoise);
@@ -101,6 +103,7 @@ Shader "SE/Foliage"
         {
             SEInstance inst = _Instances[SE_InstanceIndex(id)];
             float3x4 m = float3x4(inst.row0, inst.row1, inst.row2);
+            positionOS = SE_TreeShape(inst, positionOS, leaf, _Wind > .5 && _Wind < 1.5 && _Rock < .5 && _Foliage2 > .5);   // fb/treelook
             rootWS = float3(inst.row0.w + _SE_ImageOffset.x, inst.row1.w, inst.row2.w);
             scale = float3(length(float3(inst.row0.x, inst.row1.x, inst.row2.x)),
                 length(float3(inst.row0.y, inst.row1.y, inst.row2.y)), length(float3(inst.row0.z, inst.row1.z, inst.row2.z)));
@@ -139,6 +142,11 @@ Shader "SE/Foliage"
                     float amp = (.0012 + min(_SE_Wind.z, 3) * .0011) * (.45 + .55 * gust) * saturate(h * 1.4 + .2) * scale.y;
                     positionWS += float3(sin(t + ph) + wind.x * .6, sin(t * 1.31 + ph * 1.7) * .5, cos(t * .87 + ph * .6) + wind.y * .6) * amp;
                 }
+                // fb/treelook: blasts and pushing vehicles lean the tree (SETreeLook.hlsl)
+                float drop;
+                float2 lean = SE_TreeFxLean(rootWS, drop);
+                positionWS.xz += lean * weight * scale.y * .9;
+                positionWS.y -= drop * weight * scale.y * .3;
             }
             float3x3 m3 = (float3x3)m;
             float3x3 cof = float3x3(cross(m3[1], m3[2]), cross(m3[2], m3[0]), cross(m3[0], m3[1]));
@@ -273,6 +281,10 @@ Shader "SE/Foliage"
                 float3 rootWS : TEXCOORD9;
                 nointerpolation float4 grassCell : TEXCOORD10;   // foliage2 grass: xy atlas cell, z flower
                 float2 grassTip : TEXCOORD11;                     // x: 0 at the root, 1 at the tip
+                float4 impUV : TEXCOORD12;                        // fb/treelook impostor: frames B and C (A is uv)
+                nointerpolation float4 impW : TEXCOORD13;         // impostor: xyz frame weights, w array slice
+                nointerpolation float4 impX : TEXCOORD14;         // impostor: object x axis (world); w: the LOD crossfade (every surface)
+                nointerpolation float3 impZ : TEXCOORD15;         // impostor: object z axis (world)
             };
 
             Varyings vert(Attributes v, uint instanceID : SV_InstanceID)
@@ -281,6 +293,23 @@ Shader "SE/Foliage"
                 uint surface = (uint)v.surface.x;
                 float3 p, n, root, s; float4 c;
                 o.grassCell = 0; o.grassTip = 0;
+                o.impUV = 0; o.impW = 0; o.impX = float4(0, 0, 0, SE_InstanceFade(instanceID)); o.impZ = 0;
+                UNITY_BRANCH if (surface == 16u)
+                {
+                    // fb/treelook: an impostor quad (SETreeLook.hlsl), placed and bent like the tree it stands for
+                    SEImp imp = SE_ImpostorSetup(instanceID, v.positionOS.xy);
+                    SE_NatureTransform(instanceID, imp.positionOS, imp.viewOS, false, p, n, c, root, s);
+                    o.positionWS = p; o.rootWS = root;
+                    o.normalWS = (half3)normalize(_WorldSpaceCameraPos - p);
+                    o.fireI = (half4)SE_FireOwn(root); o.fireI.r = (half)SE_CorruptionOwn(root);
+                    o.color = half4((half3)c.rgb, 1);
+                    o.vary = half4((half)SE_NHash(root.xz * 3.17), (half)SE_NHash(root.zx * 5.31 + 1.7), (half)s.y, (half)c.a);
+                    o.positionCS = TransformWorldToHClip(p);
+                    o.fogCoord = ComputeFogFactor(o.positionCS.z);
+                    o.objectPos = 0; o.surface = surface; o.uv = imp.uvA;
+                    o.impUV = imp.uvBC; o.impW = imp.w; o.impX.xyz = imp.rx; o.impZ = imp.rz;
+                    return o;
+                }
                 UNITY_BRANCH if (_Grass > .5)
                 {
                     SEGrass g = SE_GrassSetup(instanceID, v.positionOS, v.normalOS, v.vcolor, v.uv, surface);
@@ -336,9 +365,61 @@ Shader "SE/Foliage"
                 return SE_RockPhoto(wp.zy * k) * w.x + SE_RockPhoto(wp.xz * k + .31) * w.y + SE_RockPhoto(wp.xy * k + .67) * w.z;
             }
 
+            // fb/treelook: an impostor pixel, lit like the crown (the leaf model of the frag below, from the baked normal and occlusion)
+            half4 SE_ImpostorShade(Varyings i)
+            {
+                half4 data;
+                half4 acc = SE_ImpostorSample(i.uv, i.impUV, i.impW, data);
+                half cov = SE_ImpostorCoverage(acc.a);
+                clip(cov - .02h);
+                half3 baked = acc.rgb / max(acc.a, .02h);
+                half leafK = saturate((data.b - .375h) * 8.0h);
+                half ao = lerp(1.0h, saturate(data.b * 2.0h - 1.0h), leafK);
+                float3 nOS = SE_OctDec(data.rg * 2.0 - 1.0);
+                float3 ry = cross(i.impZ, i.impX.xyz);
+                half3 n = (half3)normalize(i.impX.xyz * nOS.x + ry * nOS.y + i.impZ * nOS.z);
+                // the tint on the leaves (bark keeps its own colour), then the per-tree value and hue drift of the crowns
+                half3 albedo = SRGBToLinear(saturate(baked * lerp(half3(1, 1, 1), i.color.rgb, leafK)));
+                half value = .84h + i.vary.x * .28h;
+                half3 hue = lerp(half3(1.09h, 1.03h, .82h), half3(.91h, 1.0h, 1.09h), saturate(i.vary.y * 1.1h + .07h));
+                if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
+                albedo *= lerp(half3(1, 1, 1), value * hue, leafK);
+                half4 fireV = i.fireI;
+                UNITY_BRANCH if (fireV.a > .01h)
+                {
+                    half ch = fireV.a;
+                    half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
+                    albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
+                    albedo = lerp(albedo, albedo * .22h + .004h, saturate(ch * 1.6h - .45h));
+                }
+                UNITY_BRANCH if (fireV.r > .01h)
+                {
+                    half lum = dot(albedo, half3(.30h, .59h, .11h));
+                    albedo = lerp(albedo, half3(lum, lum, lum) * half3(.72h, .70h, .66h), saturate(fireV.r * 1.3h) * .9h);
+                }
+                Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
+                half lit = sun.shadowAttenuation * sun.distanceAttenuation * (1.0h - SE_CloudShadow(i.positionWS));
+                half nl = dot(n, sun.direction);
+                half diffuse = lerp(saturate(nl) * .75h + saturate((nl + .35h) / 1.35h) * .25h, saturate((nl + .30h) / 1.30h) * lerp(.42h, 1.0h, ao), leafK);
+                half3 light = sun.color * diffuse * lit;
+                if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, n) + SE_FxLights(i.positionWS, half3(0, 1, 0)) * 1.4h * leafK;
+                half3 ambient = SE_Ambient(n) * lerp(half3(1, 1, 1), lerp(half3(.22h, .26h, .32h), half3(1.04h, 1.04h, 1.0h), ao), leafK);
+                half3 color = albedo * (light + ambient);
+                half3 viewDir = (half3)normalize(GetWorldSpaceViewDir(i.positionWS));
+                half back = saturate(dot(-viewDir, sun.direction));
+                color += albedo * half3(1.18h, 1.16h, .58h) * sun.color * (saturate(-nl) * .30h + pow(back, 4.0h) * .62h) * (.55h + .45h * ao) * lit * leafK;
+                color += albedo * ambient * pow(1.0h - saturate(dot(n, viewDir)), 3.0h) * .55h * leafK;
+                if (any(isnan(color)) || any(isinf(color))) color = albedo * .35h;
+                color = clamp(color, 0, 1.0h);
+                return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), saturate(cov));
+            }
+
             half4 frag(Varyings i) : SV_Target
             {
                 SE_LensClip(i.positionWS, i.positionCS);
+                SE_FadeClip(i.impX.w, i.positionCS.xy);   // fb/treelook: the LOD crossfade
+                if (_Wind > .5 && _Wind < 1.5 && _Rock < .5) SE_CanopyCut(i.positionWS, i.positionCS.xy);   // fb/treelook: around the selected units
+                UNITY_BRANCH if (i.surface == 16u) return SE_ImpostorShade(i);
                 half3 n = (half3)normalize(i.normalWS);
                 bool rock = _Rock > .5;
                 bool leaf = i.surface == 12u;
@@ -568,8 +649,10 @@ Shader "SE/Foliage"
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n, root, s; float4 c;
+                DepthVaryings o;
+                if ((uint)v.surface.x == 16u || SE_FadeIncoming(instanceID)) { o.positionCS = float4(2, 2, 2, 1); o.uv = 0; o.surface = 0; return o; }   // fb/treelook
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, (uint)v.surface.x == 12u, p, n, c, root, s);
-                DepthVaryings o; o.positionCS = SE_ShadowPositionCS(p, n); o.uv = v.uv; o.surface = (uint)v.surface.x; return o;
+                o.positionCS = SE_ShadowPositionCS(p, n); o.uv = v.uv; o.surface = (uint)v.surface.x; return o;
             }
             half4 frag(DepthVaryings i) : SV_Target { if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff); return 0; }
             ENDHLSL
@@ -585,11 +668,19 @@ Shader "SE/Foliage"
             #pragma vertex vert
             #pragma fragment frag
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
-            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; nointerpolation float2 cell : TEXCOORD2; float3 positionWS : TEXCOORD3; };
+            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; nointerpolation float2 cell : TEXCOORD2; float3 positionWS : TEXCOORD3;
+                float4 impUV : TEXCOORD4; nointerpolation float4 impW : TEXCOORD5; nointerpolation float fade : TEXCOORD6; };   // fb/treelook
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n, root, s; float4 c;
                 DepthVaryings o;
+                o.impUV = 0; o.impW = 0; o.fade = SE_InstanceFade(instanceID);
+                UNITY_BRANCH if ((uint)v.surface.x == 16u)
+                {
+                    SEImp imp = SE_ImpostorSetup(instanceID, v.positionOS.xy);
+                    SE_NatureTransform(instanceID, imp.positionOS, imp.viewOS, false, p, n, c, root, s);
+                    o.positionCS = TransformWorldToHClip(p); o.uv = imp.uvA; o.surface = 16u; o.cell = 0; o.positionWS = p; o.impUV = imp.uvBC; o.impW = imp.w; return o;
+                }
                 UNITY_BRANCH if (_Grass > .5)
                 {
                     SEGrass g = SE_GrassSetup(instanceID, v.positionOS, v.normalOS, v.vcolor, v.uv, (uint)v.surface.x);
@@ -602,9 +693,71 @@ Shader "SE/Foliage"
             half4 frag(DepthVaryings i) : SV_Target
             {
                 SE_LensClip(i.positionWS, i.positionCS);
+                SE_FadeClip(i.fade, i.positionCS.xy);   // fb/treelook
+                if (_Wind > .5 && _Wind < 1.5 && _Rock < .5) SE_CanopyCut(i.positionWS, i.positionCS.xy);
+                UNITY_BRANCH if (i.surface == 16u) { half4 data; clip(SE_ImpostorCoverage(SE_ImpostorSample(i.uv, i.impUV, i.impW, data).a) - .02h); return 0; }
                 if (i.surface == 14u) clip(SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, SE_GrassUV(i.uv, i.cell), ddx(i.uv) * .25, ddy(i.uv) * .25).a - (half)_Cutoff);
                 else if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff);
                 return 0;
+            }
+            ENDHLSL
+        }
+
+        // fb/treelook: the impostor bake (TreeImpostors.cs draws the model once per frame of the 8 x 8 hemi-octahedral grid,
+        // straight into its cell of the atlas: no camera, no matrices). Target 0: sRGB albedo (vertex colour x painted leaf or
+        // bark, before the instance tint) + coverage; target 1: octahedral object-space normal, and in b the leaf mask with the
+        // crown occlusion (bark .25, leaves .5 + occlusion / 2). Never drawn by URP (its own light mode).
+        Pass
+        {
+            Name "SEImpostorBake"
+            Tags { "LightMode" = "SEImpostorBake" }
+            ZWrite On ZTest LEqual Cull Off
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment frag
+            float4 _SE_BakeDir, _SE_BakeRight, _SE_BakeUp;   // the frame's view direction (toward the camera) and its basis
+            float4 _SE_BakeCell;    // xy frame cell, z frames per side, w clip-space y sign
+            float4 _SE_BakeShape;   // xyz bounds centre, w radius
+            float _SE_BakeBare;     // 1: the bare variant (no leaf cards)
+            struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float4 vcolor : COLOR; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
+            struct BakeV { float4 positionCS : SV_POSITION; float3 n : TEXCOORD0; half4 vcolor : TEXCOORD1; float2 uv : TEXCOORD2; nointerpolation uint surface : TEXCOORD3; };
+            struct BakeOut { half4 c0 : SV_Target0; half4 c1 : SV_Target1; };
+            BakeV vert(Attributes v)
+            {
+                BakeV o;
+                o.surface = (uint)v.surface.x;
+                o.n = v.normalOS; o.vcolor = (half4)v.vcolor; o.uv = v.uv;
+                float3 d = v.positionOS - _SE_BakeShape.xyz;
+                float R = _SE_BakeShape.w, N = _SE_BakeCell.z;
+                float2 uv = (_SE_BakeCell.xy + .5 + float2(dot(d, _SE_BakeRight.xyz), dot(d, _SE_BakeUp.xyz)) / (2.0 * R)) / N;
+                float z = .5 + dot(d, _SE_BakeDir.xyz) / (2.0 * R) * .98;   // nearer the camera: larger (reversed Z)
+                #if !UNITY_REVERSED_Z
+                z = 1.0 - z;
+                #endif
+                o.positionCS = float4(uv.x * 2.0 - 1.0, (uv.y * 2.0 - 1.0) * _SE_BakeCell.w, z, 1.0);
+                if (_SE_BakeBare > .5 && o.surface == 12u) o.positionCS = float4(2, 2, 2, 1);
+                return o;
+            }
+            BakeOut frag(BakeV i)
+            {
+                bool leaf = i.surface == 12u;
+                half4 tex = SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv);
+                if (leaf) clip(tex.a - (half)_Cutoff);
+                half3 lin = SRGBToLinear(saturate(i.vcolor.rgb));
+                if (leaf) lin *= lerp(1.0h, tex.rgb / max((half)_LeafMean, .02h), .55h);
+                else if (_Foliage2 > .5 && i.surface == 13u)
+                {
+                    bool birchBark = dot(i.vcolor.rgb, half3(.3h, .59h, .11h)) > .62h;
+                    float2 buv = float2(((birchBark ? 1440.0 : 1344.0) + 2.0 + frac(i.uv.x) * 92.0) / 2048.0, (2.0 + frac(i.uv.y) * 1020.0) / 2048.0);
+                    lin *= SAMPLE_TEXTURE2D_LOD(_LeavesTex, sampler_LeavesTex, buv, 2).rgb * 4.59h;
+                }
+                BakeOut o;
+                o.c0 = half4(LinearToSRGB(saturate(lin)), 1);
+                float3 n = normalize(i.n);
+                half ao = _Foliage2 > .5 ? i.vcolor.a : 1.0h;
+                o.c1 = half4((half2)(SE_OctEnc(n) * .5 + .5), leaf ? .5h + .5h * saturate(ao) : .25h, 1);
+                return o;
             }
             ENDHLSL
         }

@@ -333,6 +333,27 @@ namespace SE.Runtime.App
                     // the same wood's edge from far and strategic zoom
                     yield return View("forest_far", TileAt(ft), 40f, 150f, -1f, 3f);
                     yield return View("forest_strategic", TileAt(ft), 85f, 150f, -1f, 4f);
+                    // fb/treelook (2026-12-29): the middle and far bands (36-260 from the eye: the impostors), an oblique middle
+                    // view along the wood, and the same at night; then the frame time over the wood at close, middle and far zoom
+                    yield return View("treelook_mid60", TileAt(ft), 60f, 150f, -1f, 3f);
+                    yield return View("treelook_mid110", TileAt(ft), 110f, 150f, -1f, 3f);
+                    yield return View("treelook_far160", TileAt(ft), 160f, 150f, -1f, 4f);
+                    yield return View("treelook_far260", TileAt(ft), 260f, 150f, -1f, 4f);
+                    yield return View("treelook_oblique", TileAt(ft), 30f, 110f, 16f, 3f);
+                    yield return View("treelook_tactical", TileAt(ft), 9f, 200f, 30f, 3f);
+                    {
+                        int keepTod = atmosphere.TimeOfDay;
+                        atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                        yield return View("treelook_night_mid60", TileAt(ft), 60f, 150f, -1f, 3f);
+                        yield return View("treelook_night_tactical", TileAt(ft), 9f, 200f, 30f, 3f);
+                        atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                    }
+                    foreach (var (zoomName, d) in new[] { ("close", 6f), ("middle", 60f), ("far", 200f) })
+                    {
+                        Cam(TileAt(ft), d, 150f); yield return Settle(1.5f);
+                        yield return Wait(5f);
+                        Debug.Log($"FB-SHOTS perf treelook {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame, trees {terrain.TreeInstancesDrawn} (shadows {terrain.TreeShadowInstances})");
+                    }
                 }
                 else Debug.Log("FB-SHOTS ref: no forest edge");
                 // trees2 (vehicles lane, 2026-12-23): units at a wood's edge (staged by stageRef), framed from the open ground
@@ -345,6 +366,15 @@ namespace SE.Runtime.App
                     float into = YawAlong(g.DxWrap(op.x, fp.x), fp.z - op.z);
                     yield return View("forest_units", mid, 5f, into);
                     yield return View("forest_units_close", mid, 2.4f, into + 20f, 30f);
+                    // fb/treelook: the same with the staged units selected (canopy cutout, x-ray silhouettes), from deeper in
+                    if (fbStage?["edgeUnits"] is JArray selUs && selUs.Count > 0)
+                    {
+                        units.Selected.Clear();
+                        foreach (var id in selUs) units.Selected.Add((int)id);
+                        yield return View("forest_units_selected", Vector3.Lerp(fp, op, .1f), 4f, into + 180f, 34f);
+                        yield return View("forest_units_selected_close", mid, 2.4f, into + 20f, 30f);
+                        units.Selected.Clear();
+                    }
                     // foliage round 2 (2026-12-23): the body cam on the first squad as it walks into the wood (bodycam2's
                     // lens dither: leaves within a few metres of the lens must dissolve, grass and trees still drawn and depth-primed)
                     if (fbStage?["edgeUnits"] is JArray eus && eus.Count > 0)

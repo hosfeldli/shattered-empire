@@ -465,6 +465,7 @@ namespace SE.Runtime.Military
             BeginReadability(civColor);
             Badges.Clear(); badgeIndex.Clear();
             BeginIcons(camDist, Camera.main, focus);   // fb/readable: unit icons and ground team rings (UnitRenderer.Icons.cs)
+            BeginTreeLook();   // fb/treelook (UnitRenderer.TreeLook.cs)
             armorCount = 0;
             if (!world.Ready) return;
             var grid = world.Grid;
@@ -744,6 +745,7 @@ namespace SE.Runtime.Military
                 {
                     ContactShadow(kind, s, x, ground, z, yaw[s], close);   // grounding blob (UnitRenderer.ContactShadows.cs)
                     TeamPool(kind, s, x, ground, z, team, foe ? 3 : IsOwn == null || IsOwn(u.Owner) ? 1 : 2, camDist);   // fb/readable: the team ring on the ground at mid zoom
+                    TreeLookUnit(kind, s, x, ground, z, team, selectedUnit, !foe && (IsOwn == null || IsOwn(u.Owner)), yaw[s]);   // fb/treelook: pushes trees, canopy cutout, x-ray
                 }
                 if (level == 0)
                 {
@@ -2165,6 +2167,7 @@ namespace SE.Runtime.Military
                 }
             DrawMerged();
             DrawReadability();
+            DrawTreeLook();   // fb/treelook
         }
 
         /// <summary>Current drawn position of a unit (camera image), for selection and effects.</summary>
@@ -2183,6 +2186,7 @@ namespace SE.Runtime.Military
             foreach (var b in soldiers) b?.Dispose();
             DisposeMerged();
             DisposeReadability();
+            DisposeTreeLook();   // fb/treelook
             DisposeEmit();   // B1 (UnitRenderer.Emit.cs)
             DisposeTracks();   // fb/midfps (UnitRenderer.Tracks.cs)
             DisposeRig();   // fb/squadjob (UnitRenderer.RigJob.cs)

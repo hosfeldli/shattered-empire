@@ -66,6 +66,7 @@ Shader "SE/Terrain"
         // player's defense ring of influence (0.5 = the edge, inside > 0.5), same encoding as the territory alpha.
         // _SE_InfluenceParams: x strength (0 off, faint when idle, 1 while placing a defense), y range. _SE_InfluenceColor: sRGB team colour.
         TEXTURE2D(_SE_InfluenceTex);
+        TEXTURE2D(_SE_CanopyTex); float4 _SE_CanopyParams;   // fb/treelook: crown coverage (CanopyField.cs); x on, y shade, z sun offset, w occlusion
         float4 _SE_InfluenceParams;
         float4 _SE_InfluenceColor;
 
@@ -796,6 +797,20 @@ Shader "SE/Terrain"
                 n = SE_Relief(wp, n, clod, (scar * .5h + soilness) * .012h * (.2h + nearDetail * .8h));
 
                 half3 color = SE_Shade(albedo, wp, n, 0);
+                // fb/treelook: past the tree shadow band (36 from the eye, where the crowns stop casting) the ground under a wood
+                // keeps their shade: the crown field read toward the sun by the crown height takes out most of the direct light,
+                // the field under the point a little of the sky (CanopyField.cs). Faded in across the band edge.
+                UNITY_BRANCH if (_SE_CanopyParams.x > .5 && camDist > 30.0)
+                {
+                    float3 sunDir = _MainLightPosition.xyz;
+                    float2 toSun = sunDir.xz / max(sunDir.y, .30) * _SE_CanopyParams.z;
+                    half crown = SAMPLE_TEXTURE2D_LOD(_SE_CanopyTex, sampler_SE_GroundTex, SE_MapUV(wp + float3(toSun.x, 0, toSun.y)), 0).r;
+                    half under = SAMPLE_TEXTURE2D_LOD(_SE_CanopyTex, sampler_SE_GroundTex, SE_MapUV(wp), 0).r;
+                    half band = smoothstep(32.0h, 40.0h, (half)camDist) * (1.0h - apron);
+                    half3 sky = albedo * SE_Ambient(n);
+                    color -= max(color - sky, 0) * crown * (half)_SE_CanopyParams.y * band;
+                    color *= 1.0h - under * (half)_SE_CanopyParams.w * band;
+                }
                 half3 viewDir = normalize(GetWorldSpaceViewDir(wp));
                 Light sun = GetMainLight();
                 half sheen = pow(saturate(dot(n, normalize(sun.direction + viewDir))), 24.0h) * wet * .015h;   // R28: damp, not glossy
