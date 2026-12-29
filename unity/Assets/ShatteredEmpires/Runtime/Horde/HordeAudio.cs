@@ -44,8 +44,8 @@ namespace SE.Runtime.Horde
             bedClip = Clip("blight_bed", Bed(12f), true);
             bed.clip = bedClip;
             // the swarm (Swarm): the mass heard from afar and up close, both following the live count
-            swarmFar = Loop("blight_swarm_far");
-            swarmNear = Loop("blight_swarm_near");
+            // fb/tidemass (2026-12-29; the user: "remove the chittering/screeching noise from the black tide, it's very annoying"):
+            // the swarm loops (skitter, clicks and rasps) are gone; swarmFar / swarmNear stay null
             // blightatmo (2026-12-22): a big wave's approach: the drone rising under it, a distant horn and a rumble 12 s out
             drone = root.AddComponent<AudioSource>();
             drone.spatialBlend = 0; drone.loop = true; drone.playOnAwake = false; drone.volume = 0; drone.dopplerLevel = 0;
@@ -69,7 +69,6 @@ namespace SE.Runtime.Horde
             if (registered) return;
             registered = true;
             RecordedAudio.Load();   // first: Load skips itself once any shot is registered
-            Put("blight_screech", 4, v => Screech(v, .55f + v * .08f));
             Put("blight_growl", 3, v => Growl(v, .9f));
             Put("blight_wet", 4, v => Wet(v));
             Put("blight_spit", 3, v => Spit(v));
@@ -79,10 +78,8 @@ namespace SE.Runtime.Horde
             Put("blight_burn", 2, v => Burn(v));
             Put("blight_slam", 2, v => Slam(v));
             // 2026-12-12 telegraphs and specials
-            Put("blight_shriek", 2, v => Screech(v + 7, 1.4f));
             Put("blight_swell", 2, v => Growl(v + 5, 1.3f));
             Put("blight_coil", 3, v => Growl(v + 11, .45f));
-            Put("blight_pounce", 3, v => Screech(v + 3, .35f));
             Put("blight_blast", 2, v => Mix(Slam(v + 4), Slam(v + 9), .5f));   // blightaudio: no wet layer
             Put("blight_breach", 2, v => Slam(v + 2));
             // blightaudio 2026-12-20: hits and deaths crack a carapace instead of squelching (the synthesized squelch
@@ -337,20 +334,19 @@ namespace SE.Runtime.Horde
             return d;
         }
 
-        /// <summary>The colossus: a long, layered bellow with sub-bass, a growl and a rasping overtone.</summary>
+        /// <summary>The colossus: a long, layered bellow with sub-bass and a growl.</summary>
         static float[] Roar(int v)
         {
             rng = new System.Random(50 + v);
             float seconds = 2.6f;
             var growl = Growl(v + 5, seconds);
-            var screech = Screech(v + 7, seconds);
             int n = growl.Length;
             var d = new float[n];
             for (int i = 0; i < n; i++)
             {
                 float t = i / (float)Rate;
                 float sub = (float)Math.Sin(2 * Math.PI * (34 + 4 * Math.Sin(t * 2)) * t) * Env(t, .3f, seconds);
-                d[i] = growl[i] * .9f + screech[i] * .18f + sub * .7f;
+                d[i] = growl[i] * .9f + sub * .7f;   // tidemass: no rasping screech overtone
             }
             Echo(d, .19f, .32f, 3);
             return d;
@@ -392,17 +388,16 @@ namespace SE.Runtime.Horde
             return d;
         }
 
-        /// <summary>A hive burning: a roaring whoosh and a fading shriek.</summary>
+        /// <summary>A hive burning: a roaring whoosh.</summary>
         static float[] Burn(int v)
         {
-            var s = Screech(v + 11, 1.4f);
             int n = (int)(2.4f * Rate);
             var d = new float[n];
             rng = new System.Random(80 + v);
             for (int i = 0; i < n; i++)
             {
                 float t = i / (float)Rate;
-                d[i] = R() * Env(t, .15f, 2.4f) * .9f + (i < s.Length ? s[i] * .4f : 0f);
+                d[i] = R() * Env(t, .15f, 2.4f) * .9f;   // tidemass: no fading shriek
             }
             LowPass(d, 1800);
             return d;
@@ -559,7 +554,7 @@ namespace SE.Runtime.Horde
                 // whole cycles over the loop so it wraps cleanly (12 s: 41 Hz x 12 = 492 cycles)
                 float drone = (float)Math.Sin(2 * Math.PI * 41 * t) * .45f + (float)Math.Sin(2 * Math.PI * 61.5 * t) * .2f * (.5f + .5f * (float)Math.Sin(2 * Math.PI * t / 6));
                 float beat = t % 1f, heart = (float)(Math.Exp(-beat * 18) * Math.Sin(2 * Math.PI * 52 * beat) + Math.Exp(-Math.Max(0, beat - .22f) * 18) * Math.Sin(2 * Math.PI * 47 * Math.Max(0, beat - .22f)) * .7f);
-                d[i] = drone + heart * .9f + chitter[i] * .5f;
+                d[i] = drone + heart * .9f;   // tidemass: the distant chittering layer removed (chitter[] unused)
             }
             return d;
         }

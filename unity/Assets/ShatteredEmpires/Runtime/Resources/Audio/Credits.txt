@@ -72,7 +72,7 @@ https://freesound.org/people/szczur_banshee/sounds/380769/
 https://freesound.org/people/c64cosmin/sounds/828623/
 https://freesound.org/people/magzlurban/sounds/506687/
 Dry clicks and taps cut from these recordings, scattered and layered with synthesized chitin clicks, rasps and rumble
-into the swarm, chitters, carapace crunches and the Worm's grinding (tools/blight-swarm-audio.mjs).
+into carapace crunches and the Worm's grinding (tools/blight-swarm-audio.mjs).
 The Blight's arrival drone, distant horn and ground rumble, and the wet bursts of shells in the Mire, are original
 sounds synthesized in the game (Horde/HordeAudio.cs, 2026-12-22); they use no recordings.
 
@@ -156,15 +156,6 @@ https://freesound.org/people/Zagge28/sounds/241838/
 
 Incoming mortar 4 — Zagge28. CC0 1.0.
 https://freesound.org/people/Zagge28/sounds/241837/
-
-Monster Screech.wav — YuriNikolai. CC BY 4.0.
-https://freesound.org/people/YuriNikolai/sounds/361051/
-
-Monster screech — Elth2010. CC0 1.0.
-https://freesound.org/people/Elth2010/sounds/807383/
-
-Monster Scream — Mega-X-stream. CC0 1.0.
-https://freesound.org/people/Mega-X-stream/sounds/427412/
 
 Slow Monster Growl — MeijstroAudio. CC BY-NC 4.0.
 https://freesound.org/people/MeijstroAudio/sounds/531500/
