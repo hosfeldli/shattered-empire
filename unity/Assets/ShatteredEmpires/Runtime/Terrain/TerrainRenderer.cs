@@ -46,6 +46,7 @@ namespace SE.Runtime.Landscape
             public NativeArray<float> Bounds;
             public NativeArray<InstanceData> Rocks;   // R13
             public NativeArray<Unity.Mathematics.float3> Clearings;   // fixall: tree-free discs (TerrainRenderer.SetClearings)
+            public ForestDriveArrays ForestDrive;   // fb/forestdrive (TerrainRenderer.ForestDrive.cs)
         }
 
         readonly WorldModel world;
@@ -478,6 +479,7 @@ namespace SE.Runtime.Landscape
                 Grass2 = RenderResources.Grass2 ? 1 : 0, Foliage2 = RenderResources.Foliage2 ? 1 : 0,   // foliage2: grass patches
                 TreeLook = PerfFlags.OffTreeShape ? 0 : 1,   // fb/treelook
             };
+            ForestDriveSchedule(p, ref job, cx, cy, cs);   // fb/forestdrive: worn lanes and felled trees
             p.Handle = job.Schedule();
             pending.Add(p);
         }
@@ -602,6 +604,7 @@ namespace SE.Runtime.Landscape
                 ChunksBuilt++;
             }
             else p.Meshes.Dispose();
+            ForestDriveFinish(p);   // fb/forestdrive: the trees that fell, then its arrays
             p.Blocked.Dispose(); p.Growth.Dispose(); p.TreeScars.Dispose(); p.GrassScars.Dispose(); p.TreesA.Dispose(); p.TreesB.Dispose(); p.Grass.Dispose(); p.Understory.Dispose(); p.TreesC.Dispose(); p.TreesD.Dispose(); p.Floor.Dispose(); p.Counts.Dispose(); p.Bounds.Dispose(); p.Clearings.Dispose();
         }
 

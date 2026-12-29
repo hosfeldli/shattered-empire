@@ -7,13 +7,15 @@ import { book } from './ledger.js';
 import { N, UNITS, T, isWater } from './constants.js';
 import { disk, NB } from './hex.js';
 import { addFireHeat, craterHeat, FIRE, restoreWildfire, serializeWildfire, wildfireInit, wildfireSnapshot, wildfireStep } from './wildfire.js';
+import { restoreRuts, rutsInit, rutsStep, serializeRuts, tracksWire } from './forestDrive.js';   // fb/forestdrive: traffic ruts and felled lanes
 
 // R52 (feedback 2026-12-18): battlefield damage takes RECOVERY_SCALE times longer to recover than in the destruction
 // pass of 2026-11-18 (craters, impact bowls, scorch, track wear, no man's land, wrecks, burnt ground; not smoke).
 export const RECOVERY_SCALE = 8;
 
 export function bfInit(g) { g.craters = new Map(); g.wrecks = new Map(); g.smoke = new Map(); g.intensity = new Map(); g.fieldPos = new Map(); g.impacts = new Map(); g.scorch = new Map(); g.wear = new Map(); g.scars = new Map(); g.bfVer = 0; g.wildfire = wildfireInit(); g.fireMask = new Uint8Array(N);
-  g.rubble = new Map(); g.rubbleMask = new Uint8Array(N); g.rubbleCells = new Array(N).fill(undefined); g.rubbleCount = 0; g.rubbleVer = 0; }
+  g.rubble = new Map(); g.rubbleMask = new Uint8Array(N); g.rubbleCells = new Array(N).fill(undefined); g.rubbleCount = 0; g.rubbleVer = 0;
+  rutsInit(g); }
 
 // ---------------------------------------------------------------- battlefield intensity
 // Every shell, wreck and death adds intensity to the ground around it. Sustained fighting turns
@@ -119,7 +121,7 @@ export const WEAR = Object.freeze({ tracked: 0.05, wheeled: 0.03, infantry: 0.00
 // world.touch replicates the change, nothing in the action ruleset raises moisture again, so it never regrows).
 // Work is bounded: candidates sit in g.forestPending (only forest hexes heavy hulls entered), checked at 1 Hz in
 // battlefieldStep; navigation is invalidated at most once every `navEvery` seconds, batching every cleared hex.
-export const FOREST_CLEAR = Object.freeze({ passes: 3, moist: 0.45, navEvery: 3, maxPerStep: 64 });
+export const FOREST_CLEAR = Object.freeze({ passes: 3, moist: 0.45, navEvery: 3, maxPerStep: 64, legacy: false });
 export function addWear(g, t, move, def = null) {
   const w = g.world;
   if (t < 0 || isWater(w.terr[t]) || w.road[t] || !WEAR[move]) return;
@@ -128,7 +130,8 @@ export function addWear(g, t, move, def = null) {
   const r = e || { v: 0, at: 0, k: move };
   r.v = Math.min(1, r.v + WEAR[move]); r.at = g.time;
   if (WEAR[move] > WEAR[r.k] || 0) r.k = move;
-  if (move === 'tracked' && (def ? def.clearsForest : true) && w.terr[t] === T.FOREST) {
+  // fb/forestdrive: forest is no longer cleared after FOREST_CLEAR.passes; heavy hulls fell lanes (forestDrive.notePassage)
+  if (FOREST_CLEAR.legacy && move === 'tracked' && (def ? def.clearsForest : true) && w.terr[t] === T.FOREST) {
     r.h = (r.h || 0) + 1;
     if (r.h >= FOREST_CLEAR.passes) (g.forestPending ??= new Set()).add(t);
   }
@@ -420,7 +423,7 @@ export function battlefieldStep(g, dt, { fieldPositions = true } = {}) {
   // R1: the wildfire (burning frontier, heat, burnt-ground recovery, strategic shock fronts)
   wildfireStep(g, dt);
   // forest clearing is an action-ruleset rule (its navigation has invalidate); the legacy ruleset keeps its forests
-  if (typeof g.nav?.invalidate === 'function') forestStep(g); else g.forestPending?.clear();
+  if (typeof g.nav?.invalidate === 'function') { rutsStep(g, dt); forestStep(g); } else g.forestPending?.clear();
 }
 
 /** Removes healed impact records, once per heal tick (the map-wide batch the clients re-mesh on). */
@@ -525,11 +528,11 @@ export function rememberBattlefield(g, civ) {
     const wrecks = g.wrecks.get(t);
     const stage = g.intensity.get(t)?.st || 0;
     const heaps = g.rubble?.get(t);
-    if (!cr && !wrecks?.length && !stage && !g.scorch.has(t) && !g.wear.has(t) && !heaps?.length) { memory.delete(t); continue; }
+    if (!cr && !wrecks?.length && !stage && !g.scorch.has(t) && !g.wear.has(t) && !heaps?.length && !g.trackMask?.[t]) { memory.delete(t); continue; }
     memory.set(t, { crater: cr?.d || 0, intensity: stage,
       wrecks: (wrecks || []).map(wreckWire), rb: heaps?.length ? heaps.map(rubbleWire) : undefined,
       impacts: (g.impacts.get(t) || []).map((m) => [m.c, m.x, m.z, m.s, m.seed, m.at]),
-      scorch: Math.round((g.scorch.get(t)?.v || 0) * 10), wear: Math.round((g.wear.get(t)?.v || 0) * 10) });
+      scorch: Math.round((g.scorch.get(t)?.v || 0) * 10), wear: Math.round((g.wear.get(t)?.v || 0) * 10), tk: g.trackMask?.[t] || 0 });
   }
   // remembered craters heal on the same public schedule as the real ones (derived from the impact time
   // that was seen, so nothing hidden leaks); healed ones are forgotten once per heal tick
@@ -540,11 +543,11 @@ export function rememberBattlefield(g, civ) {
   }
   // scorch and track wear are remembered only where they were seen; refreshed every few seconds
   if (civ.human && (g.tickN % 30 === 0)) {
-    for (const map of [g.scorch, g.wear]) for (const t of map.keys()) {
+    for (const map of [g.scorch, g.wear, g.trackTiles || []]) for (const t of map.keys()) {
       if (!civ.visible[t]) continue;
       const known = memory.get(t) || { crater: 0, intensity: 0, wrecks: [], impacts: [] };
       known.scorch = Math.round((g.scorch.get(t)?.v || 0) * 10); known.wear = Math.round((g.wear.get(t)?.v || 0) * 10);
-      known.wk = g.wear.get(t)?.k;
+      known.wk = g.wear.get(t)?.k; known.tk = g.trackMask?.[t] || 0;
       memory.set(t, known);
     }
   }
@@ -614,13 +617,14 @@ export function battlefieldSnapshot(g, vis, explored, memory = null, god = false
   const hs = [];
   for (const [t, e] of g.scars) if (!g.intensity.has(t) && (vis[t] || (explored[t] && (god || !memory || memory.has(t))))) hs.push([t, Math.round(e.v * 10)]);
   const { fb, bn } = wildfireSnapshot(g, vis, explored);
-  return { c, w, s, i, fp, m, sc, wr, hs, fb, bn, rb };
+  const tk = tracksWire(g, vis, explored, memory, god);   // fb/forestdrive: worn edges per hex [tile, 6 x 2-bit levels]
+  return { c, w, s, i, fp, m, sc, wr, hs, fb, bn, rb, tk };
 }
 
 export function serializeBattlefield(g) {
   return { v: 2, craters: [...g.craters.entries()], wrecks: [...g.wrecks.entries()], smoke: [...g.smoke.entries()], intensity: [...g.intensity.entries()], fieldPos: [...g.fieldPos.entries()],
     impacts: [...g.impacts.entries()], impactCount: g.impactCount || 0, scorch: [...g.scorch.entries()], wear: [...g.wear.entries()], scars: [...g.scars.entries()], wildfire: serializeWildfire(g),
-    rubble: [...(g.rubble || new Map()).entries()], rubbleStats: g.rubbleStats || undefined };   // fb/rubble
+    rubble: [...(g.rubble || new Map()).entries()], rubbleStats: g.rubbleStats || undefined, ruts: serializeRuts(g) };   // fb/rubble   // fb/forestdrive: ruts
 }
 export function restoreBattlefield(g, d) {
   bfInit(g);
@@ -634,6 +638,7 @@ export function restoreBattlefield(g, d) {
   // fb/rubble: the heaps and their indexes (older saves have none)
   g.rubble = new Map(d.rubble || []); g.rubbleCount = 0; g.rubbleStats = d.rubbleStats || undefined;
   for (const [t, l] of g.rubble) { g.rubbleCount += l.length; rubbleIndex(g, t); }
+  restoreRuts(g, d.ruts);   // fb/forestdrive
   // forest hexes that reached their clearing passes but were not processed before the save
   for (const [t, r] of g.wear) if ((r.h || 0) >= FOREST_CLEAR.passes && g.world?.terr[t] === T.FOREST) (g.forestPending ??= new Set()).add(t);
 }
