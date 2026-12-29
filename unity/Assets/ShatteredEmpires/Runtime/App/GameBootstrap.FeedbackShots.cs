@@ -74,7 +74,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbinfra" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair" && battleKey != "fbaircombat" && battleKey != "fbrecap" && battleKey != "fbexit" && battleKey != "fbsamroof2" && battleKey != "fbsitefog" && battleKey != "fbwallstide") return false;   // rcpolish: its three stagings
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbinfra" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbbldfire" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair" && battleKey != "fbaircombat" && battleKey != "fbrecap" && battleKey != "fbexit" && battleKey != "fbsamroof2" && battleKey != "fbsitefog" && battleKey != "fbwallstide") return false;   // rcpolish: its three stagings
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -118,7 +118,7 @@ namespace SE.Runtime.App
             // claimunseen (2026-12-20): the 'fbclaim' staging (-battle fbclaim) runs the claim group alone
             // miremoves (2026-12-22): the 'fbmoves' staging (-battle fbmoves -objective horde) runs the moves group
             // mapevents (2026-12-22): the 'mev' group runs under either map-events staging ('fbmev' with the events, 'fbmevoff' without)
-            string RunOf(string group) => group == "unitexit" ? "fbexit" : group == "aircombat" ? "fbaircombat" : group == "airctl" ? "fbair" : group == "upgrades" ? "fbupgrades" : group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : group == "infra" ? "fbinfra" : "fbshots";
+            string RunOf(string group) => group == "unitexit" ? "fbexit" : group == "aircombat" ? "fbaircombat" : group == "airctl" ? "fbair" : group == "upgrades" ? "fbupgrades" : group == "allybuild" ? "fbally" : group == "arty" ? "fbarty" : group == "flames" ? "fbflames" : group == "bldfire" ? "fbbldfire" : group == "construct" ? "fbconstruct" : group == "battlefx" || group == "fxweak" || group == "craters" ? "fbbattlefx" : group == "rubble" ? (battleKey == "fbrubbleold" ? "fbrubbleold" : "fbrubble") : group == "walls" ? "fbwalls" : group == "baseground" ? "fbbase1" : group == "mev" ? (battleKey == "fbmevoff" ? "fbmevoff" : "fbmev") : group == "turret" ? (battleKey == "fbturretoff" ? "fbturretoff" : "fbturret") : group.StartsWith("mire") ? "fbmire" : group == "claim" ? "fbclaim" : group == "moves" ? "fbmoves" : group == "blightfx" ? "fbfx" : group == "reward" ? "fbreward" : group == "ref" || group == "ocean" || group == "daynight" ? "fbref" : group == "roads" ? (battleKey == "fbroads" ? "fbroads" : "fbref") : group == "ridge" || group == "basewide" ? "fbridge" : group == "veh" || group == "bodycam" || group == "deaths" ? "fbveh" : group == "ruins" || group == "ruindrive" ? "fbruins" : group == "razed" ? (battleKey == "fbrazedold" ? "fbrazedold" : "fbrazed") : group == "counters" || group == "report" ? "fbreport" : group == "readable" || group == "icons" || group == "daynightfight" ? "fbreadable" : group == "art" ? "fbart" : group == "bridges" ? "fbbridges" : group == "infra" ? "fbinfra" : "fbshots";
             bool Want(string group) => RunOf(group) == battleKey && (only == ",," || only.Contains("," + group + ","));
             float started = Time.realtimeSinceStartup;
             var g = session.World.Grid;
@@ -1657,6 +1657,90 @@ namespace SE.Runtime.App
                     }
                     atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
                 }
+                rts.PitchOverride = -1f;
+            }
+            // fb/buildingfire (2026-12-29): the 'fbbldfire' staging (server devBuildingFireScenario.js; tools/fb-shots.mjs
+            // --scenario=bldfire). Facilities held at damage bands 1-3 while burning, one burning through every band (the stage
+            // time-lapse), one brought down by its fire (the collapse), vehicles smouldering and on fire, a burning wreck. Stills at
+            // close / mid / far by day and by night, real-time tempo clips (bf_vid*_###, the game clock locked to 30 frames a
+            // second) and the time-lapses (bf_lapse*_###, one frame as fast as the game renders). FB-SHOTS perf lines at the zooms.
+            if (Want("bldfire"))
+            {
+                int Id(string role) => fbStage?[role] is JObject o && o["id"] != null ? (int)o["id"] : -1;
+                Vector3 At(string role) => P(fbStage?[role]);
+                bool Standing(int id) => id >= 0 && session.Structures.Buildings.TryGetValue(id, out var sb) && sb.State != "ruin" && sb.Hp > 0;
+                int BandOf(int id) => session.Structures.Buildings.TryGetValue(id, out var sb) ? SE.Core.World.StructureStore.DamageBand(sb.Hp) : -1;
+                var veh = fbStage?["vehicles"] as JObject;
+                Vector3 VehAt(string key) { var id = veh?[key]; var p = id != null && id.Type == JTokenType.Integer ? UnitAt((int)id) : null; return p ?? P(veh?["field"]); }
+                IEnumerator Clip(string tag, Vector3 at, float dist, float yaw, float pitch, int frames)
+                {
+                    Time.captureFramerate = 30;
+                    for (int f = 0; f < frames; f++) { Cam(at, dist, yaw, pitch); yield return Shot(tag + f.ToString("000")); }
+                    Time.captureFramerate = 0;
+                }
+                IEnumerator Lapse(string tag, Vector3 at, float dist, float yaw, float pitch)
+                {
+                    int id = Id("cycle"); float t0 = Time.realtimeSinceStartup;
+                    // from the start of a cycle (band 0 again after band 3) to its end
+                    while (BandOf(id) != 0 && Time.realtimeSinceStartup - t0 < 110f) { Cam(at, dist, yaw, pitch); yield return null; }
+                    bool hot = false; int f = 0; t0 = Time.realtimeSinceStartup;
+                    while (Time.realtimeSinceStartup - t0 < 100f)
+                    {
+                        int band = BandOf(id);
+                        if (band == 3) hot = true; else if (hot && band == 0) break;
+                        Cam(at, dist, yaw, pitch); yield return Shot(tag + (f++).ToString("000"));
+                    }
+                    Debug.Log("FB-SHOTS bldfire lapse " + tag + " " + f + " frames over " + (Time.realtimeSinceStartup - t0).ToString("0") + " s");
+                }
+                IEnumerator Stills(string tod)
+                {
+                    foreach (var role in new[] { "band1", "band2", "band3" })
+                    {
+                        if (!Standing(Id(role))) continue;
+                        var bp = At(role);
+                        Cam(bp, 2.2f, 200f, 30f); yield return Settle(1.5f); Cam(bp, 2.2f, 200f, 30f); yield return Shot("bf_" + role + "_close_" + tod);
+                        Cam(bp, 5.5f, 200f, -1f); yield return Settle(1f); yield return Shot("bf_" + role + "_mid_" + tod);
+                    }
+                    var b3 = At("band3");
+                    Cam(b3, 14f, 200f, -1f); yield return Settle(1.5f); yield return Shot("bf_far_" + tod);
+                    Cam(b3, 30f, 200f, -1f); yield return Settle(1.5f); yield return Shot("bf_strategic_" + tod);
+                    foreach (var key in new[] { "smoulder", "burning", "car" })
+                    { var vp = VehAt(key); Cam(vp, 1.3f, 140f, 32f); yield return Settle(1.2f); Cam(vp, 1.3f, 140f, 32f); yield return Shot("bf_veh_" + key + "_" + tod); }
+                    var wp = P(veh?["wreck"]);
+                    Cam(wp, 1.3f, 140f, 32f); yield return Settle(1f); yield return Shot("bf_veh_wreck_" + tod);
+                    Cam(P(veh?["field"]), 4f, 140f, -1f); yield return Settle(1f); yield return Shot("bf_veh_mid_" + tod);
+                }
+                // perf: the burning base at the three zooms
+                var home = P(fbStage?["home"]);
+                foreach (var (zd, zn) in new[] { (2.6f, "close"), (9f, "mid"), (40f, "far") })
+                {
+                    Cam(home, zd, 30f, -1f); yield return Settle(2f); yield return Wait(3f);
+                    Debug.Log("FB-SHOTS perf bldfire " + zn + " " + waitFps.ToString("0.0") + " fps, fx " + fx.Live);
+                }
+                yield return Stills("day");
+                yield return Clip("bf_vidbld_day_", At("band3"), 2.2f, 200f, 28f, 120);
+                yield return Clip("bf_vidb1_day_", At("band1"), 2.2f, 200f, 28f, 90);
+                yield return Clip("bf_vidveh_day_", VehAt("burning"), 1.4f, 140f, 30f, 120);
+                // the collapse: watch the doomed building until it comes down, then 6 s more
+                {
+                    int dId = Id("doomed"); var dp = At("doomed"); float d0 = Time.realtimeSinceStartup, gone = -1f; int f = 0;
+                    while (Standing(dId) && Time.realtimeSinceStartup - d0 < 90f && BandOf(dId) == 3 && session.Structures.Buildings.TryGetValue(dId, out var db) && db.Hp >= 15) { Cam(dp, 2.6f, 200f, 28f); yield return null; }
+                    d0 = Time.realtimeSinceStartup;
+                    while (Time.realtimeSinceStartup - d0 < 40f && (gone < 0f || Time.realtimeSinceStartup - gone < 6f))
+                    {
+                        if (gone < 0f && !Standing(dId)) gone = Time.realtimeSinceStartup;
+                        Cam(dp, 2.6f, 200f, 28f); yield return Shot("bf_collapse_" + (f++).ToString("000"));
+                    }
+                }
+                yield return Lapse("bf_lapse_day_", At("cycle"), 2.4f, 200f, 28f);
+                int keepTod = atmosphere.TimeOfDay;
+                atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                yield return Settle(2f);
+                yield return Stills("night");
+                yield return Clip("bf_vidbld_night_", At("band3"), 2.2f, 200f, 28f, 120);
+                yield return Clip("bf_vidveh_night_", VehAt("burning"), 1.4f, 140f, 30f, 90);
+                yield return Lapse("bf_lapse_night_", At("cycle"), 2.4f, 200f, 28f);
+                atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
                 rts.PitchOverride = -1f;
             }
             if (Want("basewide"))
