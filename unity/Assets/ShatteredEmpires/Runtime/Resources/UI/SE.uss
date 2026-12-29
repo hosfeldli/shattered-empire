@@ -578,7 +578,7 @@
 /* ---------------------------------------------------------------- bottom-centre dock (Build B, Terrain T) */
 .se-dock { position: absolute; left: 50%; bottom: 16px; translate: -50% 0; flex-direction: row; }
 .se-dock-button {
-    width: 80px; height: 64px; min-height: 0; margin: 0 4px; padding: 6px 4px 4px 4px;
+    min-width: 80px; height: 64px; min-height: 0; margin: 0 4px; padding: 6px 8px 4px 8px;   /* rc check: was a fixed 80px, which clipped "Infrastructure · T" */
     flex-direction: column; align-items: center; justify-content: center;
     background-color: var(--se-surface-1); border-width: 1px; border-color: var(--se-line); border-radius: 6px;
     transition-property: background-color, border-color; transition-duration: 0.12s;
