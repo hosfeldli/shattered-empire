@@ -52,6 +52,7 @@ namespace SE.Runtime.Horde
             drone.clip = Clip("blight_drone", Drone(16f), true);
             farHornClip = Clip("blight_horn_far", HornFar(), false);
             rumbleClip = Clip("blight_arrival_rumble", ArrivalRumble(), false);
+            foreach (var s in root.GetComponents<AudioSource>()) s.reverbZoneMix = 0f;   // fb/music: 2D beds stay out of the world reverb
         }
 
         AudioSource Loop(string key)
@@ -130,6 +131,13 @@ namespace SE.Runtime.Horde
         {
             var list = new AudioClip[n];
             for (int i = 0; i < n; i++) list[i] = Clip(name + i, make(i), false);
+            // fb/music: recorded creature takes registered by RecordedAudio (Audio/Recorded/mire_*) join the synthesized ones
+            if (RecordedAudio.Shots.TryGetValue(name, out var recorded) && recorded.Length > 0)
+            {
+                var all = new AudioClip[recorded.Length + n];
+                recorded.CopyTo(all, 0); list.CopyTo(all, recorded.Length);
+                list = all;
+            }
             RecordedAudio.Shots[name] = list;
         }
 

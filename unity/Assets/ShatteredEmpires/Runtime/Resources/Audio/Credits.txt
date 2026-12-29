@@ -97,3 +97,139 @@ Shattered Empires (tools/bodycam-audio.mjs).
 
 Vehicle, aircraft and weapon models — modelled for Shattered Empires in Blender
 (tools/blender/build_military.py).
+
+=== fb/music begin ===
+GENERATED SCORE
+
+The match, menu and recap score was generated with ACE-Step 1.5 (ACE Studio / StepFun, MIT licence).
+https://github.com/ace-step/ACE-Step-1.5
+
+RECORDED EFFECTS FROM FREESOUND.ORG
+
+M142 HIMARS Rocket Launch 8 — qubodup. CC0 1.0.
+https://freesound.org/people/qubodup/sounds/854476/
+
+Missile firing fl.mp3 — NHMWretched. CC0 1.0.
+https://freesound.org/people/NHMWretched/sounds/151858/
+
+Rapid Missile launch — Alxy. CC BY 4.0.
+https://freesound.org/people/Alxy/sounds/190469/
+
+Missile — Jacco18. CC0 1.0.
+https://freesound.org/people/Jacco18/sounds/428360/
+
+Guns & Explosions Album - Flare gun 5-2.wav — OGsoundFX. CC BY 4.0.
+https://freesound.org/people/OGsoundFX/sounds/423109/
+
+Distant Explosion — Qvantor. CC0 1.0.
+https://freesound.org/people/Qvantor/sounds/879283/
+
+Distant Explosion — Mr_KeybOred. CC0 1.0.
+https://freesound.org/people/Mr_KeybOred/sounds/372086/
+
+Far_Off_Boom.wav — CaCtUs2003. CC0 1.0.
+https://freesound.org/people/CaCtUs2003/sounds/147584/
+
+distant explosion w32t — Setuniman. CC BY-NC 4.0.
+https://freesound.org/people/Setuniman/sounds/131967/
+
+Distant Huge Explosion.wav — RogerBoyX69. CC BY 4.0.
+https://freesound.org/people/RogerBoyX69/sounds/396795/
+
+120mm Mortar Shell Shot 2 — qubodup. CC0 1.0.
+https://freesound.org/people/qubodup/sounds/854478/
+
+Ship artillery blast classic.wav — CGEffex. CC BY 4.0.
+https://freesound.org/people/CGEffex/sounds/95749/
+
+Telskuf_IRAQ_Gun.aif — ikbenraar. CC0 1.0.
+https://freesound.org/people/ikbenraar/sounds/339976/
+
+Incoming mortar 1 — Zagge28. CC0 1.0.
+https://freesound.org/people/Zagge28/sounds/241840/
+
+Incoming mortar 2 — Zagge28. CC0 1.0.
+https://freesound.org/people/Zagge28/sounds/241839/
+
+Incoming mortar 3 — Zagge28. CC0 1.0.
+https://freesound.org/people/Zagge28/sounds/241838/
+
+Incoming mortar 4 — Zagge28. CC0 1.0.
+https://freesound.org/people/Zagge28/sounds/241837/
+
+Monster Screech.wav — YuriNikolai. CC BY 4.0.
+https://freesound.org/people/YuriNikolai/sounds/361051/
+
+Monster screech — Elth2010. CC0 1.0.
+https://freesound.org/people/Elth2010/sounds/807383/
+
+Monster Scream — Mega-X-stream. CC0 1.0.
+https://freesound.org/people/Mega-X-stream/sounds/427412/
+
+Slow Monster Growl — MeijstroAudio. CC BY-NC 4.0.
+https://freesound.org/people/MeijstroAudio/sounds/531500/
+
+Growl - Large Creature, Fantasy.wav — 8bitmyketison. CC0 1.0.
+https://freesound.org/people/8bitmyketison/sounds/699932/
+
+Deep Growl Echo 1.wav — noahpardo. CC0 1.0.
+https://freesound.org/people/noahpardo/sounds/345732/
+
+Creature Monster Alien Vocal FX (part 2)-070.wav — CVLTIV8R. CC0 1.0.
+https://freesound.org/people/CVLTIV8R/sounds/803951/
+
+Insects - Madagascar Hissing Cockroach, Short Hiss — TheKingOfGeeks360. CC0 1.0.
+https://freesound.org/people/TheKingOfGeeks360/sounds/758900/
+
+Creature Monster Alien Vocal FX-61.wav — CVLTIV8R. CC0 1.0.
+https://freesound.org/people/CVLTIV8R/sounds/803035/
+
+Hitting nails with Hammer.wav — aidansamuel. CC0 1.0.
+https://freesound.org/people/aidansamuel/sounds/540139/
+
+hammer v1.wav — blukotek. CC0 1.0.
+https://freesound.org/people/blukotek/sounds/337816/
+
+02052 wooden hammering.wav — Robinhood76. CC BY-NC 4.0.
+https://freesound.org/people/Robinhood76/sounds/106481/
+
+Pneumatic Drill Song.wav — ton_macht_musik. CC0 1.0.
+https://freesound.org/people/ton_macht_musik/sounds/179212/
+
+Estlack_pneumatic_rattly_1.aif — estlacksensory. CC BY 3.0.
+https://freesound.org/people/estlacksensory/sounds/118726/
+
+welder 4.wav — SpeedY. CC0 1.0.
+https://freesound.org/people/SpeedY/sounds/62925/
+
+ac_welding.wav — Ferdinger. CC BY-NC 4.0.
+https://freesound.org/people/Ferdinger/sounds/146231/
+
+Alien Welding 3.wav — FiveBrosStopMosYT. CC BY 4.0.
+https://freesound.org/people/FiveBrosStopMosYT/sounds/554407/
+
+3 Men Cheering — jbeetle. CC0 1.0.
+https://freesound.org/people/jbeetle/sounds/274510/
+
+Jet Flyby 02 — mrspivey. CC0 1.0.
+https://freesound.org/people/mrspivey/sounds/805169/
+
+Eurofighter Typhoon Flyby 005 – Close Proximity — TimoSchmied. CC BY 4.0.
+https://freesound.org/people/TimoSchmied/sounds/640505/
+
+Helicopter Rotor Loop.flac — qubodup. CC0 1.0.
+https://freesound.org/people/qubodup/sounds/187681/
+
+t26_moving_01.wav — greatmganga. CC0 1.0.
+https://freesound.org/people/greatmganga/sounds/329800/
+
+BattleField Ambience (Loop) — banan_. CC0 1.0.
+https://freesound.org/people/banan_/sounds/385895/
+
+The Awakening Forest-Early Morning Birds Symphony — Funkelfang. CC BY 4.0.
+https://freesound.org/people/Funkelfang/sounds/851196/
+
+Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+Creative Commons Attribution-NonCommercial: https://creativecommons.org/licenses/by-nc/4.0/
+Edited for the game: excerpts, filtering, pitch variants, mono conversion, gain matching, limiting and Vorbis encoding.
+=== fb/music end ===

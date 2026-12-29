@@ -152,6 +152,7 @@ namespace SE.Runtime.App
             PrepareFeedbackShots();   // GameBootstrap.FeedbackShots.cs (-fb-shots, perf lane 2026-12-19)
             PrepareAudioProbe();      // GameBootstrap.AudioProbe.cs (-audio-probe, blightaudio 2026-12-20)
             PrepareCineShots();       // GameBootstrap.CineShots.cs (-cine-shots, fb/cinecam 2026-12-28)
+            PrepareMusicShots();      // GameBootstrap.MusicShots.cs (-music-shots, fb/music 2026-12-28)
             PerfFlags.Parse(opts.Get("perf-legacy"));
             PerfFlags.ParseOff(opts.Get("perf-off"));   // 2026-12-19: feature switches for bisecting frame cost
             // Review/benchmark launches can explicitly choose a small window. Ordinary
@@ -212,7 +213,7 @@ namespace SE.Runtime.App
             session.GeometryBusy = terrain.PollBusy;
             session.Welcomed += OnWelcomed;
             session.Other += OnOther;
-            if (!bench) { audioDirector = new AudioDirector(cam); audioDirector.NearestEffectFire = focus => fx?.NearestFire(focus, 6f); }   // world: crackle near effect fires
+            if (!bench) { audioDirector = new AudioDirector(cam); audioDirector.NearestEffectFire = focus => fx?.NearestFire(focus, 6f); audioDirector.Hostile = o => session != null && session.IsHostile(o); }   // fb/music: hostile troops in view   // world: crackle near effect fires
             if (audioDirector != null) atmosphere.Thunder += delay => audioDirector.Play("thunder", new float3(rts.Focus.x, 4, rts.Focus.z), 0.8f, 30f, 3, rts.Distance, delay);
             if (audioDirector != null) weather.Strike += (at, delay, loudness) => audioDirector.Thunder(at, delay, loudness, rts.Distance);
             if (!opts.Has("no-ui")) BuildInterface();
@@ -276,6 +277,7 @@ namespace SE.Runtime.App
                 ShowMenu("");
             }
             if (opts.Has("audio-probe")) StartCoroutine(AudioProbe());
+            if (opts.Has("music-shots")) StartCoroutine(MusicShots());   // fb/music
             CrashReportStart();   // automatic crash reports (GameBootstrap.CrashReport.cs)
             // a Steam invite accepted, "Join Game" in the friends list, or +connect_lobby: join that match
             SocialPlatform.Current.JoinRequested += code =>
@@ -693,6 +695,7 @@ namespace SE.Runtime.App
             if (m.T == "over" && phase == Phase.Playing)
             {
                 hud?.MatchEnded(m.Raw?["winner"] as JObject);
+                { int won = ProtocolDecoder.Int((m.Raw?["winner"] as JObject)?["civ"], -1); if (!session.Spectator) audioDirector?.Stinger(won >= 0 && !session.IsHostile(won) ? "victory" : "defeat"); }   // fb/music
                 // fb/titlescreen: a finished match is nothing to continue (the title screen offers Continue for a live one only)
                 if (!opts.Has("review")) { PlayerPrefs.DeleteKey("se.match"); PlayerPrefs.Save(); }
             }
@@ -1181,6 +1184,8 @@ namespace SE.Runtime.App
             float wind = Mathf.Clamp01(atmosphere.WindMap.x * atmosphere.WindMap.x + atmosphere.WindMap.z * atmosphere.WindMap.z + atmosphere.Gust * .25f);
             var audioFocus = new float3(rts.Focus.x, rts.Focus.y, rts.Focus.z);
             audioDirector.BattleNear = fx.BattleIntensityNear(audioFocus, Mathf.Max(12f, rts.Distance * .8f));
+            audioDirector.BattleView = fx.BattleIntensityNear(audioFocus, Mathf.Max(7f, rts.Distance * .4f));   // fb/music: the score's view-local heat
+            audioDirector.MyCiv = session.Spectator ? -1 : session.CivId; audioDirector.MireMatch = hordeState.Active && phase == Phase.Playing;   // fb/music
             audioDirector.Update(dt, session.Units, id => units.TryGetPosition(session.Units, id, out var p) ? p : (Vector2?)null, w,
                 audioFocus, rts.Distance, n > 0 ? urban / n : 0, river, atmosphere.Rain * (1f - Mathf.Clamp01((atmosphere.Cold - .4f) * 5f)), wind, session.Structures, warzone.BurningWrecks);
         }
@@ -1235,6 +1240,7 @@ namespace SE.Runtime.App
                         units.NoteCapture(capturePoint.x, capturePoint.z, e.Owner, time);
                         audioDirector?.Play("capture", capturePoint, .75f, 8, 0, rts.Distance);
                         audioDirector?.Play("cheer", capturePoint, .8f, 6, 1, rts.Distance, .3f);   // fb/polishmove (jank 29): and they cheer
+                        if (e.Owner == session.CivId && Near(capturePoint, Mathf.Max(30f, rts.Distance * 1.5f))) audioDirector?.Stinger("captured");   // fb/music
                         break;
                     case "fire":
                     {
@@ -1511,6 +1517,7 @@ namespace SE.Runtime.App
                         // (CityRenderer.Walls.cs damage bands), before the last hit drops the piece into rubble
                         if (e.Outcome != "destroyed" && knownBuilding && e.Damage >= 30 && IsWallPiece(struckBuilding.Type)) fx.BuildingCollapse(p, collapseRadius * .4f);
                         if (e.Outcome == "destroyed") audioDirector?.Collapse(p, collapseRadius, rts.Distance);   // world: crack, fall, settle
+                        if (e.Outcome == "destroyed" && knownBuilding && IsWallPiece(struckBuilding.Type) && Near(p, Mathf.Max(30f, rts.Distance * 1.5f))) audioDirector?.Stinger("breach");   // fb/music
                         else audioDirector?.Strike(p, false, true, rts.Distance);
                         break;
                     }
@@ -1529,12 +1536,14 @@ namespace SE.Runtime.App
                                 float size = t.Contains("tank") || t.Contains("artillery") || t == "missile_battery" ? .22f : t.Contains("buggy") ? .12f : .17f;
                                 fx.VehicleDestroyed(p, UnityEngine.Random.value * 6.28f, size, e.DeathVariant);   // dv: 2 burning wreck, 4 turret pop
                                 audioDirector?.Play("explosion_big", p, 1f, 6f, 3, rts.Distance);
+                                audioDirector?.Loss(p, e.Owner == session.CivId, rts.Distance);   // fb/music
                             }
                         }
                         else if (!t.Contains("drone") && t != "fighter" && t != "jet_fighter" && t != "bomber" && t != "helicopter" && Near(p, reach))
                         {
                             fx.Blood(p, .075f);
                             audioDirector?.Casualty(p, rts.Distance);
+                            audioDirector?.Loss(p, e.Owner == session.CivId, rts.Distance);   // fb/music: losses near the view drive the score
                         }
                         break;
                     }

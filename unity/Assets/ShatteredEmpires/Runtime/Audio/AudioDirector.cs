@@ -72,6 +72,10 @@ namespace SE.Runtime.Audio
             if (previousListener != null) previousListener.enabled = false;
             var ear = new GameObject("Camera focus listener"); ear.transform.SetParent(root.transform);
             ear.AddComponent<AudioListener>(); listener = ear.transform;
+            // fb/music: the space the view is in (open country, forest, mountains, a city) as a reverb around the listener;
+            // far sounds send more to it (PlayVoice), the music and the stereo beds stay dry
+            reverb = ear.AddComponent<AudioReverbZone>(); reverb.minDistance = 4000f; reverb.maxDistance = 4500f;
+            reverb.reverbPreset = AudioReverbPreset.Plain; reverb.enabled = false;
             listener.SetPositionAndRotation(cam.transform.position, cam.transform.rotation);
             for (int i = 0; i < 28; i++)
             {
@@ -92,10 +96,11 @@ namespace SE.Runtime.Audio
                 var tracks = go.AddComponent<AudioSource>(); tracks.playOnAwake = false; tracks.loop = true;
                 tracks.spatialBlend = 1; tracks.minDistance = .55f; tracks.maxDistance = 22; tracks.dopplerLevel = 0;
                 tracks.rolloffMode = AudioRolloffMode.Logarithmic;
+                s.reverbZoneMix = .25f; tracks.reverbZoneMix = .15f;   // fb/music
                 if (RecordedAudio.Loops.TryGetValue("tracks", out var trackClip)) tracks.clip = trackClip;
                 engines.Add(new Engine { Src = s, Tracks = tracks, Lp = go.AddComponent<AudioLowPassFilter>() });
             }
-            foreach (var name in new[] { "wind", "rain", "river", "industry", "nature", "river_close", "construction", "city", "fire", "dread", "storm", "rain_heavy", "coast", "fire_large", "battle" })
+            foreach (var name in new[] { "wind", "rain", "river", "industry", "nature", "river_close", "construction", "city", "fire", "dread", "storm", "rain_heavy", "coast", "fire_large", "battle", "birds" })
                 beds[name] = Bed(RecordedAudio.Loops.TryGetValue(name, out var clip) ? clip : name == "battle" ? AudioSynth.BattleLoop : null,
                     name == "river" || name == "river_close" || name == "industry" || name == "construction" || name == "city" || name == "fire" || name == "coast" || name == "fire_large");
             ui = root.AddComponent<AudioSource>(); ui.playOnAwake = false; ui.spatialBlend = 0f; ui.priority = 0;
@@ -107,6 +112,8 @@ namespace SE.Runtime.Audio
                 src.playOnAwake = false; src.spatialBlend = 0f; src.loop = false; src.volume = 0f; src.priority = 0;
                 scores[mood] = src;
             }
+            InitScore();   // fb/music: the adaptive score's decks and the stinger (AudioDirector.Music.cs)
+            foreach (var src in root.GetComponents<AudioSource>()) src.reverbZoneMix = 0f;   // 2D: music, UI, stinger stay dry
             Load();
         }
 
@@ -116,6 +123,7 @@ namespace SE.Runtime.Audio
             var s = go.AddComponent<AudioSource>();
             s.clip = clip; s.loop = true; s.spatialBlend = spatial ? 1f : 0f; s.volume = 0f; s.playOnAwake = false;
             s.minDistance = 1.8f; s.maxDistance = 35f; s.dopplerLevel = 0; s.rolloffMode = AudioRolloffMode.Logarithmic;
+            s.reverbZoneMix = spatial ? .35f : 0f;   // fb/music: stereo beds stay dry
             if (clip != null) s.Play();
             return s;
         }
@@ -142,7 +150,16 @@ namespace SE.Runtime.Audio
         /// </summary>
         public void Play(string name, float3 mapPos, float volume = 1f, float minDistance = 2f, int priority = 1, float camDistance = 40f, float delay = 0)
         {
+            if (name == "flare" && !RecordedAudio.Shots.ContainsKey("flare")) name = "launch";
             float d = Vector3.Distance(listener.position, MapSpace.W(mapPos));
+            CombatHeard(name, d, camDistance);   // fb/music: the score's view-local intensity
+            // fb/music: big events beyond the close reach are still heard, as a muffled far boom after the sound's travel time
+            if (d > 110f + camDistance * .5f && (name == "explosion_big" || name == "cannon" || name == "collapse" || name == "strategic" || name == "explosion" && volume >= .6f))
+            {
+                if (d < 420f && RecordedAudio.Shots.ContainsKey("far_boom"))
+                    PlayVoice("far_boom", mapPos, volume * (name == "explosion" ? .55f : name == "cannon" ? .7f : 1f), minDistance * 4f, 0, camDistance, delay + d * .0045f);
+                if (name != "strategic") return;
+            }
             bool gun = name == "rifle" || name == "mg" || name == "pistol" || name == "autocannon" || name == "cannon";
             string key = name;
             if (gun && d > 22f + camDistance * .12f)
@@ -281,12 +298,18 @@ namespace SE.Runtime.Audio
         {
             if (!RecordedAudio.Shots.TryGetValue(name, out var clips)) return;
             var u = MapSpace.W(mapPos);
-            float reach = name == "strategic" || name == "thunder" || name == "distant_blast" ? 500 : name.Contains("explosion") || name == "siren" ? 130 : 85;
+            float reach = name == "far_boom" ? 420 : name == "strategic" || name == "thunder" || name == "distant_blast" ? 500 : name.Contains("explosion") || name == "siren" ? 130 : 85;
             if (Vector3.Distance(listener.position, u) > reach) return;
             // rate limit: the same sound at most a few times per 0.1 s (big battles stay readable)
             int cap = name == "rifle" || name == "mg" ? 3 : 2;
             if (lastPlayed.TryGetValue(name, out float last) && time - last < 0.1f) { if (burst[name] >= cap) return; burst[name]++; }
             else { lastPlayed[name] = time; burst[name] = 1; }
+            // fb/music: a voice cap per sound, so a huge battle cannot stack one recording into clipping
+            if (priority < 3)
+            {
+                int same = 0, sameCap = name == "far_boom" ? 3 : name == "rifle" || name == "mg" || name == "rifle_far" || name == "mg_far" ? 7 : 5;
+                foreach (var x in voices) if (x.Key == name && x.Src.isPlaying && ++same >= sameCap) return;
+            }
             Voice v = null;
             foreach (var x in voices) if (x.Until <= time && !x.Src.isPlaying) { v = x; break; }
             if (v == null)
@@ -308,7 +331,13 @@ namespace SE.Runtime.Audio
             v.Src.pitch = name == "strategic" ? .64f : v.Src.clip.name == "cannon_01" && name == "autocannon" ? 1.28f : name == "flak" ? 1.25f : .97f + (float)rng.NextDouble() * .06f;
             v.Src.priority = Mathf.Clamp(180 - priority * 24, 16, 220);
             float dist = Vector3.Distance(listener.position, v.Src.transform.position);
-            v.Lp.cutoffFrequency = Mathf.Lerp(18000f, 1100f, Mathf.Clamp01((dist - v.Src.minDistance) / 70f));
+            float cutoff = Mathf.Lerp(18000f, 1100f, Mathf.Clamp01((dist - v.Src.minDistance) / 70f));
+            // fb/music: in a street canyon the far sources lose more top (an occlusion stand-in); far booms are mostly body
+            cutoff *= 1f - urbanEcho * .35f * Mathf.Clamp01((dist - 12f) / 30f);
+            if (name == "far_boom") cutoff = Mathf.Lerp(1600f, 380f, Mathf.Clamp01((dist - 100f) / 320f));
+            v.Lp.cutoffFrequency = cutoff;
+            // and far sources are heard more through the space (reverb send) than direct
+            v.Src.reverbZoneMix = name == "far_boom" ? 1.05f : Mathf.Lerp(.08f, 1.05f, Mathf.Clamp01((dist - 4f) / 70f));
             v.Priority = priority; v.Key = name;
             // Align the take's transient with the event: start early, or skip the lead-in when there is no time.
             float lead = RecordedAudio.Onset(v.Src.clip) / v.Src.pitch, start = delay - lead, skip = 0;
@@ -356,7 +385,8 @@ namespace SE.Runtime.Audio
             {
                 score.Stop(); score.clip = null; score.volume = 0f;
                 // fb/titlescreen: the first title screen of a session opens on the menu theme; later visits pick from the playlist
-                if (!titleThemePlayed && RecordedAudio.Loops.TryGetValue("music_menu", out var theme))
+                // fb/music: the generated main theme when present
+                if (!titleThemePlayed && (RecordedAudio.Loops.TryGetValue("music_menu_main", out var theme) || RecordedAudio.Loops.TryGetValue("music_menu", out theme)))
                 { titleThemePlayed = true; lastTrack["menu"] = theme; score.clip = theme; score.time = 0; score.Play(); }
                 else NextTrack("menu", score);
             }
@@ -384,14 +414,21 @@ namespace SE.Runtime.Audio
             Fade("battle", battle * .42f * Ambience * Master, dt * .6f);
             Fade("wind", (.08f + wind * .15f) * a, dt);
             Fade("nature", close * (1f - urbanNear) * (1f - rain) * .26f * a * (1 - battleHeat * .65f) * (1 - cinematicCityGain), dt);
+            // fb/music: birdsong over woods and open country close in, hushed by fighting, rain and towns
+            float birdLand = region == "forest" ? 1f : region == "plains" ? .7f : region == "highland" ? .35f : region == "home" ? .2f : 0f;
+            Fade("birds", close * close * birdLand * (1f - urbanNear) * (1f - rain) * .55f * a * (1 - battleHeat * .85f) * (1 - Mathf.Clamp01(intensity * 3f)) * (1 - cinematicCityGain), dt * .5f);
             Fade("river", localRiver ? close * riverNear * .32f * a : 0, dt);
             float riverDetail = Mathf.Pow(Mathf.Clamp01((14 - camDistance) / 11), 1.4f);
             Fade("river_close", localRiver ? riverDetail * riverNear * .52f * a : 0, dt);
             Fade("rain", rain * (.10f + close * .24f) * a, dt);
             float score = cinematicMusic || menuMusic || scoreHeld ? 0 : MusicVolume * Master * .30f;
             // The battle score rises with the fighting and falls back to the calm score after it.
-            Score("calm", score * (1 - battleHeat), dt * .25f);
-            Score("combat", score * Mathf.SmoothStep(0, 1, battleHeat * 1.3f), dt * .3f);
+            // fb/music: the adaptive score (AudioDirector.Music.cs) when the generated layers are present, else the old pair
+            bool adaptive = Adaptive && deck != null;
+            Score("calm", adaptive ? 0 : score * (1 - battleHeat), dt * .25f);
+            Score("combat", adaptive ? 0 : score * Mathf.SmoothStep(0, 1, battleHeat * 1.3f), dt * .3f);
+            if (adaptive) UpdateScore(dt, units, unitPos, world, focusMap, camDistance, structures, score * ScoreLevel);
+            UpdateReverb(urbanNear, camDistance, !menuMusic && !cinematicMusic && !scoreHeld && world.Ready);
             Score("menu", menuMusic && !cinematicMusic && !scoreHeld ? MusicVolume * Master * .58f : 0, dt * .4f);
             Score("dread", cinematicMusic ? MusicVolume * Master * .55f * dread : 0, dt * .5f);
             urbanEcho = urbanNear;
@@ -434,6 +471,7 @@ namespace SE.Runtime.Audio
             battleHeat = 0; duck = 0; BattleNear = 0; StormNear = 0;
             localFire = localIndustry = localConstruction = false;
             lastPlayed.Clear(); burst.Clear();
+            ResetScore();   // fb/music
         }
 
         /// <summary>The playing one-shot voices and engines, and the summed volume of the match-only beds (diagnostics, tests).</summary>
@@ -522,6 +560,8 @@ namespace SE.Runtime.Audio
                     e.Src.pitch = clip == "drone" ? 1.85f : .97f + (float)rng.NextDouble() * .06f;
                     e.Src.Play();
                     if (clip == "tank" && e.Tracks.clip != null) e.Tracks.Play(); else e.Tracks.Stop();
+                    // fb/music: a jet newly close to the view roars past (a recorded flyby, at most one every 5 s)
+                    if (clip == "jet" && d < 18f + camDistance * .3f && time - jetPassAt > 5f) { jetPassAt = time; var jp = unitPos(id).Value; float jx = world.Grid.NearX(jp.x, focusMap.x); PlayVoice("jet_pass", new float3(jx, world.GroundHeight(jx, jp.y) + 2f, jp.y), .75f, 8f, 1, camDistance); }
                 }
                 var p = unitPos(id).Value;
                 float x = world.Grid.NearX(p.x, focusMap.x);
@@ -543,6 +583,7 @@ namespace SE.Runtime.Audio
             }
         }
 
+        float jetPassAt = -10f;
         bool localIndustry, localRiver, localConstruction, localFire, localCoast;
         void UpdateLocalAmbience(WorldModel world, StructureStore structures, float3 focus, IReadOnlyList<float3> burningWrecks)
         {
@@ -621,6 +662,6 @@ namespace SE.Runtime.Audio
             }
         }
 
-        public void Dispose() { if (previousListener != null) previousListener.enabled = true; if (root != null) UnityEngine.Object.Destroy(root); }
+        public void Dispose() { if (previousListener != null) previousListener.enabled = true; if (root != null) { if (Application.isPlaying) UnityEngine.Object.Destroy(root); else UnityEngine.Object.DestroyImmediate(root); } }   // fb/music: edit-mode tests too
     }
 }
