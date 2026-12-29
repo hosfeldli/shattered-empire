@@ -867,7 +867,7 @@ namespace SE.Runtime.App
             // fb/firelook: a turret's jet leaves the nozzle along the barrel as drawn (the head may still be slewing round)
             if (turret && !SE.Runtime.PerfFlags.OffFlameSpread && city.TryMuzzleAsDrawn(e.Shooter, target, out var drawnMuzzle, out float barrel))
             {
-                float dist = math.min(math.length(new float2(world.Grid.DxWrap(drawnMuzzle.x, target.x), target.z - drawnMuzzle.z)), flameReach);
+                float dist = math.min(math.length(new float2(session.World.Grid.DxWrap(drawnMuzzle.x, target.x), target.z - drawnMuzzle.z)), flameReach);
                 muzzle = drawnMuzzle;
                 target = new float3(muzzle.x + math.sin(barrel) * dist, target.y, muzzle.z + math.cos(barrel) * dist);
             }
