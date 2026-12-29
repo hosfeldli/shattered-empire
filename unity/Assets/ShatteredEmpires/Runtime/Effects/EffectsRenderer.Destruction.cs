@@ -63,6 +63,7 @@ namespace SE.Runtime.Effects
             Blast?.Invoke(g, r * 2f);
             FlashLight(g + new float3(0, .08f, 0), .4f + r);
             ShakeAt(g, .1f + r * .25f);
+            BurnCollapse(g, r);   // fb/buildingfire: a burning building comes down in sparks, flame and smoke (EffectsRenderer.BurnSurface.cs)
             // the structure gives way: a dense dust wave bursts out along the ground from its base
             // explosions lane (2026-12-22): as simulated, sun-lit billows of masonry dust that roll out and climb into a
             // collapse cloud (blast sprites, EffectsRenderer.Explosions); the old flat puffs with -perf-off explosions

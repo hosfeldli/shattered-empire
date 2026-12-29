@@ -39,6 +39,7 @@ namespace SE.Runtime.Cities
         void RecordFootprint(Part part, float x, float z, float3 size, float worldYaw, float lift)
         {
             if (recording == null || recording.Count >= 64) return;
+            if (part == Part.Glass && !PerfFlags.OffBldSeats) { RecordOpening(x, z, size, worldYaw, lift); return; }   // fb/buildingfire: the windows (CityRenderer.BurnOpenings.cs)
             if (lift > .03f || size.y < .05f || math.min(size.x, size.z) < .035f) return;
             if (part is Part.Glass or Part.Tree or Part.Shrub or Part.Asphalt or Part.Wire or Part.Car or Part.Truck) return;
             math.sincos(recordYaw, out float sn, out float cs);

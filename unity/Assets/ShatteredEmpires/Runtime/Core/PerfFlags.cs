@@ -256,6 +256,12 @@ namespace SE.Runtime
         /// (infantry killed by fire play the plain die_burn: no runner, flailer, engulfing flames or charring), flamespread (a
         /// squad's flamethrower men are its first men, and each jet goes straight at the target whichever way he faces).</summary>
         public static bool OffFireGrade, OffFlameFlow, OffFireSmoke6, OffBurnFront, OffCrownBurn, OffFireLightMap, OffBurnStages, OffFireFar, OffBurnDeath, OffFlameSpread, OffFlameProc, OffFlameTongue, OffFireVolume, OffFireBody;
+        /// <summary>fb/buildingfire (2026-12-29), each also under -perf-off buildingfire: bldseats (a burning building's flames as
+        /// fb/firelook left them: seats on random wall faces instead of out of its real windows and along its roof line, no surge,
+        /// no collapse sparks), bldsurface (no persistent char spreading from the fire's origin, no deep-orange window glow, no soot
+        /// streaks over the openings: the light-map char), vehfire2 (a burning vehicle or wreck as before: one flame body or
+        /// short-lived flames on the deck instead of steady flames from its hatches, cabin and engine deck).</summary>
+        public static bool OffBldSeats, OffBldSurface, OffVehFire2;
 
         public static void ParseOff(string list)
         {
@@ -378,6 +384,10 @@ namespace SE.Runtime
                 if (fl || k == "flametongue") OffFlameTongue = true;
                 if (fl || k == "firevolume") OffFireVolume = true;
                 if (fl || k == "firebody") OffFireBody = true;
+                bool bf = k == "buildingfire";
+                if (bf || k == "bldseats") OffBldSeats = true;
+                if (bf || k == "bldsurface") OffBldSurface = true;
+                if (bf || k == "vehfire2") OffVehFire2 = true;
             }
         }
 
@@ -386,7 +396,8 @@ namespace SE.Runtime
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") + (OffTightCascade ? "tightcascade," : "") + (OffRoadFix ? "roadfix," : "") +
             (OffConstruct ? "construct," : "") + (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffAirCtl ? "airctl," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBattleFx ? "battlefx," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffFoliage2 ? "foliage2," : "") + (OffDeaths ? "deaths," : "") + (OffMaster ? "master," : "") + (OffCamFloor ? "camfloor," : "") + (OffSoldier2 ? "soldier2," : "") + (OffClothFlag ? "clothflag," : "") + (OffLensFx ? "lensfx," : "") + (OffSmokeLight ? "smokelight," : "") + (OffBlast2 ? "blast2," : "") + (OffGround2 ? "ground2," : "") + (OffVehFx ? "vehfx," : "") + (OffBldCollapse ? "bldcollapse," : "") + (OffRubble ? "rubble," : "") + (OffMireWet ? "mirewet," : "") + (OffSplash ? "splash," : "") + (OffGrade2 ? "grade2," : "") + (OffTactical ? "tactical," : "") + (OffPlumes ? "plumes," : "") + (OffWreckFx ? "wreckfx," : "") + (OffRuinFx ? "ruinfx," : "") + (OffHaze2 ? "haze2," : "") + (OffCraterFx ? "craterfx," : "") + (OffFxWeak ? "fxweak," : "") + (OffFieldSmoke ? "fieldsmoke," : "") + (OffCraters ? "craters," : "") + (OffBaseGround ? "baseground," : "") + (OffFlames ? "flames," : "") + (OffGunLay ? "gunlay," : "") + (OffShellTrail ? "shelltrail," : "") + (OffGunBlast ? "gunblast," : "") + (OffShafts ? "shafts," : "") + (OffShroudFull ? "shroudfull," : "") + (OffTilt ? "tilt," : "") + (OffGates ? "gates," : "") + (OffDoors ? "doors," : "") + (OffSoftHigh ? "softhigh," : "") + (OffAudioReverb ? "audioreverb," : "") +
             (OffMireLight ? "mirelight," : "") + (OffRubble2 ? "rubble2," : "") + (OffArtyFlash ? "artyflash," : "") + (OffShellTrail2 ? "shelltrail2," : "") + (OffFlameCards ? "flamecards," : "") + (OffFlameReach ? "flamereach," : "") + (OffSpringClear ? "springclear," : "") + (OffWinterTone ? "wintertone," : "") + (OffFoam ? "foam," : "") + (OffSiteFerns ? "siteferns," : "") + (OffWalls2 ? "walls2," : "") + (OffRelief ? "relief," : "") + (OffSiteTrucks ? "sitetrucks," : "") + (OffUnitWrecks ? "unitwrecks," : "") + (OffTrench2 ? "trench2," : "") + (OffDefTrim ? "deftrim," : "") + (OffSamRadar ? "samradar," : "") + (OffWreck2 ? "wreck2," : "")
-            + (OffFireGrade ? "firegrade," : "") + (OffFlameFlow ? "flameflow," : "") + (OffFireSmoke6 ? "firesmoke6," : "") + (OffBurnFront ? "burnfront," : "") + (OffCrownBurn ? "crownburn," : "") + (OffFireLightMap ? "firelightmap," : "") + (OffBurnStages ? "burnstages," : "") + (OffFireFar ? "firefar," : "") + (OffBurnDeath ? "burndeath," : "") + (OffFlameSpread ? "flamespread," : "") + (OffFlameProc ? "flameproc," : "") + (OffFlameTongue ? "flametongue," : "") + (OffFireVolume ? "firevolume," : "") + (OffFireBody ? "firebody," : "");
+            + (OffFireGrade ? "firegrade," : "") + (OffFlameFlow ? "flameflow," : "") + (OffFireSmoke6 ? "firesmoke6," : "") + (OffBurnFront ? "burnfront," : "") + (OffCrownBurn ? "crownburn," : "") + (OffFireLightMap ? "firelightmap," : "") + (OffBurnStages ? "burnstages," : "") + (OffFireFar ? "firefar," : "") + (OffBurnDeath ? "burndeath," : "") + (OffFlameSpread ? "flamespread," : "") + (OffFlameProc ? "flameproc," : "") + (OffFlameTongue ? "flametongue," : "") + (OffFireVolume ? "firevolume," : "") + (OffFireBody ? "firebody," : "")
+            + (OffBldSeats ? "bldseats," : "") + (OffBldSurface ? "bldsurface," : "") + (OffVehFire2 ? "vehfire2," : "");
 
         public static void Parse(string list)
         {

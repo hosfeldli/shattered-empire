@@ -26,6 +26,7 @@ Shader "SE/InstancedLit"
         #include "SECommon.hlsl"
         #include "SESurfaces.hlsl"
         #include "SEMaterials.hlsl"   // artaudit 2026-12-23: the master-material library
+        #include "SEBuildingBurn.hlsl"   // fb/buildingfire: the burning buildings near the view
         struct SEInstance
         {
             float4 row0;   // object-to-world 3x4 rows
@@ -516,7 +517,50 @@ Shader "SE/InstancedLit"
                 // its windows glow deep orange from the fire inside. Spatial, from the live fires: no per-object material or
                 // state. Off with -perf-off burnfront.
                 half burnGlow = 0;
-                UNITY_BRANCH if (!vegetation && _Skinned < .5 && _SE_Wreck < .5 && i.surface != 6u && i.surface != 8u && _SE_BurnFront.x > .5)
+                // fb/buildingfire (2026-12-29, item 6): a building with a fire record (EffectsRenderer.BurnSurface.cs) burns from
+                // the window its fire started in: the char front spreads from there over the fire's life (broad patches by a
+                // low-frequency noise threshold in the model's own space, a scorched-brown margin ahead of it, no thin bands
+                // left between patches to catch the fire light), and the windows of the rooms the fire has reached go dark and
+                // glow a deep orange from inside, brightest on the upper floors, with a slow beat and the fire moving behind
+                // them. Their city light goes out. Off with -perf-off bldsurface (then the fire light's burn below, as before).
+                half cityEmit = 1;
+                SEBldBurn bb;
+                bb.charField = -1; bb.glow = 0; bb.upper = 0; bb.heat = 0; bb.near = 0;
+                UNITY_BRANCH if (!vegetation && _Skinned < .5 && _SE_Wreck < .5 && _SE_BldBurnCount > .5)
+                {
+                    bb = SE_BldBurn(i.positionWS);
+                    UNITY_BRANCH if (bb.near > .5h)
+                    {
+                        float3 mp = i.materialPos;
+                        half bn = (half)SE_CloudNoise(mp.xz * 3.2 + mp.y * float2(1.3, -.9)) * .65h + (half)SE_CloudNoise(mp.zy * 7.5 + mp.x * float2(.6, 1.1) + 4.1) * .35h;
+                        half burn = bb.charField + (bn - .5h) * .55h;
+                        half charK = smoothstep(.0h, .22h, burn);
+                        half stain = smoothstep(-.28h, .02h, burn) * (1.0h - charK);
+                        albedo = lerp(albedo, albedo * half3(.52h, .45h, .38h), stain * .7h);
+                        half3 charCol = lerp(half3(.05h, .045h, .04h), half3(.16h, .15h, .14h), saturate(n.y) * bn);   // ash grey on the roofs
+                        albedo = lerp(albedo, charCol, charK * .92h);
+                        smoothness *= 1.0h - charK;
+                        // slow: ~.3 Hz and ~.13 Hz swells (a room fire's beat behind a window, not a flicker)
+                        half beat = .78h + .14h * (half)sin(_Time.y * 1.9 + mp.x * 5.0 + mp.z * 3.0) + .08h * (half)sin(_Time.y * .83 + mp.y * 7.0);
+                        half lit = bb.glow;
+                        cityEmit = 1.0h - saturate(lit * 3.0h + charK);
+                        if (i.surface == 9u)
+                        {
+                            albedo *= lerp(1.0h, .08h, saturate(lit * 2.0h + charK));   // the glass goes dark; the light is the fire inside
+                            // the room behind: fire rolling along the ceiling (brighter, moving slowly up and across), darker
+                            // smoke-filled pockets, each window on its own slow swell (world-space cells a window wide)
+                            float3 wp = i.positionWS;
+                            half inner = (half)SE_CloudNoise(float2(wp.x + wp.z, wp.y) * 140.0 + float2(_Time.y * .12, -_Time.y * .3));
+                            half pocket = (half)SE_CloudNoise(float2(wp.x - wp.z, wp.y) * 60.0 + float2(3.7, -_Time.y * .17));
+                            float3 cell = floor(wp * 30.0);
+                            half own = (half)frac(sin(dot(cell, float3(12.9898, 78.233, 37.719))) * 43758.5453);
+                            half swell = .65h + .35h * (half)sin(_Time.y * (.5 + own * .7) + own * 40.0);
+                            half upright = saturate(1.0h - abs(n.y) * 1.6h);   // not the skylights
+                            burnGlow = lit * upright * (.35h + .65h * bb.upper) * beat * swell * (.25h + .9h * inner) * (.45h + .55h * smoothstep(.25h, .7h, pocket)) * 2.6h;
+                        }
+                    }
+                }
+                UNITY_BRANCH if (bb.near < .5h && !vegetation && _Skinned < .5 && _SE_Wreck < .5 && i.surface != 6u && i.surface != 8u && _SE_BurnFront.x > .5)
                 {
                     half fk = SE_FireHeat(i.positionWS);
                     UNITY_BRANCH if (fk > .12h)
@@ -594,7 +638,7 @@ Shader "SE/InstancedLit"
                 }
                 // trailer 0.17: his own rifle a darker gunmetal (the light grey kit read as a white toy filling the frame's foot)
                 if (ownKit) albedo *= .6h;
-                half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation || _SE_Wreck > 1.5 ? 0 : i.color.a * _SE_CityPower);
+                half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation || _SE_Wreck > 1.5 ? 0 : i.color.a * _SE_CityPower * cityEmit);
                 color += half3(1.0h, .30h, .05h) * wreckGlow * 1.8h;   // fb/wrecks: the fire still glowing in a burning hull
                 color += half3(1.0h, .26h, .035h) * burnGlow * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);   // fb/firelook: a burning building's windows and embers, deep orange
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));

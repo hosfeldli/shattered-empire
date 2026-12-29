@@ -596,6 +596,7 @@ namespace SE.Runtime.Effects
             DrawTongues(bounds);   // fb/firelook: the 3D flame tongues (EffectsRenderer.FlameTongues.cs)
             DrawBodies(bounds);   // fb/firelook: the persistent flame bodies (EffectsRenderer.FireBodies.cs)
             DrawFireVolumes(bounds, Time.unscaledDeltaTime);   // fb/firelook: the big fires' raymarched volumes (EffectsRenderer.FireVolumes.cs)
+            DrawBuildingBurn(bounds);   // fb/buildingfire: burning buildings' char, window glow and soot (EffectsRenderer.BurnSurface.cs)
             addLong.Draw(RenderResources.Additive, fxClock, bounds);
             addRing.Draw(RenderResources.Additive, fxClock, bounds);
         }
@@ -607,6 +608,7 @@ namespace SE.Runtime.Effects
             missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire(); DisposeFallingTrees(); DisposeBlightFx(); DisposeFlagRaises();
             if (waveMesh != null) UnityEngine.Object.Destroy(waveMesh);
             if (waveMaterial != null) UnityEngine.Object.Destroy(waveMaterial);
+            DisposeBuildingBurn();   // fb/buildingfire
 
         }
     }

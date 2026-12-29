@@ -1641,12 +1641,14 @@ namespace SE.Runtime.App
                     if (b.Tile < 0) continue;
                     // (workstream I) damage stages smoke and burn from the building's breaches
                     if (!b.Memory && city.DamageEmitters.TryGetValue(b.Id, out var hurtList) && UnityEngine.Random.value < .6f)
-                        foreach (var hurt in hurtList)
+                        for (int hk = 0; hk < hurtList.Count; hk++)
                         {
+                            var hurt = hurtList[hk];
                             var hurtAt = hurt.Pos; hurtAt.x = world.Grid.NearX(hurtAt.x, rts.Focus.x);
                             if (!Near(hurtAt, reach)) break;
                             // fb/battlefx: the breach pours a standing column (EffectsRenderer.Plumes.cs) instead of a thin puff
-                            if (hurt.Fire) { fx.Fire(hurtAt + Jitter(.04f), hurt.Size); fx.Plume(hurtAt + new float3(0, hurt.Size * .3f, 0), hurt.Size * .8f, EffectsRenderer.PlumeAsh); }
+                            if (hurt.Fire) { fx.BreachFire(b.Id, hk, hurtAt, hurt.Size, b.Fire);   // fb/buildingfire: one lasting flame (EffectsRenderer.BuildingFire.cs)
+                                fx.Plume(hurtAt + new float3(0, hurt.Size * .3f, 0), hurt.Size * .8f, EffectsRenderer.PlumeAsh); }
                             else if (SE.Runtime.PerfFlags.OffPlumes) fx.Smoke(hurtAt, atmosphere.WindMap, false, hurt.Size);
                             else fx.Plume(hurtAt, hurt.Size, EffectsRenderer.PlumeAsh);
                         }
@@ -1708,7 +1710,7 @@ namespace SE.Runtime.App
                         var position = new float3(xz.x, world.GroundHeight(xz.x, xz.y), xz.y);
                         if (!Near(position, 17)) continue;
                         fx.EngineTrail(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), unit.Hp < 35, atmosphere.Rain < .35f);
-                        fx.VehicleFx(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), unit.Hp, atmosphere.Rain < .35f);   // trailer pass 4 vehfx
+                        fx.VehicleFx(position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), unit.Hp, atmosphere.Rain < .35f, unit.Id, units.HullYaw(store, unit.Id), type);   // trailer pass 4 vehfx (fb/buildingfire: id, heading, type)
                         fx.TrackMark(unit.Id, position, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), type.Contains("tank") || type.Contains("artillery") ? .16f : .12f, atmosphere.Wet);   // tracks and ruts (world pass)
                         budget++;
                     }
