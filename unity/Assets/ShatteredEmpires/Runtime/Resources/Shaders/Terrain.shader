@@ -69,6 +69,9 @@ Shader "SE/Terrain"
         TEXTURE2D(_SE_CanopyTex); float4 _SE_CanopyParams;   // fb/treelook: crown coverage (CanopyField.cs); x on, y shade, z sun offset, w occlusion
         float4 _SE_InfluenceParams;
         float4 _SE_InfluenceColor;
+        // fb/grassgpu (Rendering/GrassField.cs): x 1 while the blade field draws, y its level-of-detail scale, z/w its logical-distance
+        // fade; rect: xy min, z 1 / size of its square, w the level at which far blades start to fade
+        float4 _SE_GrassField, _SE_GrassRect;
 
         float SE_Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
         float SE_Noise(float2 p)
@@ -424,6 +427,18 @@ Shader "SE/Terrain"
                     albedo *= lerp(1.0h, lerp(.66h, 1.20h, sward), swVis);
                     albedo = lerp(albedo, albedo * half3(1.06h, 1.12h, .80h), saturate(sward * 2.2h - 1.2h) * swVis * .60h);
                     swardGrad = (sA.ba - .5h) * 2.0h * swVis;
+                }
+                // fb/grassgpu: under the blade field the ground between the blades is in their shade (a field reads full, not
+                // see-through); the shade fades out exactly as the blades do (their square's edge, their far level, the zoom)
+                UNITY_BRANCH if (_SE_GrassField.x > .5)
+                {
+                    float2 gr = (wp.xz - _SE_GrassRect.xy) * _SE_GrassRect.z;
+                    half gEdge = (half)saturate(min(min(gr.x, 1.0 - gr.x), min(gr.y, 1.0 - gr.y)) * 16.0);
+                    half gLam = (half)max(log2(max(distance(_WorldSpaceCameraPos, wp) * _SE_GrassField.y, 1e-6)), 0.0);
+                    half under = gEdge * (1.0h - smoothstep((half)_SE_GrassRect.w, (half)_SE_GrassRect.w + 1.0h, gLam))
+                        * (1.0h - smoothstep((half)_SE_GrassField.z, (half)_SE_GrassField.w, (half)camDist)) * grassy * (1.0h - worn) * (1.0h - sparse * .5h);
+                    half3 deep = lerp(half3(.50h, .56h, .44h), half3(.76h, .80h, .72h), (half)saturate((gLam - 1.0h) / 2.4h));   // the sward's shaded floor between the blades
+                    albedo *= lerp(half3(1, 1, 1), deep, under);
                 }
 
                 // Biome materials (world round 3, maps request: arid maps carry DESERT, boreal TUNDRA, wetland MARSH).

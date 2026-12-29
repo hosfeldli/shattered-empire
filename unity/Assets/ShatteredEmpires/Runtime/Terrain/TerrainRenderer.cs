@@ -21,6 +21,7 @@ namespace SE.Runtime.Landscape
             public Mesh Hi, Lo, Water;
             public Bounds Bounds;
             public bool HasMesh, Dirty, Building, HasWater;
+            public int GrassSerial;   // fb/grassgpu: ChunksBuilt when this chunk last finished (the grass map redraws for its own square only)
             public float OriginX;
             public InstanceBatch TreesA, TreesB, Grass, Understory;
             public InstanceBatch TreesC, TreesD;   // oak, poplar (art round 2; empty when not authored)
@@ -479,6 +480,7 @@ namespace SE.Runtime.Landscape
                 ClearFerns = PerfFlags.OffSiteFerns ? 0 : 1,   // fb/polishfx: and of ferns
                 Grass2 = RenderResources.Grass2 ? 1 : 0, Foliage2 = RenderResources.Foliage2 ? 1 : 0,   // foliage2: grass patches
                 TreeLook = PerfFlags.OffTreeShape ? 0 : 1,   // fb/treelook
+                NoGrassCards = SE.Runtime.Rendering.GrassField.Supported ? 1 : 0,   // fb/grassgpu
             };
             ForestDriveSchedule(p, ref job, cx, cy, cs);   // fb/forestdrive: worn lanes and felled trees
             p.Handle = job.Schedule();
@@ -603,6 +605,7 @@ namespace SE.Runtime.Landscape
                 }
                 ch.Building = false;
                 ChunksBuilt++;
+                ch.GrassSerial = ChunksBuilt;   // fb/grassgpu
             }
             else p.Meshes.Dispose();
             ForestDriveFinish(p);   // fb/forestdrive: the trees that fell, then its arrays
@@ -790,7 +793,7 @@ namespace SE.Runtime.Landscape
                         RockInstancesDrawn += ch.Scree.Count;
                         ch.Scree.Draw(off, k, meshOverride: ch.Scree.GpuPath || dist < rockLodDistances[0] ? null : screeLo);
                     }
-                    if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f))
+                    if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f) && !SE.Runtime.Rendering.GrassField.Supported)   // fb/grassgpu: the blade field replaces the cards
                     { ch.Grass.Shadows = ShadowCastingMode.Off; GrassInstancesDrawn += ch.Grass.Count; ch.Grass.Draw(off, k); }
                     if (dist < ShrubDistance * Mathf.Clamp(TreeDensity, .6f, 1.1f) && !PerfFlags.OffShrubs)   // shrubs, understory, hedgerows (was 65)
                     {
