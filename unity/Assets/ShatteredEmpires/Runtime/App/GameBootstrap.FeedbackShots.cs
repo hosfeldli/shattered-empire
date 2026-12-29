@@ -1157,6 +1157,7 @@ namespace SE.Runtime.App
             // your troops leaving by several gates (walls_exit_*) and the breach's rubble close, low and tactical.
             if (Want("unitexit")) yield return UnitExitShots(dir, Cam, Shot, Settle);   // fb/unitexit (GameBootstrap.UnitExitShots.cs)
             if (only.Contains(",terrainlook,")) yield return TerrainLookShots(dir, Cam, Shot, Settle);   // fb/terrainlook (GameBootstrap.TerrainLookShots.cs), any staging
+            if (only.Contains(",wrecks,")) yield return WreckShots(Cam, Shot, Settle);   // fb/wrecks (GameBootstrap.WreckShots.cs), the 'fbveh' staging
             if (Want("walls"))
             {
                 var home = P(fbStage?["home"]);

@@ -15,7 +15,7 @@ Shader "SE/InstancedLit"
         _ZTest ("ZTest (forward pass; 4 = LessEqual, 8 = Always for map markers)", Float) = 4
         _KeepLens ("Never fade at the body cam's lens (unit materials)", Float) = 0
         _SE_Build ("Construction reveal (CityRenderer.Construction.cs build materials)", Float) = 0
-        _SE_Wreck ("Burnt-out vehicle (WarzoneRenderer.UnitWrecks.cs wreck material)", Float) = 0
+        _SE_Wreck ("Burnt-out vehicle (WarzoneRenderer.UnitWrecks.cs wreck material: 2 blackened, 1 the first pass)", Float) = 0
     }
     SubShader
     {
@@ -460,7 +460,39 @@ Shader "SE/InstancedLit"
                 // noise scales over the hull, in its own space so the pattern stays on the wreck), grey ash lies on the upper
                 // faces, and a little faded paint survives low down where the fire did not reach; matte. The instance colour
                 // carries how charred it is (the vertex tint of non-atlas parts is replaced, so it multiplies once).
-                UNITY_BRANCH if (_SE_Wreck > .5)
+                half wreckGlow = 0;
+                UNITY_BRANCH if (_SE_Wreck > 1.5)
+                {
+                    // fb/wrecks (2026-12-28; user: a wreck must never be mistaken for a working vehicle): blackened metal, not
+                    // the camouflage-sized soot and rust blobs of the first pass, which read as paint. Soot over the upper hull,
+                    // streaking down its sides from the hatches and decks; rust-orange where the fire cooked the paint off
+                    // (patches on the sides and low down); grey ash on the decks; nothing of the paint, light panels or markings
+                    // left. The instance colour's alpha carries the heat (1 burning, about .35 smouldering): glowing patches low
+                    // in the hull, flickering (added after the lighting).
+                    float3 mp = i.materialPos * 34.0;
+                    half nA = (half)SE_CloudNoise(mp.xz + mp.y * float2(.7, -.4));
+                    half nB = (half)SE_CloudNoise(mp.zy * 2.3 + mp.x * float2(.3, .6) + 7.1);
+                    half nC = (half)SE_CloudNoise(mp.xy * 6.1 + mp.z * float2(-.5, .4) + 3.3);
+                    half hgt = saturate((half)i.materialPos.y / .12h);
+                    half streak = (half)SE_CloudNoise(float2((i.materialPos.x + i.materialPos.z) * 70.0, i.materialPos.y * 9.0) + 5.7);
+                    half side = 1.0h - saturate(abs(n.y) * 1.4h);
+                    half3 soot = half3(.070h, .064h, .058h) * (.75h + nC * .6h);   // (sRGB-valued, as every albedo here)
+                    half3 rust = lerp(half3(.27h, .125h, .055h), half3(.46h, .22h, .08h), nC);
+                    half rustK = smoothstep(.38h, .62h, nA * .4h + nB * .3h + nC * .3h) * (.4h + side * .6h) * (1.0h - smoothstep(.5h, .95h, hgt) * .65h);
+                    rustK *= 1.0h - smoothstep(.45h, .8h, streak) * side;   // soot streaks run down through the rust
+                    half3 burnt = lerp(soot, rust, rustK);
+                    half up = saturate(n.y);
+                    burnt = lerp(burnt, half3(.36h, .345h, .33h) * (.8h + nC * .4h), up * up * smoothstep(.5h, .78h, nB) * .55h);
+                    albedo = burnt * i.team.rgb;
+                    smoothness = .02h;
+                    half heat = saturate((half)i.color.a);
+                    UNITY_BRANCH if (heat > .01h)
+                    {
+                        half flick = .6h + .4h * (half)sin(_Time.y * 5.3 + i.positionWS.x * 40.0 + i.positionWS.z * 31.0 + nA * 6.0);
+                        wreckGlow = heat * smoothstep(.6h, .8h, nA * .5h + nC * .5h) * (1.0h - hgt * .75h) * flick;
+                    }
+                }
+                else if (_SE_Wreck > .5)
                 {
                     float3 mp = i.materialPos * 34.0;
                     half nA = (half)SE_CloudNoise(mp.xz + mp.y * float2(.7, -.4));
@@ -526,7 +558,8 @@ Shader "SE/InstancedLit"
                 }
                 // trailer 0.17: his own rifle a darker gunmetal (the light grey kit read as a white toy filling the frame's foot)
                 if (ownKit) albedo *= .6h;
-                half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation ? 0 : i.color.a * _SE_CityPower);
+                half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation || _SE_Wreck > 1.5 ? 0 : i.color.a * _SE_CityPower);
+                color += half3(1.0h, .30h, .05h) * wreckGlow * 1.8h;   // fb/wrecks: the fire still glowing in a burning hull
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 if (_Wind > .5)
@@ -542,7 +575,7 @@ Shader "SE/InstancedLit"
                 }
                 // visual fidelity pass (0.8.0): energy-normalised sun highlight with Fresnel plus sky reflection at
                 // grazing angles (SECommon.hlsl), and a cool rim on troop and vehicle materials for readability
-                if (!vegetation) color += SE_Specular(n, viewDir, sun, smoothness, sun.shadowAttenuation);
+                if (!vegetation && _SE_Wreck < 1.5) color += SE_Specular(n, viewDir, sun, smoothness, sun.shadowAttenuation);
                 // bodycam3: the body cam's ambient fill, so a wall, rubble or a hull side in shade shows its texture up close
                 // (0 outside the body cam)
                 // and the camera man's own arms and weapon (skinned, within a hand's reach of the lens: squad-mates are never
@@ -555,7 +588,8 @@ Shader "SE/InstancedLit"
                 if (fill > 0) color += SRGBToLinear(saturate(albedo)) * photoVariation * (fillAmb * fill * (vegetation ? .4h : 1.0h) + (ownKit ? .5h : 1.0h) * nearFill * .35h * saturate(n.y * .5h + .5h));
                 // lighting pass (2026-12-22): units a touch brighter than the land, with a soft sky fill on the side away from
                 // the (now stronger) sun so a squad seen against the light still reads
-                if (i.surface == 6u || i.surface == 8u)
+                // fb/wrecks: not on a wreck (_SE_Wreck 2): no unit lift, rim or team rim, so a dead hull sits dark in the land
+                if ((i.surface == 6u || i.surface == 8u) && _SE_Wreck < 1.5)
                 {
                     color = color * max((half)_SE_UnitLift, 1.0h) + SRGBToLinear(saturate(albedo)) * SE_Ambient(n) * .3h + SE_UnitRim(n, viewDir, i.positionWS);
                     color = SE_UnitNightLift(color, SRGBToLinear(saturate(albedo)), n, viewDir);   // daynight: units read at night

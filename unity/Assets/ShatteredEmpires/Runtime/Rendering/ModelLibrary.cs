@@ -127,6 +127,29 @@ namespace SE.Runtime.Rendering
             return mesh;
         }
 
+        /// <summary>
+        /// fb/wrecks (2026-12-28): a copy of a model edited once when first asked for: <paramref name="edit"/> gets the positions,
+        /// normals and surfaces (x = SurfaceKind) of every vertex and the triangle list, may move vertices and turn normals in
+        /// place, and returns the triangles to keep. The burnt-out vehicle wrecks strip their crews this way, droop a gun and throw
+        /// a track (WarzoneRenderer.UnitWrecks.cs). Cached under <paramref name="tag"/>; null when the model is not authored.
+        /// </summary>
+        public static Mesh GetEdited(string name, string tag, Func<Vector3[], Vector3[], Vector2[], int[], int[]> edit)
+        {
+            string key = name + "#" + tag;
+            if (cache.TryGetValue(key, out var cached)) return cached;
+            Mesh mesh = null;
+            var asset = Resources.Load<TextAsset>("Models/" + name);
+            if (asset != null)
+            {
+                try { mesh = Decode(asset.bytes, name + " " + tag, null, edit); }
+                catch (Exception e) { Debug.LogWarning("Shattered Empires: model " + name + " unreadable (" + e.Message + ")"); }
+                Resources.UnloadAsset(asset);
+                if (mesh != null && mesh.GetIndexCount(0) == 0) mesh = null;
+            }
+            cache[key] = mesh;
+            return mesh;
+        }
+
         static int[] SplitTriangles(Vector3[] positions, int[] index, Func<Vector3, bool> inPart, bool part)
         {
             // weld by position (the exporter splits vertices at hard edges), then union the triangles' corners
@@ -295,9 +318,9 @@ namespace SE.Runtime.Rendering
             Shader.SetGlobalTexture(AtlasId, atlas);
         }
 
-        static Mesh Decode(byte[] data, string name, Func<Vector3[], int[], int[]> filter = null)
+        static Mesh Decode(byte[] data, string name, Func<Vector3[], int[], int[]> filter = null, Func<Vector3[], Vector3[], Vector2[], int[], int[]> edit = null)
         {
-            if (data.Length >= 48 && data[0] == 'S' && data[1] == 'E' && data[2] == 'M' && data[3] == '2') return DecodeSem2(data, name, filter);
+            if (data.Length >= 48 && data[0] == 'S' && data[1] == 'E' && data[2] == 'M' && data[3] == '2') return DecodeSem2(data, name, filter, edit);
             if (data.Length < 12 || data[0] != 'S' || data[1] != 'E' || data[2] != 'M' || data[3] != '1') throw new FormatException("not an SEM1 mesh");
             int v = BitConverter.ToInt32(data, 4), n = BitConverter.ToInt32(data, 8);
             int expected = 12 + v * (12 + 12 + 4 + 4 + 8) + n * 4;
@@ -316,6 +339,7 @@ namespace SE.Runtime.Rendering
             // outside was culled and the inside drawn: models read near-black (round HQ, vehicles, defenses).
             for (int i = 0; i < n; i += 3) { int t = index[i + 1]; index[i + 1] = index[i + 2]; index[i + 2] = t; }
             if (filter != null) index = filter(positions, index);
+            if (edit != null) index = edit(positions, normals, surfaces, index);
             var mesh = new Mesh { name = name + " (Blender)", indexFormat = v > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             mesh.SetVertices(positions); mesh.SetNormals(normals); mesh.SetColors(colors);
             mesh.SetUVs(0, uv); mesh.SetUVs(1, surfaces);
@@ -332,7 +356,7 @@ namespace SE.Runtime.Rendering
         /// vertex (u &lt; -0.5: this vertex keeps the vertex-colour path), then u32 indices. A missing layer degrades the whole
         /// model to its vertex colour (the exporter writes white there, so it shows as plain paint, never black).
         /// </summary>
-        static Mesh DecodeSem2(byte[] data, string name, Func<Vector3[], int[], int[]> filter = null)
+        static Mesh DecodeSem2(byte[] data, string name, Func<Vector3[], int[], int[]> filter = null, Func<Vector3[], Vector3[], Vector2[], int[], int[]> edit = null)
         {
             int v = BitConverter.ToInt32(data, 4), n = BitConverter.ToInt32(data, 8);
             int expected = 48 + v * (12 + 12 + 4 + 4 + 8 + 8) + n * 4;
@@ -357,6 +381,7 @@ namespace SE.Runtime.Rendering
             for (int i = 0; i < n; i++, o += 4) { int k = BitConverter.ToInt32(data, o); if ((uint)k >= (uint)v) throw new FormatException("index out of range"); index[i] = k; }
             for (int i = 0; i < n; i += 3) { int t = index[i + 1]; index[i + 1] = index[i + 2]; index[i + 2] = t; }
             if (filter != null) index = filter(positions, index);   // as SEM1
+            if (edit != null) index = edit(positions, normals, surfaces, index);
             var mesh = new Mesh { name = name + " (Blender, atlas " + layerName + ")", indexFormat = v > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             mesh.SetVertices(positions); mesh.SetNormals(normals); mesh.SetColors(colors);
             mesh.SetUVs(0, uv); mesh.SetUVs(1, surfaces); mesh.SetUVs(2, uv2);
