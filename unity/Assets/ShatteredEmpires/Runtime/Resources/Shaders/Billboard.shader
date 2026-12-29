@@ -347,19 +347,20 @@ Shader "SE/Billboard"
                 float y = uv.y;
                 float sway = (SE_PNoise(float2(seed * 3.1, t * .7 + y * .9)) - .5) * .32 + lean * .35;
                 float x = uv.x - .5 - sway * y * y;
-                float2 p = float2(x * 5.0, y * 2.8) * sc + seed * 7.13;
+                float2 p = float2(x * 4.2, y * 2.6) * sc + seed * 7.13;
                 float2 w = float2(SE_PFbm(p * .9 + float2(0, -t * sp * 1.6)), SE_PFbm(p * .9 + float2(5.2, -t * sp * 1.6 + 3.7))) - .5;
-                float n = SE_PFbm(p * 1.7 + w * 2.0 + float2(0, -t * sp * 2.1));
+                float n = SE_PFbm(p * 1.7 + w * 1.9 + float2(0, -t * sp * 2.1));
                 n = n * .78 + SE_PNoise(p * 5.1 + w * 2.3 + float2(0, -t * sp * 3.4)) * .22;
                 // the body: a soft column narrowing with height, bent by the turbulence more toward its top
-                float sig = .25 * (1 - .55 * y) + .02;
-                float xx = (x + w.x * .6 * y) / sig;
+                float sig = .31 * (1 - .5 * y) + .02;
+                float xx = (x + w.x * .5 * y) / sig;
                 float shape = exp(-xx * xx) * smoothstep(0, .08, y + (n - .5) * .05);
                 // erosion: the noise eats more the higher it goes, so the edges tear and the top breaks into licks
-                float dens = saturate((shape * 1.15 - y * 1.05 + (n - .5) * (.6 + 1.3 * y)) * 2.0);
+                float dens = saturate((shape * 1.25 - y * 1.35 + (n - .5) * (.5 + 1.0 * y)) * 2.4);
                 // heat: from the eroded density, cooling with height, the noise's lobes hotter than its troughs
-                float heat = saturate(dens * .82 * (1 - .55 * y) * (.4 + n) + shape * shape * shape * saturate(1 - y * 2.5) * .15);
-                return float3(heat, smoothstep(0, .65, dens), saturate(shape * 1.2) * (1 - y));
+                float heat = saturate(dens * 1.5 * (1 - .4 * y) * (.6 + .8 * n) + shape * shape * shape * saturate(1 - y * 2.5) * .3);
+                // no cold, dark-red wisps standing above the fire: what has cooled has gone
+                return float3(heat, smoothstep(0, .6, dens) * smoothstep(.05, .25, heat), saturate(shape * 1.2) * (1 - y));
             }
             // ---------------------------------------------------------------- fb/firelook procedural flame: end
 
