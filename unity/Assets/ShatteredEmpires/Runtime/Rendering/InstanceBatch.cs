@@ -159,6 +159,13 @@ namespace SE.Runtime.Rendering
         public float NoShadowDistance;
         /// <summary>GPU path: how far a caster's shadow is swept for the frustum test (0: twice the instance radius).</summary>
         public float CasterHeight;
+        /// <summary>fb/treelook: GPU path, half-width of the dithered crossfade band around each LOD distance, as a fraction of it
+        /// (0: hard switches). Instances in a band go into both LOD lists; only SE/Foliage reads the fade (SECull.compute Append).</summary>
+        public float LodFade;
+        /// <summary>fb/treelook: one extra vector set on every draw of this batch (property id; -1: none): a tree species'
+        /// impostor parameters (SE/Foliage _SE_ImpParams).</summary>
+        public int ExtraId = -1;
+        public Vector4 Extra;
         GpuCullBuffers gpu;
         int gpuShader = -1;
         /// <summary>
@@ -285,6 +292,7 @@ namespace SE.Runtime.Rendering
             {
                 Buffering = Buffering, Shadows = ShadowCastingMode.Off, ReceiveShadows = ReceiveShadows, AutoBounds = AutoBounds, Bounds = Bounds,
                 GpuCull = GpuCull, Lods = Lods, LodDistances = LodDistances, MaxDistance = MaxDistance, GpuMinCount = GpuMinCount,   // client phase 3: the far half keeps the GPU LODs
+                LodFade = LodFade, ExtraId = ExtraId, Extra = Extra,   // fb/treelook
             };
             return far;
         }
@@ -375,6 +383,7 @@ namespace SE.Runtime.Rendering
             if (GpuCull && meshOverride == null && Count >= GpuMin && GpuCulling.Ready && GpuShader && DrawGpu(imageOffset, layer)) return;
             var mpb = blocks[block];
             mpb.SetVector(ImageOffsetId, new Vector4(imageOffset, 0, 0, 0));
+            if (ExtraId >= 0) mpb.SetVector(ExtraId, Extra);   // fb/treelook
             var b = CullBounds;
             b.center += new Vector3(imageOffset, 0, 0);
             var rp = new RenderParams(Material)
@@ -432,7 +441,7 @@ namespace SE.Runtime.Rendering
             float l0 = LodDistances != null && LodDistances.Length > 0 ? LodDistances[0] : Far;
             float l1 = LodDistances != null && LodDistances.Length > 1 ? LodDistances[1] : Far;
             var lodDistSq = new Vector4(l0 < Far ? l0 * l0 : Far, l1 < Far ? l1 * l1 : Far, 0f, 0f);
-            GpuCulling.Dispatch(buffer, Count, vis, args, g.Cap, lists, shape, ranges, lodDistSq, imageOffset, CasterHeight, CullMargin);
+            GpuCulling.Dispatch(buffer, Count, vis, args, g.Cap, lists, shape, ranges, lodDistSq, imageOffset, CasterHeight, CullMargin, LodFade);
             var b = CullBounds;
             b.center += new Vector3(imageOffset, 0, 0);
             for (int k = 0; k < lists; k++)
@@ -442,6 +451,7 @@ namespace SE.Runtime.Rendering
                 mpb.SetBuffer(GpuCulling.DrawVisibleId, vis);
                 mpb.SetVector(GpuCulling.DrawVisibleParamsId, new Vector4(1f, k * g.Cap, 0f, 0f));
                 mpb.SetVector(ImageOffsetId, new Vector4(imageOffset, 0, 0, 0));
+                if (ExtraId >= 0) mpb.SetVector(ExtraId, Extra);   // fb/treelook
                 var rp = new RenderParams(Material)
                 {
                     worldBounds = b,
