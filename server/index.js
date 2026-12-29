@@ -13,7 +13,6 @@ import { makeStore } from './storage.js';
 import { continentPreview } from './png.js';
 import { makeDownloads } from './downloads.js';
 import { makeReleaseNotes } from './releaseNotes.js';
-import { Admin } from './admin.js';
 import { createTelemetry } from './telemetry/index.js';
 import { handleTelemetryPost } from './telemetry/http.js';
 
@@ -88,10 +87,7 @@ const server = http.createServer((req, res) => {
 });
 
 const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: { threshold: 1024 } });
-manager.admin = new Admin(manager, log);
-wss.on('connection', (ws, req) => {
-  // the client's address (behind the load balancer: the first X-Forwarded-For hop) for admin rate limits
-  ws.addr = String(req?.headers?.['x-forwarded-for'] || '').split(',')[0].trim() || req?.socket?.remoteAddress || 'unknown';
+wss.on('connection', (ws) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   manager.attach(ws);

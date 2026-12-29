@@ -113,7 +113,6 @@
       <footer class="lobby-foot">
         <label class="field name"><span>Playing as</span><input id="playerName" maxlength="24" autocomplete="nickname" placeholder="Founder"></label>
         <div class="build" id="buildInfo">
-          <button id="btnAdmin" class="pill" type="button" hidden>Server admin</button>
           <span id="appVersion"></span>
           <button id="updatePill" class="pill" type="button" hidden></button>
         </div>
@@ -121,21 +120,6 @@
     </div>
   </section>
 
-  <!-- Server administration (shown for the administrator's name; the server checks name and PIN) -->
-  <div id="admin" class="modal admin" hidden role="dialog" aria-labelledby="adminTitle">
-    <div class="plate">
-      <h2 id="adminTitle">Server admin</h2>
-      <form id="adminLogin" class="admin-login">
-        <label class="field"><span>PIN</span><input id="adminPin" type="password" inputmode="numeric" autocomplete="off" maxlength="12"></label>
-        <button class="btn primary">Sign in</button>
-      </form>
-      <div id="adminBody" hidden>
-        <div class="admin-bar"><span id="adminCount" class="muted"></span><span><button id="adminRefresh" class="btn small" type="button">Refresh</button> <button id="adminCloseAll" class="btn small danger" type="button">Close every match</button></span></div>
-        <ul id="adminList" class="admin-list"></ul>
-      </div>
-      <p id="adminStatus" class="status" role="status"></p>
-      <button id="adminDone" class="btn ghost" type="button">Done</button>
-    </div>
   </div>
 
   <!-- Waiting room -->

@@ -134,9 +134,6 @@ namespace SE.Runtime.App
                 psi.EnvironmentVariables["SNAPSHOT_DIR"] = Path.Combine(data, "snapshots");
                 psi.EnvironmentVariables["APP_VERSION"] = "hosted-" + Application.version;
                 psi.EnvironmentVariables["SE_PARENT_PID"] = CurrentPid().ToString();
-                // the default admin PIN is public in the repo: a hosted server gets a fresh random one each start, so nobody can
-                // administer someone else's hosted server with it
-                psi.EnvironmentVariables["ADMIN_PIN"] = System.Guid.NewGuid().ToString("N");
                 // a hosted server never talks to Google Cloud, whatever this PC's environment holds
                 foreach (var k in new[] { "SNAPSHOT_BUCKET", "DOWNLOAD_BUCKET", "TELEMETRY_DATASET", "SERVE_CLIENT", "HOST" })
                     if (psi.EnvironmentVariables.ContainsKey(k)) psi.EnvironmentVariables.Remove(k);

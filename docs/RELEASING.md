@@ -46,6 +46,7 @@ powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 0.5.0       
 | `-AllowDirty` | Releases even though shipped files differ from HEAD. |
 | `-Force` | Re-zips and re-uploads a client build that is already published. |
 | `-FullVerify` | Downloads the published ZIP again and compares its SHA-256. |
+| `-NoBundleNode` | Client: leave the Node runtime out of `ServerHost\node` (Settings › Server then needs an installed Node.js). |
 | `-PushBranch feature/unity-client-2026-11-16` | Runs `git push origin HEAD:<branch>` at the end. |
 | `-UnityExe`, `-ReleaseDir`, `-Project`, `-Region`, `-Bucket`, `-Site`, ... | Override the defaults. |
 
@@ -83,6 +84,7 @@ Every step is skipped when it's already done, so you can re-run the script after
    - The script warns if the build looks older than the client source.
    - **Package.**
      - Copies the build to `<ReleaseDir>\stage-<sha>` without the `*DoNotShip*` and `*DontShip*` folders (Burst debug information; the IL2CPP backup folder). It reports the scripting backend, and stops if the folder holds both backends' files. `-Il2cpp` builds the player with IL2CPP; Mono is the default.
+     - Bundles Node.js for hosting a server from Settings › Server: `tools/bundle-node.ps1` copies the official Node 22 LTS `node.exe` and its `LICENSE` into `ServerHost\node`. The nodejs.org ZIP is downloaded once into `D:\Tools\node-runtime` (`SE_NODE_CACHE`) and checked against the SHA-256 pinned in the script; offline, it falls back to this PC's `node.exe` with a warning. About +33 MB zipped (+87 MB unpacked).
      - Writes `build_id.txt` (`build=<sha>`, `version=`, `date=`).
      - Zips it to `<ReleaseDir>\ShatteredEmpires-Windows-<sha>.zip` with `/` separators, and computes the SHA-256.
      - `<ReleaseDir>` defaults to `D:\Projects\se_scratch\release`.

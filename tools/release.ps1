@@ -49,7 +49,7 @@ param(
     [switch]$FullVerify,        # client: download the published ZIP again and compare its SHA-256
     [switch]$PackageOnly,       # client only: build/stage/zip locally (e.g. to test the updater), publish nothing
     [switch]$Il2cpp,            # client: build the player with IL2CPP instead of Mono (the default)
-    [switch]$BundleNode,        # client: ship this PC's node.exe in ServerHost\node (Settings > Server then needs no Node install; ~+100 MB unpacked)
+    [switch]$NoBundleNode,      # client: leave the Node runtime out of ServerHost\node (by default the ZIP ships Node 22 LTS, see tools/bundle-node.ps1, so Settings > Server needs no Node install)
     [string]$PushBranch = '',   # optional: git push origin HEAD:<branch> after a successful release
     [string]$GcloudConfig = '', # CLOUDSDK_CONFIG directory (default %LOCALAPPDATA%\se-gcloud)
     [string]$UnityExe = '',     # default: Unity Hub path for unity/ProjectSettings/ProjectVersion.txt
@@ -439,7 +439,7 @@ if ($Client) {
         if (-not $reuse) {
             $Stage = Join-Path $ReleaseDir "stage-$Sha"
             if ($DryRun) {
-                Dry "robocopy $BuildDir -> $Stage (without *DoNotShip* / *DontShip*), write build_id.txt (build=$Sha), zip -> $Zip"
+                Dry "robocopy $BuildDir -> $Stage (without *DoNotShip* / *DontShip*)$(if (-not $NoBundleNode) { ', bundle Node 22 LTS in ServerHost\node (tools/bundle-node.ps1)' }), write build_id.txt (build=$Sha), zip -> $Zip"
             } else {
                 if (Test-Path $Stage) { Remove-Item -Recurse -Force -LiteralPath $Stage }
                 $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -448,16 +448,12 @@ if ($Client) {
                 $ErrorActionPreference = $prev
                 if ($rc -ge 8) { Fail "robocopy to the stage failed ($rc)" }
                 Get-ChildItem -LiteralPath $Stage -Recurse -Directory | Where-Object { $_.Name -like '*DoNotShip*' -or $_.Name -like '*DontShip*' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-                # host your own server (Settings > Server): BuildScript puts the server in ServerHost\; -BundleNode adds a Node runtime
-                if ($BundleNode) {
-                    $nodeExe = Get-Command node.exe -ErrorAction SilentlyContinue
-                    if (-not $nodeExe) { Fail '-BundleNode: node.exe not found' }
-                    if (-not (Test-Path (Join-Path $Stage 'ServerHost\server\index.js'))) { Fail '-BundleNode: the build has no ServerHost\server (rebuild the player)' }
-                    New-Item -ItemType Directory -Force (Join-Path $Stage 'ServerHost\node') | Out-Null
-                    Copy-Item $nodeExe.Source (Join-Path $Stage 'ServerHost\node\node.exe')
-                    $nodeLicense = Join-Path (Split-Path $nodeExe.Source) 'LICENSE'
-                    if (Test-Path $nodeLicense) { Copy-Item $nodeLicense (Join-Path $Stage 'ServerHost\node\LICENSE') }
-                    Info ('bundled Node ' + (& $nodeExe.Source -v) + ' in ServerHost\node')
+                # host your own server (Settings > Server): BuildScript puts the server in ServerHost\; the official Node 22 LTS
+                # runtime goes in ServerHost\node (tools/bundle-node.ps1: cached download, checksum pinned), unless -NoBundleNode
+                if (-not $NoBundleNode) {
+                    if (-not (Test-Path (Join-Path $Stage 'ServerHost\server\index.js'))) { Fail 'the build has no ServerHost\server to bundle Node with (rebuild the player, or pass -NoBundleNode)' }
+                    try { & (Join-Path $PSScriptRoot 'bundle-node.ps1') -Dest (Join-Path $Stage 'ServerHost\node') } catch { Fail ('bundling Node failed: ' + $_.Exception.Message) }
+                    Info 'bundled a Node runtime in ServerHost\node'
                 }
                 Write-Utf8 (Join-Path $Stage 'build_id.txt') "build=$Sha`nversion=$NewVersion`ndate=$Date`n"
                 $tmp = "$Zip.tmp"

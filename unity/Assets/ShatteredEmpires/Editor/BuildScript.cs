@@ -95,7 +95,8 @@ namespace SE.EditorTools
         /// <summary>aabal (host your own server, Settings › Server; Runtime/App/LocalServerHost.cs): the game's own Node server
         /// next to the player, in ServerHost/: server/ (the repository's, as built), node_modules/ws (its one dependency, with its
         /// licence) and a package.json marking the folder as ES modules. About 4 MB. No Node runtime: the player's installed
-        /// Node.js is used, unless tools/release.ps1 -BundleNode adds ServerHost/node/node.exe.</summary>
+        /// Node.js is used, unless the release ZIP bundles one: tools/release.ps1 adds Node 22 LTS as ServerHost/node/node.exe
+        /// (tools/bundle-node.ps1) unless -NoBundleNode.</summary>
         static void CopyServerHost(string dir)
         {
             try
