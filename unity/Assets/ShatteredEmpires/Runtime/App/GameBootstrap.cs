@@ -719,7 +719,7 @@ namespace SE.Runtime.App
                 steamAdvert = advert;
                 sp.HostLobby(new LobbyRequest
                 {
-                    MatchCode = room.Code, Server = serverUrl, Name = room.Name, Ruleset = room.Ruleset,
+                    MatchCode = room.Code, Server = LocalServerHost.AdvertisedUrl(serverUrl), Name = room.Name, Ruleset = room.Ruleset,
                     MapSize = room.MapSize > 0 ? room.MapSize.ToString() : "", TeamSize = room.TeamSize,
                     MaxMembers = Mathf.Max(2, humanSeats),
                     Format = room.Format, MapName = mapName, Public = listPublic,

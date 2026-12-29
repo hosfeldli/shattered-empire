@@ -10,14 +10,14 @@ namespace SE.Runtime.UI
     /// <summary>
     /// The one Settings view (docs/UI_DESIGN_SPEC.md § B14), used identically by the main menu and the
     /// pause menu. It fills its parent (the parent frame decides the size): a header, a column of tabs
-    /// (Graphics, Display, Audio, Interface, Camera, Controls), one scrolling pane and a footer with
+    /// (Graphics, Display, Audio, Interface, Camera, Controls, Server), one scrolling pane and a footer with
     /// "Restore defaults (this tab)". Changing a value never rebuilds the view: only that row changes.
     /// Key rebinding is handled here; while it waits for a key <see cref="Capturing"/> is true and the
     /// view consumes Escape itself (Escape cancels the rebind).
     /// </summary>
-    public sealed class SettingsView : VisualElement
+    public sealed partial class SettingsView : VisualElement
     {
-        static readonly string[] TabNames = { "Graphics", "Display", "Audio", "Interface", "Camera", "Controls" };
+        static readonly string[] TabNames = { "Graphics", "Display", "Audio", "Interface", "Camera", "Controls", "Server" };
 
         static string capturing;
         static int captureEndedFrame = -1;
@@ -45,6 +45,9 @@ namespace SE.Runtime.UI
 
         /// <summary>Opens the sound and music credits (the field guide's credits). Null: they unfold in the Audio tab.</summary>
         public Action OpenCredits;
+
+        /// <summary>The tab the next view opens on (once; then Graphics again).</summary>
+        public static string OpenOn;
 
         /// <summary>The selected tab.</summary>
         public string Tab { get => tab; set => Select(value); }
@@ -85,6 +88,7 @@ namespace SE.Runtime.UI
             UiKit.Button("Restore defaults (this tab)", RestoreDefaults, footer);
 
             RegisterCallback<DetachFromPanelEvent>(_ => EndCapture(false, KeyCode.None));
+            if (OpenOn != null) { tab = OpenOn; OpenOn = null; }   // aabal: review captures open on a given tab
             Select(tab);
         }
 
@@ -124,6 +128,7 @@ namespace SE.Runtime.UI
                 case "Interface": InterfaceTab(c); break;
                 case "Camera": CameraTab(c); break;
                 case "Controls": ControlsTab(c); break;
+                case "Server": ServerTab(c); break;   // SettingsView.Server.cs
             }
         }
 
@@ -576,6 +581,9 @@ namespace SE.Runtime.UI
                 case "Controls":
                     InputFacade.ResetBindings();
                     ButtonHotkeys.ClearAll();   // button keys are all custom: none by default
+                    break;
+                case "Server":
+                    ServerDefaults();   // SettingsView.Server.cs
                     break;
             }
             Select(tab);

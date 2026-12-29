@@ -125,3 +125,12 @@ export { server, manager };
 
 // the desktop edition asks over IPC (Windows children get no SIGTERM): save matches, then exit
 process.on('message', (m) => { if (m && m.t === 'shutdown') shutdown(); });
+
+// a server hosted from the game's Settings (Unity LocalServerHost) gets the game's process id: if the game is gone (it
+// crashed or was killed without stopping its server), save the matches and exit instead of running on unseen
+const PARENT = +process.env.SE_PARENT_PID || 0;
+if (PARENT > 0) {
+  const watch = setInterval(() => {
+    try { process.kill(PARENT, 0); } catch (e) { if (e.code === 'ESRCH') { clearInterval(watch); log.info('the hosting game has exited'); shutdown(); } }
+  }, 2000).unref();
+}

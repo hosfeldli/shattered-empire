@@ -71,6 +71,8 @@ namespace SE.Runtime.App
         {
             if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri)
                 || (uri.Scheme != "ws" && uri.Scheme != "wss") || !string.IsNullOrEmpty(uri.UserInfo)) return PublicServer;
+            // aabal (host your own server): this PC's own hosted server (Settings › Server) is reached over loopback in any build
+            if (uri.IsLoopback && LocalServerHost.Running && uri.Port == LocalServerHost.Port) return uri.AbsoluteUri;
             return uri.IsLoopback && !allowLoopback ? PublicServer : uri.AbsoluteUri;
         }
     }
