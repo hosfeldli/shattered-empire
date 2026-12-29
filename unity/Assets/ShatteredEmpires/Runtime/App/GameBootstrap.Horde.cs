@@ -864,14 +864,48 @@ namespace SE.Runtime.App
             // and a turret's projector throws a heavier jet than a trooper's wand, heavier at each level
             int flameLevel = turret && session.Structures.Buildings.TryGetValue(e.Shooter, out var flameTurret) ? Mathf.Clamp(flameTurret.Level, 1, 3) : 0;
             float flameReach = turret ? (flameLevel >= 2 ? 2.85f : 2.45f) : 2.55f, flameBulk = turret ? 1.1f + .15f * flameLevel : 1f;
+            // fb/firelook: a turret's jet leaves the nozzle along the barrel as drawn (the head may still be slewing round)
+            if (turret && !SE.Runtime.PerfFlags.OffFlameSpread && city.TryMuzzleAsDrawn(e.Shooter, target, out var drawnMuzzle, out float barrel))
+            {
+                float dist = math.min(math.length(new float2(world.Grid.DxWrap(drawnMuzzle.x, target.x), target.z - drawnMuzzle.z)), flameReach);
+                muzzle = drawnMuzzle;
+                target = new float3(muzzle.x + math.sin(barrel) * dist, target.y, muzzle.z + math.cos(barrel) * dist);
+            }
             if (men == 0) fx.FlamerJet(turret ? muzzle : muzzle + new float3(0, -.02f, 0), target, turret ? flamerCone * .8f : flamerCone, turret ? 1.25f : 1.1f, true, flameReach, flameBulk);
+            // fb/firelook (2026-12-29, user: "make sure they only leave the direction the unit is facing and from the actual
+            // unit"): each stream leaves the man's own wand and runs along the way he faces (the renderer turns a flame trooper
+            // to his target), reaching as far as the target. A man still turning (more than ~55 degrees off) holds his fire this
+            // volley; if every man is, the best-facing one fires, but never sideways or behind him. -perf-off flamespread: the old
+            // streams straight at the target.
+            bool spreadOn = !SE.Runtime.PerfFlags.OffFlameSpread;
+            int lead = -1; float bestDot = -2f;
+            for (int m = 0; m < men && spreadOn; m++)
+            {
+                var foot = wandBuf[m].xyz;
+                var toT = math.normalizesafe(new float3(target.x - foot.x, 0, target.z - foot.z), new float3(0, 0, 1));
+                float dot = math.dot(toT, new float3(math.sin(wandBuf[m].w), 0, math.cos(wandBuf[m].w)));
+                if (dot > bestDot) { bestDot = dot; lead = m; }
+            }
+            bool fired = false;
             for (int m = 0; m < men; m++)
             {
                 var foot = wandBuf[m].xyz;
-                var aim = math.normalizesafe(new float3(target.x - foot.x, 0, target.z - foot.z), new float3(0, 0, 1));
-                var wand = foot + aim * .028f + new float3(0, .03f, 0);
+                var toTarget = new float3(target.x - foot.x, 0, target.z - foot.z);
+                var aim = math.normalizesafe(toTarget, new float3(0, 0, 1));
                 var at = target + new float3(aim.z, 0, -aim.x) * ((m - (men - 1) * .5f) * .07f);   // each man's stream lands beside the last
-                fx.FlamerJet(wand, at, flamerCone, 1.1f, m == 0, flameReach, m == 0 ? .85f : .7f);
+                if (spreadOn)
+                {
+                    var facingDir = new float3(math.sin(wandBuf[m].w), 0, math.cos(wandBuf[m].w));
+                    float dot = math.dot(aim, facingDir);
+                    if (dot < .57f && !(m == lead && dot > 0f)) continue;   // turning toward it still (or facing away): no stream
+                    if (dot < .57f && fired) continue;
+                    aim = facingDir;
+                    float reach = math.min(math.length(toTarget), flameReach);
+                    at = foot + aim * reach; at.y = target.y;
+                }
+                var wand = foot + aim * .028f + new float3(0, .03f, 0);
+                fx.FlamerJet(wand, at, flamerCone, 1.1f, !fired, flameReach, !fired ? .85f : .7f);
+                fired = true;
             }
             if (!turret)
             {

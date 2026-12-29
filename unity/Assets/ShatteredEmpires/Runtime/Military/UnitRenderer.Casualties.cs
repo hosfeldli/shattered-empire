@@ -201,7 +201,7 @@ namespace SE.Runtime.Military
                 float a = Trait(id * 13 + f, 42) * Tau, r = .03f + .08f * Trait(id * 13 + f, 43);
                 x = squad.x + math.sin(a) * r; z = squad.z + math.cos(a) * r;
             }
-            var torso = ManTorso(torsoOf[s], s < menEquip.Length ? menEquip[s] : 0, f);
+            var torso = ManTorso(torsoOf[s], s < menEquip.Length ? menEquip[s] : 0, f, false, Math.Max(1, Math.Min(MaxFigures, (int)menMax[s])));   // fb/firelook: the spread flame men
             AddBody(new float3(x, 0, z), head, fromFrame, stance, variant, hasFrom, from, at, epoch, torso, owner, id, f);
         }
 
