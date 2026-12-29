@@ -52,6 +52,18 @@ test('strainsFor: none before a strain\'s wave or without a nest; more with nest
   assert.ok(S.strainsFor(h, 80, 9)[0] <= S.STRAINS.brute.max && S.strainsFor(h, 80, 9)[1] <= S.STRAINS.spitter.max, 'capped');
 });
 
+test('strainsFor: every strain is introduced by wave 6, one specimen before it comes in numbers (fb/tidemass)', () => {
+  const g = create(), h = g.horde;
+  const K = { brute: 0, spitter: 1, bulwark: 2, delver: 3, swarm: 4 };
+  const firstWave = (k) => { for (let w = 1; w <= 12; w++) if (S.strainsFor(h, w, 3)[K[k]] > 0) return w; return 99; };
+  for (const k of Object.keys(K)) assert.ok(firstWave(k) <= 6, k + ' by wave 6 (first at ' + firstWave(k) + ')');
+  assert.equal(S.strainsFor(h, 4, 3)[K.spitter], 1, 'a single spitter on its introduction, whatever the nests');
+  assert.equal(S.strainsFor(h, 5, 3)[K.bulwark], 1, 'a single bulwark');
+  assert.equal(S.strainsFor(h, 6, 3)[K.delver], 1, 'a single delver');
+  assert.ok(S.strainsFor(h, 6, 3)[K.spitter] > 1, 'spitters in numbers from their full wave');
+  assert.deepEqual(S.strainsFor(h, 5, 0), [0, 0, 0, 0, 0], 'still none without a nest');
+});
+
 test('beats: a wave builds from a vanguard through the main body to the crest; early waves come as one body', () => {
   const count = 10, window = 12;
   const beats = [], times = [];
