@@ -174,6 +174,14 @@ namespace SE.Runtime.App
         void CorruptionFrame(MireField f, float dt)
         {
             mireCorruption ??= new MireCorruption();
+            if (!wildsRead && f.N > 0)
+            {
+                // blightmaps (2026-12-29): a generated Blight world's wilds (server defs.BLIGHT_WILDS: two hexes a byte, 0..15)
+                wildsRead = true;
+                var wilds = DecodeWilds(session?.Welcome?.Defs?["BLIGHT_WILDS"], f.N);
+                mireCorruption.SetFloor(wilds);
+                if (wilds != null) { int lit = 0; foreach (byte b in wilds) if (b > 0) lit++; Debug.Log($"Blight wilds: {lit} of {f.N} hexes"); }
+            }
             mireCorruption.AfterOnly = MireBodies.CrowdOn;   // fb/tidemass: no stain under the crowd itself, a faint grey where it has been
             mireCorruption.Update(f, dt, !SE.Runtime.PerfFlags.OffCorruption);
         }
@@ -279,10 +287,24 @@ namespace SE.Runtime.App
             return between && !s.IsOutbreak && s.Countdown > 15 && !SE.Runtime.PerfFlags.OffBlightAudio;
         }
 
+        bool wildsRead;
+
+        /// <summary>defs.BLIGHT_WILDS (base64, hex t in the low nibble of byte t/2 when t is even) as one byte a hex; null: none.</summary>
+        static byte[] DecodeWilds(Newtonsoft.Json.Linq.JToken token, int n)
+        {
+            if (token == null || token.Type != Newtonsoft.Json.Linq.JTokenType.String) return null;
+            byte[] packed;
+            try { packed = System.Convert.FromBase64String((string)token); } catch (System.FormatException) { return null; }
+            if (packed.Length < (n + 1) / 2) return null;
+            var lv = new byte[n];
+            for (int t = 0; t < n; t++) lv[t] = (byte)(((t & 1) == 0 ? packed[t >> 1] & 15 : packed[t >> 1] >> 4) * 17);
+            return lv;
+        }
+
         /// <summary>A new match (or none): no corruption, no flares, a clear sky, no queued cue.</summary>
         void ResetBlightAtmo()
         {
-            mireCorruption?.Clear(); blightNight?.Clear();
+            mireCorruption?.Clear(); blightNight?.Clear(); wildsRead = false;
             nightBlend = arrivalBlend = massShade = 0f; arrivalCued = -1;
             frontHeat = 0f; frontCount = frontNext = 0; hazeBudget = 0f;
             if (atmosphere != null) atmosphere.BlightSky = atmosphere.Night = atmosphere.MassShade = atmosphere.FlareLight = 0f;

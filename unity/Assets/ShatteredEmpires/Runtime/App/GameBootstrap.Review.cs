@@ -66,6 +66,15 @@ namespace SE.Runtime.App
                     frames.Add(("06_strategic", battle, 85));
                     frames.Add(("07_battlefield_aftermath", battle, 8));
                 }
+                // blightmaps (2026-12-29): -review-far <distance> adds overviews of the whole map from over its centre
+                if (opts.Has("review-far"))
+                {
+                    int mid = (g.H / 2) * g.W + g.W / 2;
+                    var centre = new Vector3(g.CenterX(mid), 0, g.CenterZ(mid));
+                    float far = opts.Float("review-far", 160f);
+                    frames.Add(("10_overview_far", centre, far));
+                    frames.Add(("10b_overview_mid", centre, far * .55f));
+                }
                 foreach (var id in session.Units.SlotOf.Keys) if (session.Units.TryGet(id, out var unit) && session.Units.Types.Name(unit.TypeIndex) == "tank" && units.TryGetPosition(session.Units, id, out var armor))
                 { frames.Insert(3, ("03b_armor_detail", new Vector3(armor.x, 0, armor.y), 2.8f)); break; }
                 foreach (var id in session.Units.SlotOf.Keys) if (session.Units.TryGet(id, out var unit) && session.Units.Types.Name(unit.TypeIndex) == "rifle_squad" && units.TryGetPosition(session.Units, id, out var infantry))
