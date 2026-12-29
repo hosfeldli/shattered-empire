@@ -142,6 +142,12 @@ test('roadBuild: quality and bridge type in the preview, the build and the snaps
   // a click away from any river is refused with its reason
   const dry = g.command(0, { c: 'roadBuild', points: [centerOf(p.area.at(2, 2))], crossing: true, preview: true });
   assert.equal(dry.code, 'crossing');
+  // rcpolish: a zero-length road (both clicks on one spot) asks for a second point, never 'already has a road'
+  for (const preview of [true, false]) {
+    const once = g.command(0, { c: 'roadBuild', points: [from, { ...from }], preview });
+    assert.equal(once.code, 'single');
+    assert.match(once.error, /second point/);
+  }
   // build a trestle crossing and finish it
   const built = g.command(0, { c: 'roadBuild', points: [from, to], quality: 'gravel', bridge: 'trestle' });
   assert.ok(!built.error, built.error);
