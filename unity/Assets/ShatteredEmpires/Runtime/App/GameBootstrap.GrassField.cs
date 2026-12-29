@@ -37,7 +37,7 @@ namespace SE.Runtime.App
             if (!GrassField.Supported || terrain == null || rts == null || rts.Cam == null || session == null) return;
             var world = session.World;
             if (!world.Ready) return;
-            grassField ??= new GrassField { DebugTrample = opts.Has("grass-debug") };
+            grassField ??= new GrassField { DebugTrample = opts.Has("grass-debug"), DebugSnow = opts.Has("grass-debug-snow") };
             var g = grassField;
             if (sun != null) g.SunDir = -sun.transform.forward;
             g.Density = grassDensity;

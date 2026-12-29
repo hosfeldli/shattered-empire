@@ -274,7 +274,8 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         float thresh = lerp(.80, .26, snowW);
         lieSnow = smoothstep(thresh - .05, thresh + .07, field) * saturate(1.0 - slope * 2.4);
         lieSnow = saturate(lieSnow * smoothstep(.0, .25, snowW));
-        dens *= (1.0 - lieSnow) * (1.0 - snowW * .5);
+        // (half the terrain's snow already reads white: the stalks give way well before it lies full)
+        dens *= (1.0 - smoothstep(.12, .50, lieSnow)) * (1.0 - snowW * .5);
     }
     dens *= 1.0 - smoothstep(.45, .70, dot(palette, float3(.3, .5, .2)));   // ground the map already paints white (snowfields, ice): no straw on it
     float wxSnow = SE_WeatherSnow(xz, n.y);
@@ -455,7 +456,8 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
     bcol *= 1.0 + (sheen - .3) * .16 * tk;
     // trodden: pressed blades show their paler, bruised sides
     bcol = lerp(bcol, bcol * float3(1.34, 1.28, .94), saturate(flat * 1.3) * .90);
-    if (_Diag > 1.5) bcol = lerp(bcol, float3(1, 0, 1), saturate(flat));   // -grass-debug: trampled blades magenta
+    if (_Diag > 2.5) bcol = float3(saturate(snowW), saturate(lieSnow), saturate(wxSnow * 4.0));   // -grass-debug snow: biome snow, its lie, weather snow
+    else if (_Diag > 1.5) bcol = lerp(bcol, float3(1, 0, 1), saturate(flat));   // -grass-debug: trampled blades magenta
     float lum = dot(bcol, float3(.30, .59, .11));
     if (_Look.x > 1.5 && _Look.x < 2.5) bcol = lerp(bcol, lum * float3(1.12, 1.0, .72), .40);       // winter straw
     else if (_Look.x > .5 && _Look.x < 1.5) bcol = lerp(bcol, lum * float3(1.18, 1.0, .58), .22);   // autumn grass

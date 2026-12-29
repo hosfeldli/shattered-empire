@@ -94,6 +94,8 @@ namespace SE.Runtime.Rendering
         public bool Diag;
         /// <summary>-grass-debug: trampled blades drawn magenta.</summary>
         public bool DebugTrample;
+        /// <summary>-grass-debug-snow: blades coloured by the snow weights (r biome snow, g its lie, b weather snow).</summary>
+        public bool DebugSnow;
         public int StampsLast { get; private set; }
         /// <summary>Main-thread ms the tile quadtree took (smoothed).</summary>
         public float MsTiles { get; private set; }
@@ -414,7 +416,7 @@ namespace SE.Runtime.Rendering
             cs.SetVectorArray(LodArgsId, lodArgs);
             cs.SetVector(CapsId, new Vector4(Caps[0], Caps[1], Caps[2], 0));
             cs.SetVector(BasesId, new Vector4(0, Caps[0], Caps[0] + Caps[1], 0));
-            cs.SetFloat(DiagId, DebugTrample ? 2f : Diag ? 1f : 0f);
+            cs.SetFloat(DiagId, DebugSnow ? 3f : DebugTrample ? 2f : Diag ? 1f : 0f);
             cs.SetBuffer(kClear, ArgsId, args);
             cs.SetBuffer(kClear, CountsId, counts);
             cs.Dispatch(kClear, 1, 1, 1);
