@@ -81,11 +81,7 @@ namespace SE.Runtime.Effects
                 var top = new float3(at.x, groundY + .06f + .09f * upright, at.z);
                 var v = Wind * .08f + new float3((R() - .5f) * .03f, .12f + R() * .08f, (R() - .5f) * .03f);
                 float a = .2f * (.35f + .65f * burn);
-                if (full && Intensity >= .7f && !PerfFlags.OffExplosionFx)
-                    EmitBlast(top, v, .05f + .03f * R(), .08f, 1.6f + R(), FlameSootFoot * .7f + g, FlameSootTop * .8f + g, a, .3f * burn, .45f, .05f,
-                        24f + R() * 10f, false, .5f, groundY - .05f);
-                else
-                    Emit(top, v, .04f, .07f, 1.4f + R(), FlameSootFoot + g, FlameSootTop + g, a * .8f, false, 0, .45f, .05f);
+                FireSmoke6(top, v, .04f + .02f * R(), .07f, 1.5f + R(), FlameSootFoot * .7f + g, FlameSootTop * .8f + g, a, .45f, .05f, .7f * burn, groundY);
             }
             // the smoulder after: a lingering ember on the black body now and then
             if (burn < .5f && life < 14f && R() < dt * 1.5f)

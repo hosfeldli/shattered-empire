@@ -233,8 +233,8 @@ namespace SE.Runtime.Effects
                 float g = R() * .05f, k = 1f + wide * .5f;
                 // a narrow, fast-rising column that spreads only high up (a broad dark mass over the fire cost fill and hid the map)
                 var v = Wind * (.2f + R() * .08f) + new float3((R() - .5f) * .04f, .65f + .25f * strength + R() * .12f, (R() - .5f) * .04f);
-                Emit(at, v, (.16f + .12f * strength) * k, (.5f + .5f * strength) * k, 6f + R() * 2.5f, SmokeFoot + g, SmokeTop + g,
-                    (.16f + .1f * strength) * (.75f + .25f * wide), false, 0, .15f, .06f);
+                FireSmoke6(at, v, (.16f + .12f * strength) * k, (.5f + .5f * strength) * k, 6f + R() * 2.5f, SmokeFoot + g, SmokeTop + g,
+                    (.16f + .1f * strength) * (.75f + .25f * wide), .15f, .06f, .3f * strength, at.y - .5f);   // fb/firelook: six-way lit
             }
         }
 
@@ -459,8 +459,8 @@ namespace SE.Runtime.Effects
                 if (level > .6f && R() < .15f * level)
                 {
                     var at = p + new float3((R() - .5f) * 1f, .3f + R() * .25f, (R() - .5f) * 1f);
-                    Emit(at, Wind * .14f + new float3(0, .2f + R() * .1f, 0), .13f + R() * .08f, .45f + R() * .35f, 2.4f + R() * 1.4f,
-                        SmokeFoot, new float3(.30f, .29f, .28f), .42f * (1f - .6f * FireFar), false, 0, .4f, .1f);
+                    FireSmoke6(at, Wind * .14f + new float3(0, .2f + R() * .1f, 0), .13f + R() * .08f, .45f + R() * .35f, 2.4f + R() * 1.4f,
+                        SmokeFoot, new float3(.30f, .29f, .28f), .42f * (1f - .6f * FireFar), .4f, .1f, .8f * level, GroundOr(at));   // fb/firelook: six-way lit
                     spent++;
                 }
                 // heat shimmer over the strongest hexes
@@ -483,15 +483,16 @@ namespace SE.Runtime.Effects
             {
                 if (far > .5f || R() > .25f) return;
                 var w = p + new float3((R() - .5f) * .8f, .15f, (R() - .5f) * .8f);
-                Emit(w, Wind * .12f + new float3(0, .18f, 0), .08f, .18f, 2f + R(), new float3(.26f, .25f, .24f), SmokeTop, .12f, false, 0, .5f, .05f);
+                FireSmoke6(w, Wind * .12f + new float3(0, .18f, 0), .08f, .18f, 2f + R(), new float3(.26f, .25f, .24f), SmokeTop, .12f, .5f, .05f, .2f, p.y);   // fb/firelook
                 return;
             }
             if (R() > (.4f + .6f * level) * math.lerp(1f, .35f, far)) return;
             var at = p + new float3((R() - .5f) * .45f, .4f + R() * .15f, (R() - .5f) * .45f);
             float alpha = (.30f + .12f * level) * math.lerp(1f, .3f, far);
             var foot = math.lerp(SmokeFoot, new float3(.30f, .29f, .28f), far);
-            Emit(at, Wind * (.16f + R() * .08f) + new float3(0, .5f + R() * .2f * level, 0), .16f + .10f * level, (.45f + level * .45f) * math.lerp(1f, .8f, far),
-                (3.2f + R() * 2f) * math.lerp(1f, .7f, far), foot + g, SmokeTop + g, alpha, false, 0, .3f, .12f);
+            // fb/firelook: six-way lit, its foot glowing over the fire; born narrower (the low column stays thin near the ground)
+            FireSmoke6(at, Wind * (.16f + R() * .08f) + new float3(0, .5f + R() * .2f * level, 0), (.16f + .10f * level) * (PerfFlags.OffFireSmoke6 ? 1f : .7f), (.45f + level * .45f) * math.lerp(1f, .8f, far),
+                (3.2f + R() * 2f) * math.lerp(1f, .7f, far), foot + g, SmokeTop + g, alpha, .3f, .12f, .65f * level * (1f - far), p.y);
         }
 
         // ground that burnt out a moment ago: faint wisps and ember glints, near the view only
@@ -515,8 +516,8 @@ namespace SE.Runtime.Effects
                 if (R() < .35f * s)
                 {
                     float g = R() * .05f;
-                    Emit(at + new float3(0, .03f, 0), Wind * .07f + new float3(0, .1f + R() * .06f, 0), .05f + R() * .03f, .22f + R() * .15f, 2.5f + R() * 1.5f,
-                        new float3(.24f + g, .23f + g, .22f + g), new float3(.46f, .45f, .43f), .14f * s, false, 0, .6f, .04f);
+                    FireSmoke6(at + new float3(0, .03f, 0), Wind * .07f + new float3(0, .1f + R() * .06f, 0), .05f + R() * .03f, .22f + R() * .15f, 2.5f + R() * 1.5f,
+                        new float3(.24f + g, .23f + g, .22f + g), new float3(.46f, .45f, .43f), .14f * s, .6f, .04f, .12f * s, at.y);   // fb/firelook
                 }
                 if (R() < .12f * s)   // a rare tiny glint, mostly hidden in the ash
                     Emit(at + new float3(0, .005f, 0), new float3(0, .008f, 0), .007f + R() * .007f, 0, .4f + R() * .5f,
