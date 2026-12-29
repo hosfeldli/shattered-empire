@@ -74,6 +74,7 @@ wormHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, 
 import { spireHooks, spireStep, spireWire } from './mireSpires.js';
 // the Mire's moves (miremoves, 2026-12-22, mireMoves.js): flank surges, breach piles, tendril lunges, tar volleys
 import { movesHooks, movesPlan, movesStep, movesWire } from './mireMoves.js';
+import { tideNotify } from './tideNotices.js';   // fb/tidemass: the Tide's alerts are silent
 movesHooks(wound);
 strainHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, bh, true), wound);
 spireHooks((game, h, type, n, x, z, bh) => spawnCreature(game, h, type, n, x, z, h.wave, bh, true), wound);
@@ -461,7 +462,7 @@ function phaseStep(game, h, time) {
       const text = relief ? `The last stand begins in 10 seconds. Hold for ${Math.round(BLIGHT_MODES.survival.reliefSeconds / 60)} minutes and the relief column reaches you.${via}`
         : fin ? `The Tide comes in 10 seconds. Hold this last wave and the line is yours.${via}` : `Wave ${next}${h.final ? ` of ${h.final}` : ''} in 10 seconds.${via}${h.night ? ' Night is falling.' : ''}${mutNames((h.mu | 0) | (h.mod | 0)).map((n) => ` ${n}.`).join('')}`;
       const gate = h.next.length ? h.lanes[h.next[0]] : null, tile = gate ? tileAt(gate.gx, gate.gz) : undefined;
-      for (const c of livePlayers(game)) game.notify(c.id, text, { kind: 'warning', level: 'major', title: relief ? 'The last stand' : fin ? 'The Tide' : `${ENEMY_NAME} stirs`, ...(tile >= 0 && { tile }) });
+      for (const c of livePlayers(game)) tideNotify(game, c.id, text, { kind: 'warning', level: 'major', title: relief ? 'The last stand' : fin ? 'The Tide' : `${ENEMY_NAME} stirs`, ...(tile >= 0 && { tile }) });
     }
     if (time >= h.phaseEnd) {
       // Outbreak: the hives erupt first, and their first creatures come 40 s later
@@ -619,12 +620,12 @@ function startWave(game, h, time) {
   const muts = mutNames((h.mc | 0) | (h.mod | 0));
   const text = `${head}: ${h.waveTotal.toLocaleString('en-US')} creatures${boss}${strains}${where ? h.lanes.length ? ` through ${where}` : ` from the ${where}` : ''}.${muts.length ? ` Mutation: ${muts.join(', ')}.` : ''}`;
   if (h.mode === 'outbreak') {
-    for (const c of live) game.notify(c.id, `${ENEMY_NAME} is on the move${where ? ` from the ${where}` : ''}.`, { kind: 'warning', level: 'major', title: `${MODE_NAME} outbreak` });
+    for (const c of live) tideNotify(game, c.id, `${ENEMY_NAME} is on the move${where ? ` from the ${where}` : ''}.`, { kind: 'warning', level: 'major', title: `${MODE_NAME} outbreak` });
   } else {
     const gate = h.lanes.length && h.cur.length ? h.lanes[h.cur[0]] : null, tile = gate ? tileAt(gate.gx, gate.gz) : -1;
-    for (const c of live) game.notify(c.id, relief ? `${text} Hold for ${Math.round(h.waveLimit / 60)} minutes: the relief column is on its way.` : text, { kind: 'war', level: 'critical', title: head, ...(tile >= 0 && { tile }) });
+    for (const c of live) tideNotify(game, c.id, relief ? `${text} Hold for ${Math.round(h.waveLimit / 60)} minutes: the relief column is on its way.` : text, { kind: 'war', level: 'critical', title: head, ...(tile >= 0 && { tile }) });
   }
-  if (h.final && !tide && h.final - h.wave <= 3) for (const c of live) game.notify(c.id, `${h.final - h.wave} wave${h.final - h.wave === 1 ? '' : 's'} until ${h.mode === 'survival' ? 'the last stand' : 'The Tide'}.`, { kind: 'info', level: 'minor' });
+  if (h.final && !tide && h.final - h.wave <= 3) for (const c of live) tideNotify(game, c.id, `${h.final - h.wave} wave${h.final - h.wave === 1 ? '' : 's'} until ${h.mode === 'survival' ? 'the last stand' : 'The Tide'}.`, { kind: 'info', level: 'minor' });
 }
 
 /**
@@ -712,7 +713,7 @@ function endWave(game, h, time, cleared) {
       const L = h.lanes[i];
       if (L.opens !== h.wave + 1 || h.wave + 1 <= 1) continue;
       const tile = tileAt(L.gx, L.gz);
-      for (const c of live) game.notify(c.id, `${ENEMY_NAME} has found ${L.name}. Fortify it: the next wave comes through it.`, { kind: 'warning', level: 'critical', title: 'A new way in', ...(tile >= 0 && { tile }) });
+      for (const c of live) tideNotify(game, c.id, `${ENEMY_NAME} has found ${L.name}. Fortify it: the next wave comes through it.`, { kind: 'warning', level: 'critical', title: 'A new way in', ...(tile >= 0 && { tile }) });
     }
     offerRewards(game, h);   // blightally: pick one of three (hordeRewards.js)
   } else if (h.lanes.length) h.next = pickLanes(game, h, h.wave + 1);
@@ -836,7 +837,7 @@ function spawnGroups(game, h, time) {
       const tile = tileAt(g.x, g.z);
       emit(game, { k: 'horde', o: 'tremor', a: tile, b: tile, bx: r3(g.x), bz: r3(g.z), d: g.units.length });
       for (const c of livePlayers(game)) if (g.team < 0 || c.team === g.team)
-        game.notify(c.id, 'The ground is moving near your lines. Something is tunnelling up.', { kind: 'warning', level: 'major', tile, title: 'Tremors' });
+        tideNotify(game, c.id, 'The ground is moving near your lines. Something is tunnelling up.', { kind: 'warning', level: 'major', tile, title: 'Tremors' });
     }
     if (time < g.at) continue;
     // never on top of the players: a group whose point is held moves to a clear one (lane maps: further out in its
@@ -862,7 +863,7 @@ function spawnGroups(game, h, time) {
         emit(game, { k: 'horde', o: 'flank', a: tile, b: tile, bx: r3(g.x), bz: r3(g.z), d: g.ln });
         const name = g.ln >= 0 ? h.lanes[g.ln]?.name : '';
         for (const c of livePlayers(game)) if (g.team < 0 || c.team === g.team)
-          game.notify(c.id, `Part of ${ENEMY_LOWER} is coming round${name ? ` through ${name}` : ' on your flank'}. Move a reserve to meet it.`, { kind: 'warning', level: 'critical', title: 'Flank', ...(tile >= 0 && { tile }) });
+          tideNotify(game, c.id, `Part of ${ENEMY_LOWER} is coming round${name ? ` through ${name}` : ' on your flank'}. Move a reserve to meet it.`, { kind: 'warning', level: 'critical', title: 'Flank', ...(tile >= 0 && { tile }) });
       }
     }
     if (!g.units.length) { h.groups.splice(i, 1); i--; }
@@ -1062,7 +1063,7 @@ function growHive(game, h, initial) {
   const u = spawnCreature(game, h, 'blight_hive', 0, p.x, p.z, 0);
   h.hives.push({ id: u.id, x: r3(p.x), z: r3(p.z), tile: t, r: HORDE.blightRadius.start, born: r2(game.time), lane: ln });
   emit(game, { k: 'horde', o: 'hive', a: t, b: t, s: u.id, bx: r3(p.x), bz: r3(p.z) });
-  if (!initial) for (const c of livePlayers(game)) game.notify(c.id, `A new ${HIVE_NAME} has erupted. Burn it before the rot spreads.`, { kind: 'warning', level: 'major', tile: t, title: 'New hive' });
+  if (!initial) for (const c of livePlayers(game)) tideNotify(game, c.id, `A new ${HIVE_NAME} has erupted. Burn it before the rot spreads.`, { kind: 'warning', level: 'major', tile: t, title: 'New hive' });
   refreshBlight(game, h);
   return u;
 }
@@ -1084,7 +1085,7 @@ function growHeart(game, h) {
 function eruptOutbreak(game, h) {
   const n = BLIGHT_MODES.outbreak[h.outbreak].hives;
   for (let i = 0; i < n; i++) growHive(game, h, true);
-  for (const c of livePlayers(game)) game.notify(c.id, `${ENEMY_NAME} has broken out of the ground. Its hives will send creatures at whoever is nearest. Burn them for a payout.`,
+  for (const c of livePlayers(game)) tideNotify(game, c.id, `${ENEMY_NAME} has broken out of the ground. Its hives will send creatures at whoever is nearest. Burn them for a payout.`,
     { kind: 'warning', level: 'critical', title: `${MODE_NAME} outbreak` });
 }
 
@@ -1148,7 +1149,7 @@ function retaliate(game, h, time) {
     const s = src[g % src.length];
     h.groups.push({ at: r2(time + 2 + g * 1.5), kind: 'hive', hive: s.hive || 0, x: s.x, z: s.z, lane: g % 3, ln: s.ln ?? -1, team: -1, units: roster.slice(g * size, (g + 1) * size) });
   }
-  for (const c of livePlayers(game)) game.notify(c.id, 'The other hives shriek. Retaliation is coming.', { kind: 'warning', level: 'major', title: 'Retaliation' });
+  for (const c of livePlayers(game)) tideNotify(game, c.id, 'The other hives shriek. Retaliation is coming.', { kind: 'warning', level: 'major', title: 'Retaliation' });
 }
 
 function burner(game, h, u) {
@@ -1185,7 +1186,7 @@ function heartStep(game, h) {
     const at = r2(game.time + 1), n0 = h.worms.length;
     wormPlan(game, h, [{ x: u.x, z: u.z, team: -1 }], at);
     if (h.worms.length > n0) h.groups.push({ at, kind: 'hive', hive: u.id, x: u.x, z: u.z, boss: 1, lane: 0, ln, team: -1, units: [[MIRE_TYPE, wormMass()]], worm: h.worms[n0].id });
-    for (const c of livePlayers(game)) game.notify(c.id, 'The Heart convulses and spews out a worm of tar.', { kind: 'war', level: 'critical', title: 'The Heart bleeds' });
+    for (const c of livePlayers(game)) tideNotify(game, c.id, 'The Heart convulses and spews out a worm of tar.', { kind: 'war', level: 'critical', title: 'The Heart bleeds' });
   }
 }
 
@@ -1207,7 +1208,7 @@ function hiveStep(game, h, time) {
         emit(game, { k: 'horde', o: 'recede', a: v.tile, b: v.tile, bx: r3(v.x), bz: r3(v.z), r: Math.max(0, v.r - 1), ty: 'push' });
         if (!h.pushTold) {
           h.pushTold = 1;
-          for (const c of livePlayers(game)) game.notify(c.id, 'Your troops are pushing back the rot round a hive. The tide runs faster on rot: hold the ground and it shrinks, leave and it grows back. Burn the hive to end it.', { kind: 'info', level: 'minor', title: 'Rot pushed back', tile: v.tile });
+          for (const c of livePlayers(game)) tideNotify(game, c.id, 'Your troops are pushing back the rot round a hive. The tide runs faster on rot: hold the ground and it shrinks, leave and it grows back. Burn the hive to end it.', { kind: 'info', level: 'minor', title: 'Rot pushed back', tile: v.tile });
         }
       }
     } else v.push = 0;

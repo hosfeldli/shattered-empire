@@ -75,7 +75,7 @@ test('beats: a wave builds from a vanguard through the main body to the crest; e
   for (let g = 0; g < count; g++) assert.equal(beatOf(2, g, count, window)[0], 1, 'wave 2: one body');
 });
 
-test('a wave brings strains from its hives only, says so, takes their worth off the mass, and announces its beats', () => {
+test('a wave brings strains from its hives only, takes their worth off the mass, and runs its beats silently', () => {
   const g = create(), h = g.horde;
   const notes = [];
   const notify = g.notify.bind(g);
@@ -91,7 +91,6 @@ test('a wave brings strains from its hives only, says so, takes their worth off 
   const carried0 = carried.map((gr) => gr.st.slice());
   const brutes = carried.reduce((n, gr) => n + gr.st[0], 0), spitters = carried.reduce((n, gr) => n + gr.st[1], 0);
   assert.ok(brutes > 0 && spitters > 0, 'brutes and spitters on wave 7');
-  assert.ok(notes.some((t) => /Wave 7\b.*Brute/.test(t)), 'the wave notice names them');
   assert.ok(h.groups.some((gr) => gr.beat === 0) && h.groups.some((gr) => gr.beat === 2), 'vanguard and crest groups');
   // run until every group has risen: the strains step out of their pools, the first time with a counter notice
   const e0 = g.eventSeq;
@@ -101,7 +100,7 @@ test('a wave brings strains from its hives only, says so, takes their worth off 
   const all = carried0.reduce((n, st) => n + st.reduce((a, b) => a + b, 0), 0), delvers = carried0.reduce((n, st) => n + (st[3] || 0), 0);
   const born = events(g, e0, 'strain').filter((e) => e.ty === 'born').length, dug = events(g, e0, 'strain').filter((e) => e.ty === 'dig').length;
   assert.ok(born >= all - delvers && born + dug <= all, `born ${born}, dug ${dug} of ${all}`);
-  assert.ok(notes.some((t) => t.includes('anti-tank')) && notes.some((t) => t.includes('Outrange')), 'each strain names its counter');
+  assert.ok(!notes.some((t) => /Wave 7\b|anti-tank|Outrange/.test(t)), 'the Tide sends no wave or strain notices');
   const beatsSeen = events(g, e0, 'beat').map((e) => e.d);
   assert.deepEqual(beatsSeen, [1, 2], 'the main body, then the crest');
   assert.ok(S.strainsLeft(h) > 0, 'strains count toward the wave');

@@ -57,6 +57,7 @@ import { dxBetween, tileAt, wrapX, TILE_X, TILE_Z } from './actionNavigation.js'
 import { emit } from './combat.js';
 import { MIRE, isMire, mirePour, mireState } from './mire.js';
 import { EFFECT, MUT, mutOn } from './mireMutations.js';
+import { tideNotify } from './tideNotices.js';   // fb/tidemass: the Tide's alerts are silent
 
 export const STRAIN_KINDS = ['brute', 'spitter', 'bulwark', 'delver', 'swarm'];
 export const STRAIN_TYPES = { brute: 'blight_brute', spitter: 'blight_spitter', bulwark: 'blight_bulwark', delver: 'blight_delver', swarm: 'blight_swarm' };
@@ -193,7 +194,7 @@ function born(game, h, k, x, z, t, hpMul = 1) {
 function announce(game, st, k, t) {
   if (st.seen & BIT[k]) return;
   st.seen |= BIT[k];
-  for (const c of game.civs) if (!c.horde && c.alive) game.notify(c.id, NOTICE[k][1], { kind: 'warning', level: 'major', title: NOTICE[k][0], tile: t });
+  for (const c of game.civs) if (!c.horde && c.alive) tideNotify(game, c.id, NOTICE[k][1], { kind: 'warning', level: 'major', title: NOTICE[k][0], tile: t });
 }
 
 /** A delver digs in at (x, z): it tunnels to the defence's rear (rearTarget), with no unit until it surfaces. */
@@ -384,7 +385,7 @@ function tunnel(game, h, st, s) {
       emit(game, { k: 'horde', o: 'strain', a: s.tile, b: s.tile, s: 0, bx: s.ax, bz: s.az, ty: 'rise', d: 3, f: S.rise });
       const team = game.civs[game.buildings.get(s.tgt)?.owner]?.team;
       for (const c of game.civs) if (!c.horde && c.alive && (team == null || c.team === team))
-        game.notify(c.id, 'A Delver is breaking the surface inside your lines.', { kind: 'warning', level: 'major', title: 'Delver', tile: s.tile });
+        tideNotify(game, c.id, 'A Delver is breaking the surface inside your lines.', { kind: 'warning', level: 'major', title: 'Delver', tile: s.tile });
     }
     return false;
   }
