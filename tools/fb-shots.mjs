@@ -153,6 +153,11 @@ for (const biome of biomes) {
   // sequences), a column out through a city gate, vehicles tilting on a slope, the base without decoration vehicles and an
   // FB-SHOTS exitperf A/B of the hull tilt and gates in a big army ('fbexit', group 'unitexit'). Before: --perf-off=unitexit
   if (arg('scenario', '') === 'exit') args.push('-battle', 'fbexit', '-fb-only', 'unitexit');
+  // --scenario=terrainlook (fb/terrainlook, 2026-12-28): the relief at the command camera (add --map=medium: the default sandbox
+  // is the legacy 64-hex world) with an FB-SHOTS tlperf A/B of the relief shading, then each vehicle of the 'fbveh' row beside
+  // its wreck ('fbveh', group 'terrainlook', about 2 minutes). Before: --perf-off=relief,unitwrecks. The main menu's wrecks:
+  // run the player alone with -tl-menu <dir>.
+  if (arg('scenario', '') === 'terrainlook') args.push('-battle', 'fbveh', '-fb-only', 'terrainlook');
   if (biome) args.push(...(arg('scenario', '') === 'roads' || arg('scenario', '') === 'base' ? [] : ['-battle', 'fbref']), '-biome', biome);
   // --perf-off=a,b: feature switches (PerfFlags.ParseOff), e.g. mirepile for the Mire's piling off (a before shot)
   if (arg('perf-off', '')) args.push('-perf-off', arg('perf-off', ''));

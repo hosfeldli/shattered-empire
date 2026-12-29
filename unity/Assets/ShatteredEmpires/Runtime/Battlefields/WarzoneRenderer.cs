@@ -32,6 +32,8 @@ namespace SE.Runtime.Battlefields
             RubbleConcrete, RubbleBrick, RubbleWall, RubbleSteel, ChunkSlab, ChunkSheet, ChunkGirder, ChunkBeam, ChunkBrick,
             // fb/fxweak (2026-12-25): ground marks with their own textures, drawn under units (WarzoneRenderer.GroundMarks.cs)
             CraterDecal, DustDecal,
+            // fb/terrainlook (2026-12-28): ground vehicle wrecks from the live vehicle models (WarzoneRenderer.UnitWrecks.cs)
+            UnitWreck, UnitWreckLast = UnitWreck + UnitWreckCount - 1,
             Count
         }
         const int FirstTyped = (int)Part.WreckTank, TypedCount = (int)Part.WreckTankHull + 1 - FirstTyped;
@@ -76,11 +78,13 @@ namespace SE.Runtime.Battlefields
             }
             LoadRubble(meshes);
             LoadMarks(meshes);
+            LoadUnitWrecks(meshes);
             for (int i = 0; i < batches.Length; i++)
                 batches[i] = new InstanceBatch(meshes[i], RenderResources.Instanced, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), GpuCull = true };   // client-perf: compute-culled (map-wide bounds)
             for (int k = 0; k < TypedCount; k++)
                 if (typedLod[k] != null) { batches[FirstTyped + k].Lods = new[] { typedLod[k] }; batches[FirstTyped + k].LodDistances = WreckLodDistances; }
             SetupRubble();
+            SetupUnitWrecks();
             batches[(int)Part.Floor].Shadows = ShadowCastingMode.Off;
             batches[(int)Part.Plank].Shadows = ShadowCastingMode.Off;
             batches[(int)Part.Scorch].Shadows = ShadowCastingMode.Off;
@@ -591,8 +595,11 @@ namespace SE.Runtime.Battlefields
             bool thrown = part == Part.WreckTank && typedReady[(int)Part.WreckTurret - FirstTyped] && (wreckType == "tank" || wreckType == "autonomous_tank")
                 && (w.HasFlags && !PerfFlags.OffRubble ? w.Thrown : Hash(w.Tile * 5 + n, 21) < .25f);
             var hullPart = thrown && typedReady[(int)Part.WreckTankHull - FirstTyped] ? Part.WreckTankHull : part;
-            PlaceWreck(hullPart, air, x, z, wreckYaw, s, burnt, out float y);
-            if (thrown)
+            // fb/terrainlook: a ground vehicle's wreck is its own live model burnt out (WarzoneRenderer.UnitWrecks.cs)
+            bool liveModel = UnitModelWreck(w, n, wreckType, x, z, wreckYaw, out float y);
+            if (liveModel) useTyped = true;   // (its debris: the few small dark fragments of a typed wreck)
+            else PlaceWreck(hullPart, air, x, z, wreckYaw, s, burnt, out y);
+            if (thrown && !liveModel)
             {
                 float ta = Hash(n, w.Tile + 23) * 6.283f, tr = s * (1f + Hash(w.Tile + 3, n) * 2f);
                 float tx = x + Mathf.Sin(ta) * tr, tz = z + Mathf.Cos(ta) * tr;
@@ -684,6 +691,6 @@ namespace SE.Runtime.Battlefields
 
         public void Draw(WrapImages images) { RenderCraterField(images); foreach (var b in batches) b.DrawImages(images); Works.Draw(images); }
 
-        public void Dispose() { Works.Dispose(); foreach (var b in batches) b.Dispose(); foreach (var mesh in ownedMeshes) UnityEngine.Object.Destroy(mesh); if (scorchMaterial != null) UnityEngine.Object.Destroy(scorchMaterial); if (scorchTexture != null) UnityEngine.Object.Destroy(scorchTexture); DisposeMarks(); }
+        public void Dispose() { Works.Dispose(); foreach (var b in batches) b.Dispose(); foreach (var mesh in ownedMeshes) UnityEngine.Object.Destroy(mesh); if (scorchMaterial != null) UnityEngine.Object.Destroy(scorchMaterial); if (scorchTexture != null) UnityEngine.Object.Destroy(scorchTexture); DisposeMarks(); DisposeUnitWrecks(); }
     }
 }

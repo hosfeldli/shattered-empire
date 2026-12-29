@@ -1156,6 +1156,7 @@ namespace SE.Runtime.App
             // fb/citywalls2: a low shot per level, damaged pieces (walls_damage_*), mended pieces in their forms (walls_forms_*),
             // your troops leaving by several gates (walls_exit_*) and the breach's rubble close, low and tactical.
             if (Want("unitexit")) yield return UnitExitShots(dir, Cam, Shot, Settle);   // fb/unitexit (GameBootstrap.UnitExitShots.cs)
+            if (only.Contains(",terrainlook,")) yield return TerrainLookShots(dir, Cam, Shot, Settle);   // fb/terrainlook (GameBootstrap.TerrainLookShots.cs), any staging
             if (Want("walls"))
             {
                 var home = P(fbStage?["home"]);

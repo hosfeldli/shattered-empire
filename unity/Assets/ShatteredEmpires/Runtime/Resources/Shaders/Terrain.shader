@@ -357,7 +357,10 @@ Shader "SE/Terrain"
                 // ground near water stays lush, high rises dry out): deep green hollows, olive middle ground and
                 // straw-yellow dry rises, with smaller olive bands drifting through.
                 half slope = 1.0h - n.y;
-                half dry = smoothstep(.30h, .82h, m1 * .62h + m2 * .38h + ((half)wp.y - .9h) * .18h);
+                // fb/terrainlook (2026-12-28): the lie of the land (Landscape/ReliefField.cs, 0 with -perf-off relief): broad rises dry
+                // toward olive and straw, dales and hollows stay lush, so the hills read by colour from the command camera
+                half2 lie = SE_LieOfLand(wp);
+                half dry = smoothstep(.30h, .82h, m1 * .62h + m2 * .38h + ((half)wp.y - .9h) * .18h + clamp(lie.y, -.4h, .4h) * .60h * (half)_SE_ReliefParams.w);
                 half3 lushT = half3(.88h, 1.04h, .93h), oliveT = half3(1.0h, 1.0h, .84h), dryT = half3(1.14h, 1.05h, .78h);
                 half3 hue = dry < .5h ? lerp(lushT, oliveT, dry * 2.0h) : lerp(oliveT, dryT, dry * 2.0h - 1.0h);
                 hue = lerp(hue, oliveT * half3(.95h, .97h, .97h), smoothstep(.58h, .82h, m3) * .40h);
@@ -760,12 +763,21 @@ Shader "SE/Terrain"
                 // shoreWet still lends the wet sand its glint (below)
                 // surface weather (world: weather pass 2026-12-12, SEWeatherSurface.hlsl): wet darkening by porosity,
                 // puddles in level hollows with rain rings, lying snow; replaces the flat 18 % darkening
+                // fb/terrainlook: hollows hold shade and crests catch the light (paving and the base slab stay even)
+                albedo *= lerp(1.0h, SE_HollowShade(lie), landK * (1.0h - apron * .7h) * (1.0h - townPave * .5h));
                 half3 swN = n;
                 // R28: puddles fill and drain with the slow server wetness (gf.b) and marsh water, not the instant rain
                 SESurfaceWeather sw = SE_SurfaceWeatherPool(albedo, swN, wp, wet, lerp(1.0h, .5h, saturate(steep + district * .3h + townPave * .5h)), 1.0h - steep, saturate(max(gf.b * 1.25h, wetBiome)));
                 n = swN;
                 wet = sw.wet;
 
+                // fb/terrainlook: hillshade. Lowland slopes stay drivable (a few degrees), too gentle for the sun to show from above, so
+                // the light sees the large-scale slope steepened (the material choice above still reads the true slope): sunward
+                // faces brighten and the far sides shade. Strongest at the command zoom, about half close in (the 3D ground and
+                // its shadows read there), fading out on steep ground (cliffs already shade) and on paving.
+                half hs = (half)_SE_ReliefParams.y * landK * (1.0h - apron) * (1.0h - townPave) * (1.0h - smoothstep(.05h, .22h, 1.0h - n.y))
+                    * lerp(.45h, 1.0h, smoothstep(6.0h, 30.0h, (half)camDist));
+                n = normalize(half3(n.x * (1.0h + hs), n.y, n.z * (1.0h + hs)));
                 half relief = lerp(grassLuma, rockLuma, steep);
                 n = SE_Relief(wp, n, relief, .00012h + steep * .00050h);
                 // Ground relief from the filtered gradients: broad hummocks everywhere on land, tussocks on grass and

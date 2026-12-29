@@ -47,9 +47,9 @@ namespace SE.Runtime.Cities
         /// <summary>Diagnostics: sites tracked, sites with their finished look captured, static and dynamic instances.</summary>
         public int BuildSites, BuildCaptured, BuildStatic, BuildDynamic;
 
-        enum Kit { Box, Concrete, Soil, Bay, BayBrace, Net, Fence, Mast, Slew, Hook, DigBase, DigTop, Mixer, Hut, StackA, StackB, StackC, WorkerA, WorkerB, WorkerC, WorkerD, Spoil, Truck, Count }
+        enum Kit { Box, Concrete, Soil, Bay, BayBrace, Net, Fence, Mast, Slew, Hook, DigBase, DigTop, Mixer, Hut, StackA, StackB, StackC, WorkerA, WorkerB, WorkerC, WorkerD, Spoil, Truck, Wheel, Count }
         static readonly string[] KitModels = { null, null, null, "Cn_bay", "Cn_bay_brace", "Cn_net", "Cn_fence", "Cn_mast", "Cn_slew", "Cn_hook", "Cn_dig_base", "Cn_dig_top",
-            "Cn_mixer", "Cn_hut", "Cn_stack_a", "Cn_stack_b", "Cn_stack_c", "Cn_worker_a", "Cn_worker_b", "Cn_worker_c", "Cn_worker_d", "Fw_spoil", "CargoTruck" };
+            "Cn_mixer", "Cn_hut", "Cn_stack_a", "Cn_stack_b", "Cn_stack_c", "Cn_worker_a", "Cn_worker_b", "Cn_worker_c", "Cn_worker_d", "Fw_spoil", "CargoTruck", "Wheel" };
         const float M = 1f / WorldScale.MetresPerUnit;   // kit models are in metres
         const int ItemCode = 1000, HeadCode = 1000000;
         const int Grid = 12;
@@ -140,6 +140,7 @@ namespace SE.Runtime.Cities
                 kitMeshes = new Mesh[(int)Kit.Count];
                 for (int i = 0; i < kitMeshes.Length; i++) kitMeshes[i] = KitModels[i] != null ? ModelLibrary.Get(KitModels[i]) : null;
                 kitMeshes[(int)Kit.Box] = kitMeshes[(int)Kit.Concrete] = kitMeshes[(int)Kit.Soil] = MeshKit.Box;
+                if (kitMeshes[(int)Kit.Wheel] == null) kitMeshes[(int)Kit.Wheel] = MilitaryMeshes.Wheel;   // fb/terrainlook: the units' own wheel
             }
             return kitMeshes[(int)k] ?? MeshKit.Box;
         }
@@ -739,6 +740,29 @@ namespace SE.Runtime.Cities
             => gen.Static.Add((code, InstanceData.TRS(MapSpace.W(mapPos), MapSpace.Yaw(mapYaw), size, new float4(color * genTint, emission))));
         void S(Kit k, float3 mapPos, float mapYaw, float3 size, float3 color, float emission = 0f) => S((int)k, mapPos, mapYaw, size, color, emission);
 
+        /// <summary>
+        /// fb/terrainlook (2026-12-28, user: the site trucks stay only if they are as good as the game's other vehicles): a site
+        /// lorry is the units' cargo truck as they draw it close up: the atlas body with the owner's field-paint markings
+        /// (UnitRenderer.TeamMarking) on its six wheels. The body model has no wheels (the units add them), so the site trucks
+        /// stood on their mudguards, with yellow or grey markings. <c>-perf-off sitetrucks</c>: that old look.
+        /// </summary>
+        void STruck(BuildSite s, float3 at, float mapYaw, float scale, float3 oldColor)
+        {
+            if (PerfFlags.OffSiteTrucks) { S(Kit.Truck, at, mapYaw, new float3(scale), oldColor); return; }
+            float l = math.dot(s.Team, new float3(.3f, .59f, .11f));
+            S(Kit.Truck, at, mapYaw, new float3(scale), math.saturate(math.lerp(new float3(l), s.Team, .34f) * .66f + .04f));
+            math.sincos(mapYaw, out float sn, out float cs);
+            for (int side = -1; side <= 1; side += 2)
+                for (int a = 0; a < 3; a++)
+                {
+                    float ax = side * TruckTrack, az = TruckAxles[a];   // the unit truck's axles (UnitRenderer.AddVehicle, Kind.Truck)
+                    var wheel = new float3(at.x + (ax * cs + az * sn) * scale, at.y + TruckWheelY * scale, at.z + (-ax * sn + az * cs) * scale);
+                    S(Kit.Wheel, wheel, mapYaw, new float3(scale), new float3(.71f, .73f, .70f));
+                }
+        }
+        static readonly float[] TruckAxles = { -.38f, -.01f, .36f };
+        const float TruckTrack = .277f, TruckWheelY = .104f;
+
         /// <summary>fixall: a square beam of width w from map point a to b (a crane boom, a hoist line).</summary>
         void SBeam(float3 a, float3 b, float w, float3 color)
         {
@@ -1026,7 +1050,7 @@ namespace SE.Runtime.Cities
                         float tipY = at.y + .11f;   // just over the head on its line
                         var tip = new float3(s.HeadPivot.x, tipY, s.HeadPivot.z);
                         float tyaw = math.atan2(world.Grid.DxWrap(truck.x, tip.x), tip.z - truck.z);
-                        S(Kit.Truck, truck, tyaw + math.PI, new float3(WorldScale.Vehicle * .85f), new float3(.78f, .62f, .2f));
+                        STruck(s, truck, tyaw + math.PI, WorldScale.Vehicle * .85f, new float3(.78f, .62f, .2f));
                         var foot = truck + new float3(0, .035f, 0);
                         SBeam(foot, tip, .011f, new float3(.82f, .66f, .18f));
                         SBeam(new float3(tip.x, at.y + .045f, tip.z), tip, .0018f, new float3(.2f));
@@ -1141,7 +1165,7 @@ namespace SE.Runtime.Cities
             {
                 if (p < .21f) S(Kit.DigBase, DigAt(s), s.Yaw + math.PI, new float3(M * .85f), CnWhite);
                 if (p >= .13f && p < .3f) S(Kit.Mixer, Lg(s, -hw * .3f, hd + margin + .09f), s.Yaw + math.PI * .5f, new float3(M * .85f), CnWhite);
-                if (p >= .3f && p < .85f && s.Big) S(Kit.Truck, Lg(s, hw * .2f, hd + margin + .1f), s.Yaw - math.PI * .5f, new float3(WorldScale.Vehicle * .85f), new float3(.62f, .63f, .6f));
+                if (p >= .3f && p < .85f && s.Big) STruck(s, Lg(s, hw * .2f, hd + margin + .1f), s.Yaw - math.PI * .5f, WorldScale.Vehicle * .85f, new float3(.62f, .63f, .6f));
             }
             // ---- the tower crane over big sites (its slewing top is animated near the camera)
             if (s.Big && ((!s.Upgrade && p >= .1f && p < .985f) || s.Upgrade))

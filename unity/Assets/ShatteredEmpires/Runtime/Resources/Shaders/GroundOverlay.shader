@@ -123,6 +123,7 @@ Shader "SE/GroundOverlay"
                 half photoVariation = 1.0h;
                 half smoothness = _Gloss;
                 half alpha = 1.0h;
+                half lieShade = 1.0h;   // fb/terrainlook: a country road shares the ground's hollow shade (SE_HollowShade)
                 // base-art 2026-12-13: bits 16/32/64 flag a held base's yard surfaces (SEBaseYard.hlsl); the low bits are the kind
                 uint kind = i.surface & 15u;
                 if ((i.surface & 128u) != 0u)
@@ -132,6 +133,7 @@ Shader "SE/GroundOverlay"
                     albedo = SE_Road(albedo, i.positionWS, i.surface, i.uv, roadHeight, roadGloss);
                     smoothness = roadGloss;
                     n = SE_Relief(i.positionWS, n, roadHeight, .0010h);
+                    lieShade = SE_HollowShade(SE_LieOfLand(i.positionWS));
                 }
                 else if (i.surface >= 16u)
                 {
@@ -162,7 +164,7 @@ Shader "SE/GroundOverlay"
                         n = SE_Relief(i.positionWS, n, surface.g, kind == 8u ? .00035h : .0015h);
                     }
                 }
-                half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, i.color.a * _SE_CityPower);
+                half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation * lieShade, i.positionWS, n, i.color.a * _SE_CityPower);
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half spec = pow(saturate(dot(n, normalize(sun.direction + viewDir))), lerp(12.0h, 78.0h, smoothness))

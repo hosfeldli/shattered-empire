@@ -15,6 +15,7 @@ Shader "SE/InstancedLit"
         _ZTest ("ZTest (forward pass; 4 = LessEqual, 8 = Always for map markers)", Float) = 4
         _KeepLens ("Never fade at the body cam's lens (unit materials)", Float) = 0
         _SE_Build ("Construction reveal (CityRenderer.Construction.cs build materials)", Float) = 0
+        _SE_Wreck ("Burnt-out vehicle (WarzoneRenderer.UnitWrecks.cs wreck material)", Float) = 0
     }
     SubShader
     {
@@ -48,6 +49,8 @@ Shader "SE/InstancedLit"
         // 1000 + raw * 128 + (clip + 2) carries a structure under construction: x the reveal height (clip, world y relative to
         // the instance origin, -2..14) and y how raw it still is (0..1, raw concrete and timber forms over the paint)
         float _SE_Build;
+        // fb/terrainlook (2026-12-28, WarzoneRenderer.UnitWrecks.cs): 1 on the wreck material, a live vehicle model drawn burnt out
+        float _SE_Wreck;
         float2 SE_BuildDecode(uint id, inout float4 c)
         {
             if (_SE_Build < .5 || c.a < 999) return float2(1e9, 0);
@@ -351,7 +354,7 @@ Shader "SE/InstancedLit"
                             ddx(i.atlasUV) * inner, ddy(i.atlasUV) * inner);
                     }
                     else paint = SAMPLE_TEXTURE2D_ARRAY(_SE_UnitAtlas, sampler_SE_UnitAtlas, i.atlasUV, i.team.a - 1);
-                    albedo *= paint.rgb * lerp(half3(1, 1, 1), i.team.rgb, paint.a);
+                    albedo *= paint.rgb * (_SE_Wreck > .5 ? half3(1, 1, 1) : lerp(half3(1, 1, 1), i.team.rgb, paint.a));   // a wreck's markings burnt off too
                 }
                 if (i.surface == 12u)
                 {
@@ -452,6 +455,27 @@ Shader "SE/InstancedLit"
                     }
                     if (buildBelow < .0025) albedo *= .55h;
                     if (buildInside) albedo *= .4h;
+                }
+                // fb/terrainlook: a burnt-out vehicle from its live model. The paint is gone to soot and rust in patches (two
+                // noise scales over the hull, in its own space so the pattern stays on the wreck), grey ash lies on the upper
+                // faces, and a little faded paint survives low down where the fire did not reach; matte. The instance colour
+                // carries how charred it is (the vertex tint of non-atlas parts is replaced, so it multiplies once).
+                UNITY_BRANCH if (_SE_Wreck > .5)
+                {
+                    float3 mp = i.materialPos * 34.0;
+                    half nA = (half)SE_CloudNoise(mp.xz + mp.y * float2(.7, -.4));
+                    half nB = (half)SE_CloudNoise(mp.zy * 2.3 + mp.x * float2(.3, .6) + 7.1);
+                    half nC = (half)SE_CloudNoise(mp.xy * 6.1 + mp.z * float2(-.5, .4) + 3.3);
+                    half lum = dot(albedo, half3(.30h, .59h, .11h));
+                    half3 soot = half3(.032h, .029h, .026h) * (.8h + nC * .5h);
+                    half3 rust = half3(.17h, .085h, .042h) * (.72h + nC * .56h);
+                    half3 burnt = lerp(soot, rust, smoothstep(.38h, .70h, nA * .7h + nB * .3h));
+                    half up = saturate(n.y);
+                    burnt = lerp(burnt, half3(.20h, .19h, .18h) * (.85h + nC * .3h), up * up * smoothstep(.42h, .72h, nB) * .7h);
+                    half low = 1.0h - saturate((half)i.materialPos.y / .045h);
+                    half3 faded = lerp(half3(lum, lum, lum), albedo, .4h) * .62h;
+                    albedo = lerp(burnt, faded, low * smoothstep(.45h, .75h, nB) * .65h) * i.team.rgb;
+                    smoothness = .03h;
                 }
                 half ember = 0;
                 UNITY_BRANCH if (vegetation && fireV.a > .01h)
