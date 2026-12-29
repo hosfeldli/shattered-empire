@@ -344,23 +344,23 @@ Shader "SE/Billboard"
                 float t = fmod(_Time.y, 900.0);   // small arguments keep the hash exact (a long match made it blocky)
                 float sp = 1.35 + frac(seed * .13) * .8;                  // its rise
                 float sc = .85 + frac(seed * .71) * .35;                  // its grain
-                float y = uv.y;
-                float sway = (SE_PNoise(float2(seed * 3.1, t * .7 + y * .9)) - .5) * .32 + lean * .35;
-                float x = uv.x - .5 - sway * y * y;
-                float2 p = float2(x * 4.2, y * 2.6) * sc + seed * 7.13;
+                float y = uv.y * 1.15;   // the tongue ends a little below the card's top
+                float sway = (SE_PNoise(float2(seed * 3.1, t * .7 + uv.y * .9)) - .5) * .3 + lean * .3;
+                float x = uv.x - .5 - sway * uv.y * uv.y;
+                float2 p = float2(x * 4.6, y * 2.6) * sc + seed * 7.13;
                 float2 w = float2(SE_PFbm(p * .9 + float2(0, -t * sp * 1.6)), SE_PFbm(p * .9 + float2(5.2, -t * sp * 1.6 + 3.7))) - .5;
                 float n = SE_PFbm(p * 1.7 + w * 1.9 + float2(0, -t * sp * 2.1));
                 n = n * .78 + SE_PNoise(p * 5.1 + w * 2.3 + float2(0, -t * sp * 3.4)) * .22;
-                // the body: a soft column narrowing with height, bent by the turbulence more toward its top
-                float sig = .31 * (1 - .5 * y) + .02;
-                float xx = (x + w.x * .5 * y) / sig;
-                float shape = exp(-xx * xx) * smoothstep(0, .08, y + (n - .5) * .05);
+                // the body: a soft column, pinched at its foot, swelling, then narrowing; bent by the turbulence toward its top
+                float sig = .28 * (1 - .75 * y * y) * (.7 + .3 * smoothstep(0, .3, y)) + .02;
+                float xx = (x + w.x * .6 * y) / sig;
+                float shape = exp(-xx * xx) * smoothstep(0, .18, y + (n - .5) * .08);
                 // erosion: the noise eats more the higher it goes, so the edges tear and the top breaks into licks
-                float dens = saturate((shape * 1.25 - y * 1.35 + (n - .5) * (.5 + 1.0 * y)) * 2.4);
+                float dens = saturate((shape * 1.2 - y * 1.15 + (n - .5) * (.75 + 1.1 * y)) * 2.0);
                 // heat: from the eroded density, cooling with height, the noise's lobes hotter than its troughs
-                float heat = saturate(dens * 1.5 * (1 - .4 * y) * (.6 + .8 * n) + shape * shape * shape * saturate(1 - y * 2.5) * .3);
+                float heat = saturate(dens * .8 * (1 - .5 * y) * (.45 + .9 * n) + shape * shape * shape * saturate(1 - y * 2.5) * .2);
                 // no cold, dark-red wisps standing above the fire: what has cooled has gone
-                return float3(heat, smoothstep(0, .6, dens) * smoothstep(.05, .25, heat), saturate(shape * 1.2) * (1 - y));
+                return float3(heat, smoothstep(0, .6, dens) * smoothstep(.05, .25, heat), 0);
             }
             // ---------------------------------------------------------------- fb/firelook procedural flame: end
 
@@ -441,6 +441,7 @@ Shader "SE/Billboard"
                 half3 color;
                 half a;
                 float fireRoot = -1;   // fb/firelook: >= 0 on a graded fire fragment (1 at the tongue's root)
+                float3 procCol = -1;   // fb/firelook: >= 0 on a procedural tongue (its linear colour)
                 bool procFlame = _SE_FlameProc.x > .5;   // fb/firelook: every tongue procedural (the flipbook branch's foot, soot and soft depth kept)
                 if (i.kind > 0.5 && i.kind < 1.5 && (i.shape.y > .5 || procFlame))
                 {
@@ -498,6 +499,9 @@ Shader "SE/Billboard"
                     color = lerp(color, half3(1, .9, .62), saturate(heat * 2.6 - 1.75));
                     color *= i.color.rgb * (.9 + .35 * heat);
                     }
+                    // fb/firelook: the procedural tongue's colour is a luminous blackbody of its heat, in linear light (1.5h, 1.5h^3,
+                    // h^6: deep red at the torn edges, orange, a yellow-white core), tinted a little by the particle
+                    if (procFlame) procCol = float3(1.5 * heat, 1.5 * heat * heat * heat, pow(heat, 6)) * lerp(i.color.rgb, 1, .6) * .85;
                     // the hot air: a faint halo only right around the tongue (never a glow disc on the ground)
                     half halo = fs.g * (1 - fs.a) * .22;
                     color = lerp(color, half3(1, .4, .08) * i.color.rgb, saturate(halo * 2));
@@ -508,6 +512,7 @@ Shader "SE/Billboard"
                         // (the additive core carries the glow)
                         half soot = (half)(saturate((i.uv.y - .6) * 2.2) * saturate(1 - heat * 2.6));
                         color = lerp(color, half3(.07h, .05h, .04h), soot * .6h);
+                        if (procFlame) procCol = lerp(procCol, float3(.006, .004, .003), soot * .6);   // fb/firelook
                         a = saturate(fs.a * 1.35) * i.color.a * (1 - .25 * soot);
                     }
                     // fb/polishfx (jank 3): no straight card edges. The tongue's foot and sides fade over a ragged edge (the
@@ -665,7 +670,9 @@ Shader "SE/Billboard"
                 // whole fire is held at one brightness through the day (_SE_FireGrade.y undoes the night exposure lift)
                 if (fireRoot >= 0)
                     emis = (_DstBlend > 5 ? min(emis, 1.2) : 1 + min(i.shape.w, 1.6) * lerp(.35, 1, fireRoot)) * _SE_FireGrade.y;
-                return half4(SE_MixFog(SRGBToLinear(saturate(color)) * emis, i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));   // fog lit toward the sun, as on the ground
+                // fb/firelook: a procedural tongue is already linear (the additive core pass adds a softer copy of it)
+                half3 outRgb = procCol.x >= 0 ? (half3)(procCol * (_DstBlend > 5 ? 1.0 : .45) * _SE_FireGrade.y) : SRGBToLinear(saturate(color)) * emis;
+                return half4(SE_MixFog(outRgb, i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));   // fog lit toward the sun, as on the ground
             }
             ENDHLSL
         }
