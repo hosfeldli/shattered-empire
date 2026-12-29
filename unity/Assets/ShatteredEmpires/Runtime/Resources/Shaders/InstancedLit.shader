@@ -517,6 +517,7 @@ Shader "SE/InstancedLit"
                 // its windows glow deep orange from the fire inside. Spatial, from the live fires: no per-object material or
                 // state. Off with -perf-off burnfront.
                 half burnGlow = 0;
+                half3 burnTint = half3(1.0h, .26h, .035h);
                 // fb/buildingfire (2026-12-29, item 6): a building with a fire record (EffectsRenderer.BurnSurface.cs) burns from
                 // the window its fire started in: the char front spreads from there over the fire's life (broad patches by a
                 // low-frequency noise threshold in the model's own space, a scorched-brown margin ahead of it, no thin bands
@@ -556,7 +557,8 @@ Shader "SE/InstancedLit"
                             half own = (half)frac(sin(dot(cell, float3(12.9898, 78.233, 37.719))) * 43758.5453);
                             half swell = .65h + .35h * (half)sin(_Time.y * (.5 + own * .7) + own * 40.0);
                             half upright = saturate(1.0h - abs(n.y) * 1.6h);   // not the skylights
-                            burnGlow = lit * upright * (.35h + .65h * bb.upper) * beat * swell * (.25h + .9h * inner) * (.45h + .55h * smoothstep(.25h, .7h, pocket)) * 2.6h;
+                            burnGlow = lit * upright * (.4h + .6h * bb.upper) * beat * swell * (.6h + .5h * inner) * (.6h + .4h * smoothstep(.2h, .8h, pocket)) * 1.7h;
+                            burnTint = half3(1.0h, .2h, .025h);   // deeper than the embers: a room on fire seen through smoke
                         }
                     }
                 }
@@ -640,7 +642,7 @@ Shader "SE/InstancedLit"
                 if (ownKit) albedo *= .6h;
                 half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation || _SE_Wreck > 1.5 ? 0 : i.color.a * _SE_CityPower * cityEmit);
                 color += half3(1.0h, .30h, .05h) * wreckGlow * 1.8h;   // fb/wrecks: the fire still glowing in a burning hull
-                color += half3(1.0h, .26h, .035h) * burnGlow * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);   // fb/firelook: a burning building's windows and embers, deep orange
+                color += burnTint * burnGlow * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);   // fb/firelook: a burning building's windows and embers, deep orange
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 if (_Wind > .5)
