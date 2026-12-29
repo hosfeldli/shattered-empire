@@ -509,6 +509,26 @@ namespace SE.Runtime.Rendering
 
         public bool Visible(Bounds b) => GeometryUtility.TestPlanesAABB(planes, b);
 
+        /// <summary>fb/farfps: whether a sphere (Unity space) is in view at any of its east-west images: plane tests in managed
+        /// code (no engine call), conservative like <see cref="For"/>'s box test. For per-object culling in hot loops.</summary>
+        public bool AnyVisible(Unity.Mathematics.float3 c, float r)
+        {
+            if (!Wrap || Period <= 0) return SphereIn(c.x, c.y, c.z, r);
+            float near = Period * Mathf.Round((CameraX - c.x) / Period);
+            for (int k = -1; k <= 1; k++) if (SphereIn(c.x + near + k * Period, c.y, c.z, r)) return true;
+            return false;
+        }
+
+        bool SphereIn(float x, float y, float z, float r)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                var n = planes[i].normal;
+                if (n.x * x + n.y * y + n.z * z + planes[i].distance < -r) return false;
+            }
+            return true;
+        }
+
         /// <summary>Offsets (up to three) at which bounds b is visible.</summary>
         public int For(Bounds b, out float o0, out float o1, out float o2)
         {

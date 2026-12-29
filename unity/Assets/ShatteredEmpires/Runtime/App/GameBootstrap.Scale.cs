@@ -440,6 +440,7 @@ namespace SE.Runtime.App
                 var loop = new StringBuilder();
                 loop.Append("SCALE loop ").Append(s.Name).Append(" | animate");
                 for (int i = 0; i < 5; i++) loop.Append(' ').Append(SE.Runtime.Cities.CityRenderer.AnimNames[i]).Append(' ').Append((s.Anim[i] / n).ToString("0.00"));
+                loop.Append(" (heads ").Append(SE.Runtime.Cities.CityRenderer.HeadsDrawn).Append(" of ").Append(SE.Runtime.Cities.CityRenderer.HeadMounts).Append(')');
                 loop.Append(" | pass1 pre ").Append((s.Pass1[0] / n).ToString("0.00")).Append(" job ").Append((s.Pass1[1] / n).ToString("0.00")).Append(" post ").Append((s.Pass1[2] / n).ToString("0.00")).Append(" losses ").Append((s.Pass1[3] / n).ToString("0.00"));
                 loop.Append(" | city objectives ").Append((s.CityParts[0] / n).ToString("0.00")).Append(" territory ").Append((s.CityParts[1] / n).ToString("0.00"))
                     .Append(" cells ").Append((s.CityParts[2] / n).ToString("0.00")).Append(" patches ").Append((s.CityParts[3] / n).ToString("0.00")).Append(" districts ").Append((s.CityParts[4] / n).ToString("0.00"));
