@@ -322,7 +322,7 @@ namespace SE.Runtime.Effects
                 // fb/firelook (user: "there shouldn't be that orange/yellow texture on the ground"): with the fire light map
                 // lighting the ground round a fire, the bed is only the small, deep-red ember heart right under the flames
                 bool bedOnly = FireMapOn && !PerfFlags.OffBurnFront;
-                if (bedOnly) { size *= .55f; if (!front && level < .5f) continue; }
+                if (bedOnly) continue;   // fb/firelook: the fire light map lights the ground; the additive bed read as a broad orange wash
                 fireGlow.Add(GlowOnGround(p, yaw, size, .035f, bedOnly ? new float4(1f, .24f, .04f, (.12f + level * .22f) * zoomFade * (front ? 1f : .6f))
                                                                      : new float4(1f, .36f, .09f, (.25f + level * .5f) * zoomFade * (front ? 1.15f : .75f))));
             }

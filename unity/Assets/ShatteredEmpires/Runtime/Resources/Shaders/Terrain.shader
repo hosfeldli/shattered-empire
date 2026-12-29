@@ -715,7 +715,15 @@ Shader "SE/Terrain"
                     {
                         half bn = fireG.g + (an - .5h) * .14h;   // a broad wobble only (the fine noise broke it into a glowing lace)
                         // narrow: the tent-filtered blaze fades over most of a hex, so a wide g window lit a whole hex-wide ring
-                        half band = smoothstep(.085h, .115h, bn) * (1.0h - smoothstep(.125h, .17h, bn));
+                        // a line a pixel or two wide wherever the field crosses the front value (a g window widened into orange rivers
+                        // across slowly varying blaze), faded out with distance where it can only alias
+                        half bw = max((half)fwidth(bn) * 1.3h, .004h);
+                        half band = 1.0h - smoothstep(bw * .35h, bw, abs(bn - .115h));
+                        band *= 1.0h - smoothstep(30.0h, 70.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp));
+                        // only beside live flames (the fire light map), and broken into short drifting runs of embers: a whole
+                        // contour round a burnt-out patch read as a glowing map border
+                        half nearFire = saturate(dot(SE_FireLight(wp, half3(0, 1, 0)), half3(1, 1, 1)) * 3.0h);
+                        band *= nearFire * smoothstep(.38h, .62h, (half)SE_Noise(wp.xz * 1.7 + _Time.y * .15));
                         band *= (1.0h - smoothstep(.5h, .8h, fireG.r)) * (1.0h - apron) * smoothstep(.2h, .5h, fireG.g * 4.0h);
                         albedo = lerp(albedo, half3(.05h, .035h, .025h), saturate(band * 1.6h) * .7h);
                         half sm = saturate(fireG.g * 9.0h) * (1.0h - smoothstep(.13h, .26h, fireG.g)) * smoothstep(.55h, .85h, fireG.r);
