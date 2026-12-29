@@ -60,7 +60,7 @@ namespace SE.Runtime.Landscape
     /// uploads finished meshes. Positions are relative to the chunk origin for float precision.
     /// </summary>
     [BurstCompile(FloatMode = FloatMode.Fast)]
-    public unsafe struct ChunkMeshJob : IJob
+    public unsafe partial struct ChunkMeshJob : IJob
     {
         [NativeDisableUnsafePtrRestriction] public float* Height;
         [NativeDisableUnsafePtrRestriction] public float* Water;
@@ -1402,6 +1402,10 @@ namespace SE.Runtime.Landscape
                         float y = v.GroundHeight(x, z);
                         if (AtWater(v, i, y, .06f)) continue;   // shoreline: no trees in the shallows or on the beach
                         if (math.abs(v.DamageHeight(i, x, z)) > .012f || v.OnTrenchWorks(i, x, z)) { TreeScars[lr * Cs + lq] |= treeBit; continue; }
+                        // fb/forestdrive: felled ahead of a hull (gone for good) or on a worn lane (ChunkMeshJob.ForestDrive.cs)
+                        bool fdFall = false; float fdAngle = 0f;
+                        int fdCut = gStage == 1 || gStage == 2 ? 0 : ForestCut(i, lr * Cs + lq, x, z, cx, cz, out fdFall, out fdAngle);
+                        if (fdCut == 2) TreeScars[lr * Cs + lq] |= treeBit;
                         // The detailed tree library is normalized to about one unit tall.
                         // Mature canopy needs a comparable scale to the command buildings.
                         float s = 0.38f + Hash(i * 23 + t, Seed + 4) * 0.23f;
@@ -1443,6 +1447,7 @@ namespace SE.Runtime.Landscape
                         s *= LookTreeScale(b);
                         float th = TreeHeight > 0 ? TreeHeight : 1f, tw = 1f + (th - 1f) * .5f;   // Ticket 4: taller trees grow a little wider too
                         if (Foliage2 != 0) tw *= .88f + Hash(i * 53 + t, Seed + 17) * .26f;   // foliage round 2: crowns of different widths, so a stand's outline varies
+                        if (fdCut != 0) { if (fdFall) EmitFall(x, y, z, fdAngle, s * tw, conifer, col); continue; }   // fb/forestdrive
                         var inst = InstanceData.TRS(MapSpace.W(x, y - 0.01f, z), MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f), new float3(s * tw, s * (0.9f + g * 0.4f) * th, s * tw), col);
                         int species = conifer ? 1 : BroadleafSpecies(i, t, b, dense, lined);
                         if (species == 1) { if (treeB < TreesB.Length) TreesB[treeB++] = inst; }
@@ -1488,6 +1493,7 @@ namespace SE.Runtime.Landscape
                         if (Look == BiomeLook.Desert && Hash(i * 67 + t, Seed + 35) > .38f) continue;   // R13: sparse dry tufts on desert ground
                         ulong plantBit = StickyScars != 0 && t < 64 ? 1ul << t : 0ul;
                         if ((GrassScars[lr * Cs + lq] & plantBit) != 0) continue;
+                        if (LaneTrees != 0 && Tracks[lr * Cs + lq] != 0 && OnLane(i, lr * Cs + lq, x, z, cx, cz, .8f, 2, out _)) continue;   // fb/forestdrive: trodden off a track
                         if (math.abs(v.DamageHeight(i, x, z)) > .006f || v.OnTrenchWorks(i, x, z)) { GrassScars[lr * Cs + lq] |= plantBit; continue; }
                         float y = v.GroundHeight(x, z), variation = Hash(i * 61 + t, Seed + 34);
                         if (AtWater(v, i, y, .03f)) continue;   // shoreline: no grass on wet sand or under the water

@@ -94,6 +94,28 @@ Shader "SE/Foliage"
             clip(k - SE_LensNoise(positionCS.xy) * .999 - .0005);
         }
 
+        // ---------------------------------------------------------------- fb/forestdrive pushers (2026-12-29)
+        // Heavy hulls driving through a wood shove the trees, shrubs and grass beside them aside; they spring back as the hull
+        // drives on (GameBootstrap.ForestDrive.cs uploads up to 16 a frame; strength eases out when one leaves). Kept in this
+        // block only: SE_PushOffset is the whole API (a merge with treelook's pusher input replaces these three declarations).
+        float4 _SE_Pushers[16];   // xy: Unity-space xz of a hull, z: reach (world units), w: strength 0..1
+        float _SE_PusherCount;
+        // which way, and how hard (0..~1), the plant rooted at rootXZ (base image, Unity space) is pushed
+        float2 SE_PushOffset(float2 rootXZ)
+        {
+            float2 o = 0;
+            int n = (int)min(_SE_PusherCount, 16.0);
+            for (int k = 0; k < n; k++)
+            {
+                float4 q = _SE_Pushers[k];
+                float2 d = rootXZ - q.xy;
+                float r = length(d), f = saturate(1.0 - r / max(q.z, 1e-3));
+                o += d / max(r, 1e-3) * (f * f * q.w);
+            }
+            return o;
+        }
+        // ---------------------------------------------------------------- end fb/forestdrive pushers
+
         // The instance transform and the wind (InstancedLit's bend, unchanged, so grass, shrubs and trees still bow
         // together in a gust front), plus a leaf flutter on the cards of trees and shrubs.
         void SE_NatureTransform(uint id, float3 positionOS, float3 normalOS, bool leaf, out float3 positionWS, out float3 normalWS,
@@ -139,6 +161,14 @@ Shader "SE/Foliage"
                     float amp = (.0012 + min(_SE_Wind.z, 3) * .0011) * (.45 + .55 * gust) * saturate(h * 1.4 + .2) * scale.y;
                     positionWS += float3(sin(t + ph) + wind.x * .6, sin(t * 1.31 + ph * 1.7) * .5, cos(t * .87 + ph * .6) + wind.y * .6) * amp;
                 }
+            }
+            if (_Rock < .5 && _SE_PusherCount > .5)
+            {
+                // fb/forestdrive: leaned away from a hull pushing past (up to about 30 degrees at the crown), shortened to keep its length
+                float2 po = SE_PushOffset(rootWS.xz - float2(_SE_ImageOffset.x, 0));
+                float hh = saturate(positionOS.y), lean = hh * hh * .55 * scale.y;
+                positionWS.xz += po * lean;
+                positionWS.y -= dot(po, po) * lean * hh * .35;
             }
             float3x3 m3 = (float3x3)m;
             float3x3 cof = float3x3(cross(m3[1], m3[2]), cross(m3[2], m3[0]), cross(m3[0], m3[1]));
@@ -237,6 +267,14 @@ Shader "SE/Foliage"
             float bend = g.tip * g.tip * g.height * (.10 + min(_SE_Wind.z, 3) * .14) * (gust + sway * .45);
             p.xz += bend * wind;
             p.y -= bend * bend / max(g.height, 1e-4) * .5;
+            if (_SE_PusherCount > .5)
+            {
+                // fb/forestdrive: flattened under and beside a hull, standing up again behind it
+                float2 po = SE_PushOffset(rootWS.xz - float2(_SE_ImageOffset.x, 0));
+                float k = g.tip * g.height;
+                p.xz += po * k * .9;
+                p.y -= min(dot(po, po), 1.0) * k * .7;
+            }
             return p;
         }
 

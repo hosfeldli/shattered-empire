@@ -1001,6 +1001,7 @@ namespace SE.Runtime.App
             Mark(3, ref tq);
             warzone.ServerTime = session.ServerTime;
             warzone.Update(session.Trenches, session.TrenchRevision, session.Battlefield, session.BattlefieldRevision, DefenceSignature(), ground.IsWasteland);
+            ForestDriveFrame(dt);   // fb/forestdrive: worn lanes to the terrain, trees felled ahead of hulls and bent beside them
             Mark(4, ref tq);
             Mark(5, ref tq);
             stallCity = Ms(ts); ts = Stopwatch.GetTimestamp();
