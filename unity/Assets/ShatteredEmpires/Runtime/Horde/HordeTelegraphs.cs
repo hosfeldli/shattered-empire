@@ -32,7 +32,7 @@ namespace SE.Runtime.Horde
 
         const int Max = 96;
         /// <summary>fb/tideclean: how strong the wind-up and move markers are drawn (the user dislikes coloured washes on the ground).</summary>
-        const float Subtle = .6f;
+        const float Subtle = .45f;
         readonly Mark[] marks = new Mark[Max];
         int next;
         readonly InstanceBatch lanes;
@@ -141,13 +141,13 @@ namespace SE.Runtime.Horde
                     {
                         if (len < .05f) { Burst(world, m.BX, m.BZ, m.R, f, c3, alpha); break; }
                         // in to the aim point and on over the ground the blow covers
-                        float over = m.R * .5f;
-                        Chevrons(world, m.AX, m.AZ, m.AX + dx * (1f + over / len), m.AZ + dz * (1f + over / len), len + over, m.R * 1.1f, f, c3, alpha, false);
+                        float over = m.R * .25f;
+                        Chevrons(world, m.AX, m.AZ, m.AX + dx * (1f + over / len), m.AZ + dz * (1f + over / len), len + over, m.R * .6f, f, c3, alpha, false);
                         break;
                     }
                     case Shape.Reticle:
                         if (len < .05f) { Burst(world, m.BX, m.BZ, m.R, f, c3, alpha); break; }
-                        Chevrons(world, m.AX, m.AZ, m.BX, m.BZ, 1.2f + m.R, m.R * 1.2f, f, c3, alpha, false);
+                        Chevrons(world, m.AX, m.AZ, m.BX, m.BZ, .8f + m.R, m.R * .7f, f, c3, alpha, false);
                         break;
                     case Shape.Scuff:
                     {
@@ -190,7 +190,7 @@ namespace SE.Runtime.Horde
         void Burst(WorldModel world, float x, float z, float r, float f, float3 col, float alpha)
         {
             const int n = 6;
-            float s = r * .45f, rc = r * (.35f + .4f * f), a = alpha * (.55f + .45f * f);
+            float s = r * .35f, rc = r * (.35f + .4f * f), a = alpha * (.55f + .45f * f);
             for (int i = 0; i < n; i++)
             {
                 float an = i * (Mathf.PI * 2f / n) + .3f, ux = Mathf.Cos(an), uz = Mathf.Sin(an);
@@ -221,7 +221,7 @@ namespace SE.Runtime.Horde
 
         /// <summary>
         /// The Mire's moves (miremoves 2026-12-22, server mireMoves.js): amber while told, red once it acts, all as chevrons
-        /// (fb/tideclean: no rings or discs). Flank: chevrons round the perimeter from the mass to the weak side. Breach:
+        /// (fb/tideclean: no rings or discs, narrow and faint). Flank: none (a move, not a blow). Breach:
         /// chevrons over the line where the mound will spill, lit as it fills toward its crest, fading once it crested.
         /// Lunge: a lane from the bulge to the target. Volley: chevrons running in to the structure the pile aims at.
         /// </summary>
@@ -243,27 +243,9 @@ namespace SE.Runtime.Horde
                 switch (m.Kind)
                 {
                     case MireMoves.Flank:
-                    {
-                        // an arc of chevrons at the perimeter's radius, from the mass's side round to the weak side
-                        float cx = m.CX, cz = m.CZ;
-                        float rx = grid.DxWrap(cx, m.X), rz = m.Z - cz, R = Mathf.Max(3f, Mathf.Sqrt(rx * rx + rz * rz));
-                        float a1 = Mathf.Atan2(rz, rx), a0 = Mathf.Atan2(m.SZ - cz, grid.DxWrap(cx, m.SX));
-                        float da = Mathf.DeltaAngle(a0 * Mathf.Rad2Deg, a1 * Mathf.Rad2Deg) * Mathf.Deg2Rad;
-                        const int segs = 6;
-                        // the tell sweeps the arrow round as it fills; acting it stays drawn whole
-                        int shown = tell ? Mathf.Clamp(Mathf.CeilToInt(segs * Mathf.Clamp01(k * 1.4f + .15f)), 1, segs) : segs;
-                        for (int i = 0; i < shown; i++)
-                        {
-                            float aa = a0 + da * (i + .15f) / segs, ab = a0 + da * (i + .85f) / segs;
-                            float x0 = cx + Mathf.Cos(aa) * R, z0 = cz + Mathf.Sin(aa) * R, x1 = cx + Mathf.Cos(ab) * R, z1 = cz + Mathf.Sin(ab) * R;
-                            float dx = x1 - x0, dz = z1 - z0, len = Mathf.Sqrt(dx * dx + dz * dz);
-                            if (len < .05f) continue;
-                            float yaw = math.atan2(-dx / len, dz / len);
-                            float fade = .55f + .45f * (i + 1f) / segs;
-                            lanes.Add(InstanceData.TRS(Top(world, (x0 + x1) * .5f, (z0 + z1) * .5f), yaw, new float3(2.6f, 1, len), new float4(col, alpha * fade)));
-                        }
+                        // fb/tideclean: no marker. A flank surge is the mass moving round to the weak side, not a blow; its arc of
+                        // chevrons round the whole perimeter read as the wide red band the user asked to remove.
                         break;
-                    }
                     case MireMoves.Breach:
                     {
                         float dx = grid.DxWrap(m.SX, m.X), dz = m.Z - m.SZ, len = Mathf.Sqrt(dx * dx + dz * dz);
@@ -271,12 +253,12 @@ namespace SE.Runtime.Horde
                         if (m.Phase == MireMoves.After)
                         {
                             // crested: chevrons over the line to where it spills, fading
-                            lanes.Add(InstanceData.TRS(Top(world, m.SX + dx * .5f, m.SZ + dz * .5f), math.atan2(-dx / len, dz / len), new float3(2.4f, 1, len + 1f), new float4(red, (1f - k) * .8f * Subtle)));
+                            lanes.Add(InstanceData.TRS(Top(world, m.SX + dx * .5f, m.SZ + dz * .5f), math.atan2(-dx / len, dz / len), new float3(1f, 1, len + .5f), new float4(red, (1f - k) * .8f * Subtle)));
                             break;
                         }
                         float fill = tell ? .15f + .25f * k : .4f + .6f * m.Progress;
                         var c2 = math.lerp(amber, red, tell ? k * .5f : .5f + .5f * m.Progress);
-                        Chevrons(world, m.SX, m.SZ, m.SX + dx, m.SZ + dz, len + 1f, 2.4f, fill, c2, alpha, true);
+                        Chevrons(world, m.SX, m.SZ, m.SX + dx, m.SZ + dz, len + 1f, 1f, fill, c2, alpha, true);
                         break;
                     }
                     case MireMoves.Lunge:
@@ -284,11 +266,11 @@ namespace SE.Runtime.Horde
                         float dx = grid.DxWrap(m.SX, m.X), dz = m.Z - m.SZ, len = Mathf.Sqrt(dx * dx + dz * dz);
                         if (len < .05f) break;
                         float yaw = math.atan2(-dx / len, dz / len);
-                        lanes.Add(InstanceData.TRS(Top(world, m.SX + dx * .5f, m.SZ + dz * .5f), yaw, new float3(1.3f, 1, len), new float4(col, alpha * .8f)));
+                        lanes.Add(InstanceData.TRS(Top(world, m.SX + dx * .5f, m.SZ + dz * .5f), yaw, new float3(.8f, 1, len), new float4(col, alpha * .8f)));
                         break;
                     }
                     case MireMoves.Volley:
-                        Chevrons(world, m.SX, m.SZ, m.X, m.Z, 3f, 1.6f, tell ? k : 1f, col, alpha, true);
+                        Chevrons(world, m.SX, m.SZ, m.X, m.Z, 2f, .9f, tell ? k : 1f, col, alpha, true);
                         break;
                 }
             }

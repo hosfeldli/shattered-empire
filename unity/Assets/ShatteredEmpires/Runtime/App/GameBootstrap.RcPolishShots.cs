@@ -152,6 +152,16 @@ namespace SE.Runtime.App
                         if (!night) yield return Fps("far");
                     }
                     fbForceNight = -1f;
+                    // the wind-up markers (HordeTelegraphs): the next ones filling, close and at play zoom
+                    for (int ti = 0; ti < 3 && hordeTelegraphs != null; ti++)
+                    {
+                        float tx = 0, tz = 0, ts = Time.realtimeSinceStartup;
+                        while (!hordeTelegraphs.TryFilling(time, out tx, out tz) && Time.realtimeSinceStartup - ts < 15f) yield return null;
+                        if (!hordeTelegraphs.TryFilling(time, out tx, out tz)) { Debug.Log("FB-SHOTS tideclean no windup"); break; }
+                        cam(new Vector3(tx, 0, tz), ti == 2 ? 4.5f : 1.6f, outward + 150f + ti * 40f, ti == 2 ? 45f : 30f);
+                        yield return null; yield return null;
+                        yield return shot("tc_tele_" + ti);
+                    }
                     Debug.Log($"FB-SHOTS tide end {Time.realtimeSinceStartup - t0:0.0}");
                     yield break;
                 }
