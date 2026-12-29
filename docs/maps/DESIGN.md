@@ -77,6 +77,11 @@ them by hand. Catalog of what exists: [CATALOG.md](CATALOG.md). Work log and con
 - Hives grow on the periphery (`game.mapHints.hiveZones`, or a catalog map's `hiveZones`), and the hordes come down a
   few readable approaches (`mapHints.approaches`) where gates, rivers and cover let players build trench lines.
 - Escalation: outlying farms and outposts are worth taking but lie toward the hives.
+- **Random Blight maps** (2026-12-29, `server/sim/blightMaps.js`, layout `blight`, the default for a Blight match on a random
+  map): the seats in a walled heartland, G gates (players, at least 3; two players 4) of 4-7 hexes with hill platforms inside,
+  one valley per gate outside (mountain spurs between them) with a lane from a hive meadow near the coast through a bend to the
+  gate, an expansion behind the wall between each pair of gates and an outlying town per valley; lanes open on waves 1 to 12.
+  The lanes become `mapHints.lanes`, so it plays as a lane map. `node tools/blight-maps.mjs` validates seeds (blightMapCheck.js).
 - **Lane maps** (2026-12-13, CATALOG.md §7.7): a Blight co-op map may name its approaches (`lanes`: spawn, waypoints, gate,
   opening wave). Rules: the defended ground is sealed except at the gates (walls run into the sea through a bay, never to a
   bare coast); each gate is a 4-8 hex chokepoint with high ground and room for works on the inside; expansions sit inside

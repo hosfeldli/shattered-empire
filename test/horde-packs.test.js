@@ -22,7 +22,8 @@ const { setMods, upgradeMods } = await import('../server/sim/actionUnitUpgrades.
 const { tileAt } = await import('../server/sim/actionNavigation.js');
 const { ignite } = await import('../server/sim/flames.js');
 
-const create = (extra = {}) => new ActionGame({ id: 'packs', seed: 7, style: 'pangaea', objective: 'horde', slots: [{ human: true }], hordePrep: 9999, ...extra });
+// (blightmaps 2026-12-29: the map these were measured on, the 'open' layout seed 7 drew before the Blight world generator)
+const create = (extra = {}) => new ActionGame({ id: 'packs', seed: 7, style: 'pangaea', objective: 'horde', slots: [{ human: true }], hordePrep: 9999, mapGen: { layout: 'open' }, ...extra });
 const run = (g, ticks, each) => { for (let i = 0; i < ticks && !g.over; i++) { g.tick(); g.outbox.length = 0; if (each?.(i) === false) break; } };
 const hq = (g) => [...g.buildings.values()].find((b) => b.type === 'town' && b.owner === 0);
 const knots = (g) => [...g.units.values()].filter((u) => u.owner === g.horde.civ && u.type === 'blight_mire' && u.hp > 0);

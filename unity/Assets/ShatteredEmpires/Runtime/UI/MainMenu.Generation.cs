@@ -17,11 +17,11 @@ namespace SE.Runtime.UI
         static readonly (string id, string label)[] LayoutOptions =
         {
             ("auto", "Any"), ("open", "Open"), ("lanes", "Lanes"), ("highlands", "Highlands"),
-            ("rivers", "Rivers"), ("lakes", "Lakes"), ("islands", "Islands"), ("canyons", "Canyons"),
+            ("rivers", "Rivers"), ("lakes", "Lakes"), ("islands", "Islands"), ("canyons", "Canyons"), ("blight", "Blight"),
         };
         static readonly (string id, string help)[] LayoutHelp =
         {
-            ("auto", "The generator picks a layout that suits the style and the number of players."),
+            ("auto", "The generator picks a layout that suits the style and the number of players (in Blight, the Blight layout)."),
             ("open", "Wide open ground with few obstacles: armour and long sight lines."),
             ("lanes", "Two or three main routes between the bases, with flanks between them."),
             ("highlands", "Raised plateaus and passes: hold the high ground."),
@@ -29,6 +29,8 @@ namespace SE.Runtime.UI
             ("lakes", "Lakes split the middle into separate fronts."),
             ("islands", "Land masses joined by narrow isthmuses and bridges."),
             ("canyons", "Ridges and valleys that funnel armies into chokepoints."),
+            // blightmaps (2026-12-29): the Blight world generator (server blightMaps.js); a Blight match on Any uses it too
+            ("blight", "Blight: your bases share a walled heartland; the Tide comes down valleys to its gates, one more opening every few waves. Any picks it in Blight; other modes read it as Any."),
         };
         static readonly (string id, string label)[] BiomeOptions =
         {

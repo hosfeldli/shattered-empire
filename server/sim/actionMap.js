@@ -222,10 +222,13 @@ export function buildActionMap(game) {
   // maps round 1: a Blight (horde) match seats its co-op players together around the middle, so the hordes come at one
   // shared heartland down readable approaches (game.mapHints) instead of picking off scattered bases
   const horde = game.scenario === 'horde' && !sketch;
+  // blightmaps (2026-12-29): a Blight world (procMaps layout 'blight', blightMaps.js) plans the heartland's seats, its
+  // expansions and the outlying towns itself
+  const blightPlan = horde && w.layout?.blight && w.layout.anchors?.length >= starts ? w.layout.blight : null;
   const goalRadius = horde ? (starts <= 1 ? 0 : gap * .75 / Math.sin(Math.PI / starts))
     : (starts <= 2 ? 20 : starts <= 4 ? 24 : 31) * Math.max(1, W / 90) * (W <= 64 ? 1 : 1.18);
   // maps round 1: a procedural world's planned layout (procMaps.js; docs/maps/PROGRESS.md contract 3)
-  const layout = !sketch && !horde && w.layout?.anchors?.length >= starts ? w.layout : null;
+  const layout = !sketch && (!horde || blightPlan) && w.layout?.anchors?.length >= starts ? w.layout : null;
   const central = candidates.reduce((a, b) => {
     const off = (p) => (layout ? distance(p, layout.center) / Math.sqrt(3) : Math.hypot(qOf(p.tile) - W / 2, rOf(p.tile) - H / 2));
     const rating = (p) => p.score + p.noise * .4 - off(p) * .15
@@ -279,7 +282,7 @@ export function buildActionMap(game) {
       let best = null, bd = Infinity;
       for (const c of candidates) {
         if (occupied.has(c.tile) || !reach[c.tile] || !locations.every((o) => distance(o, c) >= gap * 1.6)) continue;
-        const d = distance(at, c) - c.score * .2;
+        const d = distance(at, c) - (blightPlan ? 0 : c.score * .2);   // (blightmaps: the plan is the fairness: no drift for a better site)
         if (d < bd || d === bd && c.tile < best.tile) { bd = d; best = c; }
       }
       // (the ring fallback below ignores the plan's bearings, so even a candidate several gaps off the anchor is better)
@@ -312,9 +315,19 @@ export function buildActionMap(game) {
   }
   // maps round 1: even out the ground distances between the starts (procedural maps; a sketch's bases are the player's)
   if (!sketch && !horde && starts >= 2) balanceStarts(w, locations, candidates, reach, occupied, gap);
-  if (autoCities && !occupied.has(central.tile) && (!sketch || locations.every((o) => distance(o, central) >= gap * 1.5))) { locations.push(central); occupied.add(central.tile); }
+  if (autoCities && !occupied.has(central.tile) && (!sketch || locations.every((o) => distance(o, central) >= gap * 1.5)) && (!blightPlan || locations.every((o) => distance(o, central) >= gap * .9))) { locations.push(central); occupied.add(central.tile); }
+  // blightmaps: the plan's sites: an expansion behind the wall between each pair of gates, an outlying town in each valley
+  if (blightPlan && autoCities) for (const at of [...blightPlan.inner, ...blightPlan.outer]) {
+    let best = null, bd = Infinity;
+    for (const c of candidates) {
+      if (occupied.has(c.tile) || !reach[c.tile] || !locations.every((o) => distance(o, c) >= gap * .9)) continue;
+      const d = distance(at, c) - c.score * .1;
+      if (d < bd || d === bd && c.tile < best.tile) { bd = d; best = c; }
+    }
+    if (best && bd < 9) { locations.push(best); occupied.add(best.tile); }
+  }
   // Give each start a nearby expansion with room to maneuver, then fill the contested region.
-  for (let i = 0; i < starts && autoCities && locations.length < desired; i++) {
+  for (let i = 0; i < starts && autoCities && !blightPlan && locations.length < desired; i++) {
     const start = locations[i];
     // a procedural layout plans each seat's natural expansion; otherwise half way toward the centre
     const planned = layout?.expansions?.filter((e) => e.seat === i).sort((a, b) => distance(a, start) - distance(b, start))[0];
@@ -336,7 +349,7 @@ export function buildActionMap(game) {
   // that actually reaches it first
   const regionOf = starts >= 2 ? groundRegions(w, locations.slice(0, starts).map((l) => l.tile)) : () => -1;
   for (let k = starts; k < locations.length; k++) { const r = regionOf(locations[k]); if (r >= 0) region[r]++; }
-  while (autoCities && locations.length < desired) {
+  while (autoCities && !blightPlan && locations.length < desired) {
     let p = null, top = -Infinity;
     const poorest = Math.min(...region);
     for (const c of candidates) {
@@ -475,7 +488,8 @@ export function buildActionMap(game) {
     if (other && distance(s, other) < 24 * Math.max(1, gap / 6.2)) link(s.tile, other.tile);
   }
   // a sketch's coast is the player's design: it is not pulled in around the objectives
-  if (!sketch) compactBattlefield(game, sites, corridors);
+  // (blightmaps: the lanes' spawns are part of the battlefield: the wilds keep their hive meadows)
+  if (!sketch) compactBattlefield(game, sites, corridors, blightPlan ? blightPlan.lanes.map((l) => l.spawn) : []);
   for (const site of sites) game.addRuin(site.tile, site.ruin, -1, site.name);
   game.nav.invalidate();
   finishMap(game, sites);
@@ -686,7 +700,8 @@ export function mapHints(game, sites = game.sites || []) {
   }
   // 2026-12-13 (blight maps): a lane map's predefined approaches replace the generic hints: the hives grow at the lane
   // spawns and the approaches are the lanes' own paths
-  const lanes = def?.lanes?.length ? blightLanes(game, def, d) : null;
+  // blightmaps: a Blight world's planned lanes (procMaps layout 'blight'), the same way
+  const lanes = def?.lanes?.length ? blightLanes(game, def, d) : game.scenario === 'horde' && w.layout?.blight ? plannedLanes(game, w.layout.blight, d) : null;
   if (lanes) {
     hiveZones.length = 0;
     for (const l of lanes) { if (!hiveZones.includes(l.spawn)) hiveZones.push(l.spawn); for (const t of l.path) if (!seen[t]) { seen[t] = 1; approaches.push(t); } }
@@ -735,6 +750,30 @@ export function blightLanes(game, def, d) {
     out.push({ key: k ? `${lane.key}${k + 1}` : lane.key, name: k ? lane.names?.[k - 1] || `${lane.name} ${k + 1}` : lane.name, opens: Math.max(1, lane.opens | 0 || 1),
       width: lane.width || 5, spawn, gate, path });
   }
+  return out;
+}
+
+/**
+ * blightmaps (2026-12-29): a Blight world's lanes (w.layout.blight.lanes, blightMaps.js) resolved to tiles in blightLanes'
+ * shape. A lane whose spawn or waypoints are not open ground the seats reach, or whose legs are not open ground in a straight
+ * line, is left out; null when none is left (the generic hints then apply). tools/blight-maps.mjs checks that none is.
+ */
+export function plannedLanes(game, plan, d) {
+  const w = game.world, out = [];
+  const walk = (t) => d[t] >= 0 && land(w, t) && !w.river[t];
+  const at = (p) => { const t = tileAt(p.x, p.z); return t >= 0 ? nearestLand(w, t, walk) : -1; };
+  plan.lanes.forEach((lane, j) => {
+    const spawn = at(lane.spawn), path = lane.path.map(at);
+    if (spawn < 0 || path.some((t) => t < 0)) return;
+    const legs = [centerOf(spawn), ...path.map((t) => centerOf(t))];
+    for (let i = 1; i < legs.length; i++) {
+      const a = legs[i - 1], b = legs[i], n = Math.ceil(distance(a, b) / .5);
+      for (let k = 1; k < n; k++) if (!game.nav.canStand(a.x + (b.x - a.x) * k / n, a.z + (b.z - a.z) * k / n, LANE_WALKER)) return;
+    }
+    out.push({ key: `gate${lane.sector}`, name: lane.name, opens: lane.opens, width: lane.width || 3, spawn, gate: path[path.length - 1], path, order: j });
+  });
+  if (!out.length) return null;
+  if (!out.some((l) => l.opens === 1)) out[0].opens = 1;
   return out;
 }
 
@@ -857,9 +896,9 @@ export function connect(game, a, b, kind = 2, hubs = hubTiles(game)) {
 // Keep the coast close to the actual objective network instead of surrounding a
 // compact RTS with an unused civilization-sized continent. Preserve every base,
 // resource objective and real road corridor, plus a generous flanking apron.
-function compactBattlefield(game, sites, corridors) {
+function compactBattlefield(game, sites, corridors, extra = []) {
   if (WRAP) return;
-  const points = [...sites.map((s) => ({ x: s.x, z: s.z })), ...corridors.map(centerOf)]
+  const points = [...sites.map((s) => ({ x: s.x, z: s.z })), ...corridors.map(centerOf), ...extra]
     .sort((a, b) => a.x - b.x || a.z - b.z);
   const cross = (a, b, c) => (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
   const half = (list) => {
