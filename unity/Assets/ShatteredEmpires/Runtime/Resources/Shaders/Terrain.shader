@@ -718,9 +718,10 @@ Shader "SE/Terrain"
                         band *= (1.0h - smoothstep(.5h, .8h, fireG.r)) * (1.0h - apron) * smoothstep(.2h, .5h, fireG.g * 4.0h);
                         albedo = lerp(albedo, half3(.05h, .035h, .025h), saturate(band * 1.6h) * .7h);
                         half sm = saturate(fireG.g * 9.0h) * (1.0h - smoothstep(.13h, .26h, fireG.g)) * smoothstep(.55h, .85h, fireG.r);
-                        half spot = smoothstep(.955h, .99h, (half)SE_NoiseRound(wp.xz * 17.0 + 2.9)) * sm;
+                        // small, sparse and broken (not round orange dots): a fine cell masked by a patchy coarse one
+                        half spot = smoothstep(.972h, .995h, (half)SE_NoiseRound(wp.xz * 31.0 + 2.9)) * smoothstep(.45h, .7h, (half)SE_Noise(wp.xz * 4.1 + 7.7)) * sm;
                         half breathe = .55h + .45h * (half)sin(_Time.y * 1.3 + an * 23.0);
-                        emberGlow = max(emberGlow, (band * (.55h + flick * .75h) * .9h + spot * breathe * .5h) * (half)_SE_BurnFront.y);
+                        emberGlow = max(emberGlow, (band * (.55h + flick * .75h) * .9h + spot * breathe * .3h) * (half)_SE_BurnFront.y);
                     }
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);

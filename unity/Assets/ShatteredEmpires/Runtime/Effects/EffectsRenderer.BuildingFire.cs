@@ -23,8 +23,8 @@ namespace SE.Runtime.Effects
         {
             if (PerfFlags.OffBurnStages) { Fire(p + new float3(R() - .5f, 0, R() - .5f) * .5f, .35f); return; }
             radius = math.clamp(radius, .15f, .7f);
-            int seats = band <= 1 ? 1 + (Hash01(seed, 1) < .5f ? 1 : 0) : band == 2 ? 2 + (Hash01(seed, 2) < .5f ? 1 : 0) : 3 + (Hash01(seed, 3) < .6f ? 1 : 0);
-            float size = band <= 1 ? .17f : band == 2 ? .27f : .36f;
+            int seats = band <= 1 ? 2 : band == 2 ? 2 + (Hash01(seed, 2) < .5f ? 1 : 0) : 3 + (Hash01(seed, 3) < .6f ? 1 : 0);
+            float size = band <= 1 ? .3f : band == 2 ? .36f : .44f;   // the old single fire was .35
             for (int k = 0; k < seats; k++)
             {
                 // a seat: a fixed spot on the footprint, the first near the middle
@@ -32,7 +32,7 @@ namespace SE.Runtime.Effects
                 var at = p + new float3(math.cos(a) * d, (Hash01(seed, 30 + k) - .3f) * .04f, math.sin(a) * d);
                 // each seat flares and dies back on its own beat
                 float beat = .75f + .25f * math.sin(fxClock * (1.3f + Hash01(seed, 40 + k)) + k * 2.1f);
-                if (band <= 1 && k > 0 && R() > .5f) continue;   // the second small fire flickers in and out
+                if (band <= 1 && k > 0 && R() > .7f) continue;   // the second fire flickers in and out
                 Fire(at + new float3(R() - .5f, 0, R() - .5f) * size * .25f, size * beat * (.85f + .3f * Hash01(seed, 50 + k)));
             }
             // a tall tongue through the gutted roof

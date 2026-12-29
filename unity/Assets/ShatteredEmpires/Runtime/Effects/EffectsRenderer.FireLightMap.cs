@@ -70,16 +70,19 @@ namespace SE.Runtime.Effects
                     // as SubmitFlameSpotLights
                     SplatFire(s.xyz, .08f + s.w * .6f, (.35f + s.w * 1.4f) * fade, .45f + s.w * 2.4f, minX, minZ, texel);
                 }
-            for (int k = 0; k < fireMapPx.Length; k++) fireMapPx[k] = Mathf.FloatToHalf(math.min(fireMapSum[k], 60f));
+            // summed over a whole forest the inverse squares pile up: a soft knee (1 stays ~.67, nothing passes 2)
+            for (int k = 0; k < fireMapPx.Length; k++) { float sk = fireMapSum[k]; fireMapPx[k] = Mathf.FloatToHalf(sk / (1f + .5f * sk)); }
             fireMap.SetPixelData(fireMapPx, 0);
             fireMap.Apply(false, false);
             Shader.SetGlobalVector(FireLightRectId, new Vector4(minX, minZ, 1f / size, 1f));
             float emis = Shader.GetGlobalVector(FireGradeLightId).y;
-            var c = FireColor * (emis > 0f ? emis : 1f);
+            // by day the sun drowns a fire's light: under half of it shows (Atmosphere's gloom in _SE_BurnFront.w)
+            float gloom = math.saturate(Shader.GetGlobalVector(BurnFrontLightId).w);
+            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.4f, 1f, gloom);
             Shader.SetGlobalVector(FireLightColorId, new Vector4(c.x, c.y, c.z, fxClock));
         }
 
-        static readonly int FireGradeLightId = Shader.PropertyToID("_SE_FireGrade");
+        static readonly int FireGradeLightId = Shader.PropertyToID("_SE_FireGrade"), BurnFrontLightId = Shader.PropertyToID("_SE_BurnFront");
 
         /// <summary>One fire's light into the map: intensity x (1 - (d/range)^4)^2 / (h^2 + d^2), as SE_FxLights.</summary>
         void SplatFire(float3 mapPos, float h, float intensity, float range, float minX, float minZ, float texel)
@@ -103,7 +106,7 @@ namespace SE.Runtime.Effects
                     float f = (d2 + h2) * inv;
                     if (f >= 1f) continue;
                     float fade = 1f - f * f;
-                    fireMapSum[row + i] += intensity * fade * fade / (d2 + h2);
+                    fireMapSum[row + i] += intensity * fade * fade * .5f / (d2 + h2 + .25f);   // the fx lights' soft core
                 }
             }
         }

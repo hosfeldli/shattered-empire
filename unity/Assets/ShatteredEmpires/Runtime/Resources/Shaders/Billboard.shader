@@ -526,6 +526,7 @@ Shader "SE/Billboard"
                         body = (1 - smoothstep(.3, 1.0, r)) * smoothstep(.05, .35, fine + (1 - abs(d.x)) * .5);
                     }
                     float ends = smoothstep(-1.0, -.55, d.y) * (1 - smoothstep(.55, 1.0, d.y));
+                    if (_SE_FireGrade.x > .5) ends *= 1 - smoothstep(.62, .97, abs(d.x));   // fb/firelook: no straight card edge along the stream
                     a = body * ends * i.color.a;
                     half hot = (half)saturate(.95 - r * 2.2);
                     color = lerp(i.color.rgb, half3(1.0h, .88h, .55h), hot * hot * .85h) * (1 + i.shape.w);

@@ -102,7 +102,7 @@ Shader "SE/Foliage"
             if (_SE_BurnFront.z < .5 || charA <= .02h) return -1;
             half n = (half)(SE_FireLookNoise(wp * 38.0) * .65 + SE_FireLookNoise(wp * 97.0 + 5.3) * .35);
             half field = n * .7h + saturate(h) * .3h;   // the lower crown goes first
-            half progress = saturate(charA * 1.25h - .12h) * 1.02h;
+            half progress = saturate(charA * 1.25h - .12h) * .74h;   // a burnt-out crown keeps a ragged black third (no bare poles)
             half d = progress - field;
             rim = 1.0h - smoothstep(0.0h, .07h, -d);
             return d;

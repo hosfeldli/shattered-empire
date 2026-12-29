@@ -1538,6 +1538,17 @@ namespace SE.Runtime.App
                 var flFoes = new System.Collections.Generic.List<Vector3>();
                 if (fbStage?["hostile"] is JArray flHostile) foreach (var h in flHostile) { var hp = UnitAt((int)h); if (hp.HasValue) flFoes.Add(hp.Value); }
                 IEnumerator FreshTurret(int id) { float s0 = Time.realtimeSinceStartup; while ((!turretFlameAt.TryGetValue(id, out var ft) || time - ft > .12f) && Time.realtimeSinceStartup - s0 < 6f) yield return null; }
+                // fb/firelook: the forest fire first, before it burns out
+                if (fbStage?["fire"] is JObject flFire)
+                {
+                    var fp = P(flFire);
+                    Cam(fp, 2.2f, 20f, 30f); yield return Settle(2f); Cam(fp, 2.2f, 20f, 30f); yield return Shot("flames_wildfire_close");
+                    Cam(fp, 4.5f, -20f); yield return Settle(1.5f); yield return Shot("flames_wildfire_battle");
+                    // fixall: the front and its smoke column from the wider zooms
+                    Cam(fp, 12f, -20f, -1f); yield return Settle(3f); yield return Shot("flames_wildfire_operational");
+                    Cam(fp, 40f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_strategic");
+                    Cam(fp, 85f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_far");   // fb/firelook: the far cards
+                }
                 // fb/firelook (2026-12-29): the burning deaths. The staging's third flame squad burns an ordinary enemy squad; wait
                 // for a man to fall burning, then follow him: stills at the run, the collapse and the char, and a frame sequence
                 // (flames_burnvid_###, for a short video)
@@ -1610,16 +1621,6 @@ namespace SE.Runtime.App
                     var wp = P(flWreck[0]);
                     Cam(wp, 1.5f, 140f, 32f); yield return Settle(2f); Cam(wp, 1.5f, 140f, 32f); yield return Shot("flames_wreck_close");
                     Cam(wp, 4f, 140f, -1f); yield return Settle(1f); yield return Shot("flames_wreck_tactical");
-                }
-                if (fbStage?["fire"] is JObject flFire)
-                {
-                    var fp = P(flFire);
-                    Cam(fp, 2.2f, 20f, 30f); yield return Settle(2f); Cam(fp, 2.2f, 20f, 30f); yield return Shot("flames_wildfire_close");
-                    Cam(fp, 4.5f, -20f); yield return Settle(1.5f); yield return Shot("flames_wildfire_battle");
-                    // fixall: the front and its smoke column from the wider zooms
-                    Cam(fp, 12f, -20f, -1f); yield return Settle(3f); yield return Shot("flames_wildfire_operational");
-                    Cam(fp, 40f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_strategic");
-                    Cam(fp, 85f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_far");   // fb/firelook: the far cards
                 }
                 Cam(flHome, 9f, 30f, -1f); yield return Settle(2f); yield return Shot("flames_base_mid");
                 Cam(flHome, 15f, 30f, -1f); yield return Settle(1.5f); yield return Shot("flames_base_operational");
