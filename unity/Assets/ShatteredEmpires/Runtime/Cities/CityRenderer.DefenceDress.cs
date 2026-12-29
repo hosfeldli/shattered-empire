@@ -194,13 +194,14 @@ namespace SE.Runtime.Cities
                     if (!DefenseKinds.TryGetValue(b.Type, out var kind)) break;
                     float r = kind.Ring > 0 ? kind.Ring : .35f;
                     bool arty = b.Type == "artillery_post", aa = b.Type == "aa_battery";
-                    float nx = arty ? -.12f : .1f, nz = -r - .07f;
+                    // fb/defpass3: the SAM site's dump goes between its fire-control shelter and the radar trailer
+                    float nx = arty ? -.12f : aa ? -.02f : .1f, nz = -r - .07f;
                     CamoNet(c, nx, nz, arty ? .26f : .2f, .14f, .09f, seed, band >= 2);
                     if (band <= 2)
                     {
                         CrateStack(c, nx - .04f, nz - .01f, band == 0 ? 5 : 2, 0, seed);
                         // shells: a ready rack beside the dump (AA clips in a row, artillery rounds standing on end)
-                        int shells = arty ? 6 : aa ? 5 : 4;
+                        int shells = arty ? 6 : aa ? 0 : 4;   // fb/defpass3: a SAM site keeps no shells (its reloads are modelled)
                         for (int k = 0; k < shells && band == 0; k++)
                             Dress(c, Part.Cylinder, nx + .06f + (k % 3) * .012f, nz + .02f + (k / 3) * .012f, 0, new float3(.008f, arty ? .03f : .02f, .008f), Brass * .9f);
                     }

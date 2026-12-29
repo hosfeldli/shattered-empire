@@ -31,7 +31,14 @@ PAL.update({
     'slit': ((.08, .08, .08), PLAIN), 'window': ((.30, .42, .48), GLASS),
     'conc_hq': ((.60, .59, .55), CONCRETE), 'conc_hq2': ((.53, .52, .49), CONCRETE), 'conc_d': ((.47, .46, .43), CONCRETE),
     'olive': ((.42, .45, .33), ARMOR), 'olive2': ((.36, .39, .29), ARMOR), 'gun': ((.27, .28, .27), ARMOR),
+    # fb/defpass3 (2026-12-28): head paint that reads from the command camera: a sand disruptive pattern over the olive, the
+    # SAM launchers' pale grey with white missiles (dark radome, red band); 'team' is the team panel of the _team meshes
+    # (white x the team colour, drawn by the client in their own batch)
+    'sandpaint': ((.66, .58, .41), ARMOR), 'darkpaint': ((.25, .27, .21), ARMOR), 'rust': ((.50, .33, .22), ARMOR),
+    'lgrey': ((.58, .60, .56), ARMOR), 'lgrey2': ((.47, .49, .46), ARMOR), 'missile': ((.90, .90, .87), ARMOR),
+    'mnose': ((.22, .23, .24), ARMOR), 'mband': ((.70, .18, .12), PLAIN), 'team': ((.92, .92, .90), PLAIN),
 })
+import se_sam; importlib.reload(se_sam)
 layout = []
 def wall(t, x, y, w, d, yaw=0.): layout.append('wall %s %.4f %.4f %.4f %.4f %.4f' % (t, x, y, w / 2, d / 2, yaw))
 def mark(t, x, y, z, w, h, d): layout.append('mark %s %.4f %.4f %.4f %.4f %.4f %.4f' % (t, x, y, z, w, h, d))
@@ -341,40 +348,78 @@ def mg_gun(a, x, y, z, length=.135, jacket=True):
     a.cyl((x, y + .034, z), 'y', .0055, .0048, length - .03, 'gun', segs=6, bevel=0)
     a.cyl((x, y + length - .006, z), 'y', .0075, .0075, .012, 'gun', segs=6, bevel=0)
 
+def camo(a, x, y, z, w, d, ang=0., seed=1, keys=('sandpaint', 'darkpaint'), n=3, t=.0015, up=True):
+    """fb/defpass3: disruptive paint patches over a flat top (up) or a face: thin plates proud of it, so the pattern reads
+    from the command camera (the faces the camera sees are the tops)."""
+    import random
+    rnd = random.Random(seed)
+    for k in range(n):
+        u, v = (rnd.random() - .5) * w * .5, (rnd.random() - .5) * d * .5
+        pw, pd = w * (.25 + .22 * rnd.random()), d * (.25 + .22 * rnd.random())
+        c, s = math.cos(ang), math.sin(ang)
+        px, py = x + u * c + v * s, y - u * s + v * c
+        if up: obox(a, px, py, z, z + t, pw, pd, ang + (rnd.random() - .5) * .6, keys[k % len(keys)], bevel=0)
+        else: obox(a, px, py, z - pd * .5, z + pd * .5, pw, t, ang, keys[k % len(keys)], bevel=0)
+
+def team_mesh(name):
+    """fb/defpass3: the head's team-painted panels, a mesh of its own (<head>_team): the client draws it in the team colour
+    beside the head (CityRenderer.Defenses AnimateTurrets), so the owner reads from above without tinting the whole gun."""
+    return Asset(name + '_team')
+
+def save_team(t):
+    if len(t.bm.faces): save(t, ao=.02)
+
 def at_head(level):
-    a = Asset('Def_at_head%d' % level)
-    L = .30 if level >= 2 else .26
-    a.cyl((0, 0, 0), 'z', .088, .084, .018, 'gun', segs=16, bevel=0)                    # race ring
-    a.cyl((0, 0, .018), 'z', .07, .06, .02, 'olive', segs=14, bevel=.002)               # pedestal
+    # fb/defpass3: drawn 1.25x by the client (CityRenderer.UpgradeKit HeadScale) so the gun dominates its pit from above;
+    # a heavier tube with a thermal sleeve, sand disruptive paint on every top surface, a closed roof plate at level 2, the
+    # team panels in Def_at_head<level>_team
+    a = Asset('Def_at_head%d' % level); t = team_mesh(a.name)
+    L = .31 if level >= 2 else .27
+    a.cyl((0, 0, 0), 'z', .09, .086, .018, 'gun', segs=16, bevel=0)                     # race ring
+    a.cyl((0, 0, .018), 'z', .072, .062, .02, 'olive', segs=14, bevel=.002)             # pedestal
+    camo(a, 0, 0, .038, .1, .1, 0, seed=level * 7 + 1, n=2)
     if level <= 2:
         # cradle with recoil and recuperator cylinders, breech, the long tube with a double-baffle brake
         a.box((0, .0, .056), (.05, .12, .03), 'olive', bevel=.004)
         for s in (-1, 1): a.prism([(-.03, .03), (.04, .03), (.035, .075), (-.02, .075)], 'x', s * .03 - .007, s * .03 + .007, 'olive', bevel=.002)   # trunnion cheeks
-        a.box((0, -.07, .062), (.034, .04, .028), 'gun', bevel=.003)                     # breech
+        a.box((0, -.07, .062), (.036, .044, .03), 'gun', bevel=.003)                     # breech
+        a.box((0, -.07, .0775), (.03, .036, .002), 'rust', bevel=0)                      # worn breech top
         a.cyl((0, .03, .045), 'y', .009, .009, .08, 'steel', segs=8, bevel=0)              # recoil cylinder under the tube
-        gun_tube(a, (0, .06, .066), (0, 1, .04), L - .03, .0125, .009, 'double')
-        # gun shield: a split, angled armour plate with a sloped top lip and a sight window
-        w = .2 if level == 1 else .23
+        gun_tube(a, (0, .06, .066), (0, 1, .04), L - .03, .0145, .0105, 'double')
+        a.cyl((0, .12, .0684), (0, 1, .04), .0165, .0165, .07, 'sandpaint', segs=10, bevel=0)   # thermal sleeve
+        # gun shield: a split, angled armour plate with a sloped top lip and a sight window, sand patches over the olive
+        w = .22 if level == 1 else .25
         for s in (-1, 1):
             obox(a, s * w * .3, .1, .012, .125, w * .42, .012, s * -.32, 'olive', bevel=.003)
             obox(a, s * w * .3, .095, .125, .138, w * .4, .03, s * -.32, 'olive', bevel=.002)
+            camo(a, s * w * .3, .095, .138, w * .38, .028, s * -.32, seed=level * 11 + s, n=2)
+            camo(a, s * w * .3 + math.sin(s * -.32) * .0075, .1 + math.cos(s * -.32) * .0075, .07, w * .4, .09, s * -.32, seed=level * 13 + s, n=2, up=False)
+            obox(t, s * w * .3 - math.sin(s * -.32) * .011, .095 - math.cos(s * -.32) * .011, .1381, .1396, w * .34, .007, s * -.32, 'team', bevel=0)
         obox(a, .045, .1, .085, .1, .02, .016, 0, 'slit', bevel=0)
         if level == 2:                                                                     # side wings and a roof plate: a closed shield
-            for s in (-1, 1): a.prism([(-.06, .012), (.08, .012), (.07, .11), (-.02, .085)], 'x', s * .118 - .006, s * .118 + .006, 'olive', bevel=.003)   # sloped side wings, open top
+            for s in (-1, 1): a.prism([(-.06, .012), (.08, .012), (.07, .11), (-.02, .085)], 'x', s * .118 - .006, s * .118 + .006, 'olive', bevel=.003)   # sloped side wings
+            a.prism([(-.12, -.02), (.12, -.02), (.12, .075), (-.12, .075)], 'z', .108, .116, 'olive', bevel=.002)   # the roof plate
+            camo(a, 0, .025, .116, .22, .09, 0, seed=31, n=4)
+            obox(t, 0, -.012, .1162, .1177, .2, .012, 0, 'team', bevel=0)
         a.box((.04, -.02, .095), (.012, .03, .02), 'gun', bevel=.002)                      # sight
-        dk_ready = [(-.07, -.06), (.07, -.07)]
-        for (x, y) in dk_ready: a.box((x, y, .045), (.03, .022, .02), 'olive2', bevel=.002)   # ready rounds
+        for (x, y) in [(-.075, -.06), (.075, -.07)]: a.box((x, y, .045), (.032, .024, .022), 'olive2', bevel=.002)   # ready rounds
+        obox(t, 0, -.07, .0785, .0795, .03, .008, 0, 'team', bevel=0)                      # stencil on the breech
     else:
         # level 3: a low armoured wedge turret round the long gun, coax MG and a sight head: a tank destroyer's mount
-        a.prism([(-.09, -.1), (.09, -.1), (.1, .04), (.055, .11), (-.055, .11), (-.1, .04)], 'z', .035, .105, 'olive', bevel=.005, inset=(.86, .82))
-        a.box((0, -.11, .07), (.15, .04, .055), 'olive', bevel=.004)                       # bustle
-        a.box((0, .105, .07), (.05, .03, .045), 'olive', bevel=.004)                        # mantlet
-        gun_tube(a, (0, .11, .07), (0, 1, .02), L - .02, .013, .0095, 'double')
-        a.cyl((.026, .115, .062), 'y', .004, .004, .04, 'gun', segs=6, bevel=0)              # coax
-        a.box((-.04, .0, .113), (.03, .035, .018), 'gun', bevel=.003)                        # sight head
-        a.cyl((.045, -.03, .105), 'z', .02, .018, .012, 'olive', segs=10, bevel=0)          # hatch
-        for s in (-1, 1): a.box((s * .095, -.02, .085), (.012, .06, .03), 'olive2', bevel=.002)   # stowage
-    save(a)
+        a.prism([(-.095, -.1), (.095, -.1), (.105, .04), (.058, .115), (-.058, .115), (-.105, .04)], 'z', .035, .105, 'olive', bevel=.005, inset=(.86, .82))
+        camo(a, 0, .0, .1052, .15, .16, 0, seed=41, n=5)
+        a.box((0, -.115, .07), (.16, .045, .055), 'olive', bevel=.004)                     # bustle
+        obox(t, 0, -.12, .0976, .0991, .14, .016, 0, 'team', bevel=0)
+        a.box((0, .11, .07), (.055, .032, .048), 'olive', bevel=.004)                       # mantlet
+        gun_tube(a, (0, .115, .07), (0, 1, .02), L - .02, .015, .011, 'double')
+        a.cyl((0, .17, .0711), (0, 1, .02), .0175, .0175, .07, 'sandpaint', segs=10, bevel=0)   # thermal sleeve
+        a.cyl((.028, .12, .062), 'y', .004, .004, .04, 'gun', segs=6, bevel=0)              # coax
+        a.box((-.042, .0, .113), (.032, .036, .018), 'gun', bevel=.003)                      # sight head
+        a.cyl((.047, -.03, .105), 'z', .021, .019, .012, 'olive', segs=10, bevel=0)         # hatch
+        obox(t, .047, -.03, .117, .1185, .022, .022, .785, 'team', bevel=0)
+        for s in (-1, 1): a.box((s * .1, -.02, .085), (.013, .065, .032), 'olive2', bevel=.002)   # stowage
+        for s in (-1, 1): a.box((s * .1, -.02, .1015), (.012, .06, .002), 'sandpaint', bevel=0)
+    save(a); save_team(t)
 
 def aa_pack(a, x, d, rows, cols, base_y, base_z, length, key='olive'):
     """aircombat 2026-12-28 (user: "All AA should launch small missiles"): a pack of rows x cols missile tubes along d
@@ -401,32 +446,23 @@ def aa_pack(a, x, d, rows, cols, base_y, base_z, length, key='olive'):
             a.cyl((c[0] + i * w / 2, c[1] - n[1] * h / 2, c[2] - n[2] * h / 2), n, .0035, .0035, h, 'gun', segs=4, bevel=0)
 
 def aa_head(level):
-    a = Asset('Def_aa_head%d' % level)
-    a.cyl((0, 0, 0), 'z', .1, .095, .02, 'gun', segs=16, bevel=0)                         # turntable
-    a.cyl((0, 0, .02), 'z', .075, .07, .018, 'olive', segs=14, bevel=.002)
-    for s in (-1, 1):                                                                      # carriage cheeks (trunnions at z .075)
-        a.prism([(-.06, .02), (.05, .02), (.06, .1), (-.02, .1)], 'x', s * .078 - .01, s * .078 + .01, 'olive', bevel=.003)
-        a.cyl((s * .09, .0, .075), 'x', .016, .016, .02, 'gun', segs=10, bevel=0)
-    # aircombat 2026-12-28: missile tube packs at the old guns' elevation, their front faces where the muzzles were
-    # (forward .19, up .30 over the turntable: CityRenderer.Defenses TryMuzzle): one 2x2 pack, then two, then two of 3x2
-    elev = math.radians(52); d = (0, math.cos(elev), math.sin(elev))
-    a.cyl((-.068, 0, .075), 'x', .009, .009, .136, 'gun', segs=8, bevel=0)                        # the trunnion shaft
-    packs = [0.] if level == 1 else [-.042, .042]
-    for x in packs:
-        aa_pack(a, x, d, 3 if level >= 3 else 2, 2, .02 + d[1] * .045, .075 + d[2] * .045, .235)
-    for s in (-1, 1):                                                                      # gunner seats with sights
-        sx = s * (.1 if level == 1 else .118)
-        a.box((sx, -.04, .045), (.03, .03, .008), 'rubber', bevel=.002)
-        a.box((sx, -.055, .062), (.03, .006, .03), 'rubber', bevel=.001)
-        a.cyl((sx, .0, .05), 'z', .004, .004, .05, 'gun', segs=4, bevel=0)
-        a.box((sx, .005, .104), (.014, .022, .014), 'gun', bevel=.002)
-    if level >= 2:                                                                         # splinter shield, low at the front
-        for s in (-1, 1): obox(a, s * .07, .075, .02, .09, .1, .01, s * -.4, 'olive', bevel=.003)
-    if level >= 3:                                                                         # fire-control radar on a mast at the rear
-        a.beam((0, -.08, .03), (0, -.08, .19), .006, 'gun', segs=6)
-        a.cyl((0, -.08, .19), (0, -.4, 1), .06, .014, .025, 'concrete2', segs=14, bevel=0)
-        a.box((0, -.065, .2), (.008, .02, .008), 'gun', bevel=0)
-    save(a)
+    # fb/defpass3 (user: "the AA should look more like a SAM site"): a trainable SAM launcher, the missiles in plain sight on
+    # their rails (white bodies, dark radomes, a red band): two at level 1, four at 2, six at 3, an optical tracker from 2 and
+    # a tracking radar dish on the yoke at 3. The pivot, the AA kind and the muzzle point (the missile tips, CityRenderer.
+    # Defenses TryMuzzle: forward .10, up .18) follow se_sam. Also on the headquarters' roof (Def_aa_head2/3).
+    a = Asset('Def_aa_head%d' % level); t = team_mesh(a.name)
+    n = 1 if level == 1 else 2 if level == 2 else 3
+    se_sam.launcher(a, n, team=t)
+    for s in (-1, 1): a.box((s * .07, -.06, .03), (.03, .04, .018), 'lgrey2', bevel=.002)    # cable boxes on the drum
+    a.box((0, -.085, .05), (.05, .02, .03), 'lgrey2', bevel=.002)                             # the operator's display
+    a.box((0, -.0955, .055), (.036, .002, .016), 'window', bevel=0)
+    if level >= 2:                                                                            # optical tracker over the yoke
+        a.box((.075, .0, .145), (.026, .03, .024), 'lgrey2', bevel=.002)
+        a.cyl((.075, .016, .147), 'y', .008, .008, .004, 'window', segs=8, bevel=0)
+        a.beam((.075, 0, .128), (.075, 0, .134), .004, 'gun', segs=4)
+    if level >= 3:                                                                            # the tracking radar on a mast behind
+        se_sam.dish(a, (0, -.075, .2), (0, .7, .55), .048, mast_from=(0, -.07, .05))
+    save(a); save_team(t)
 
 def mg_head(level):
     a = Asset('Def_mg_head%d' % level)
@@ -457,23 +493,37 @@ def fort_head():
     save(a)
 
 def artillery_head():
-    a = Asset('Def_artillery_head')
+    # fb/defpass3: drawn 1.15x by the client; sand-and-brown disruptive paint over the olive on every top surface, a heavier
+    # tube with a thermal sleeve, aiming poles at the trails, the team panels in Def_artillery_head_team
+    a = Asset('Def_artillery_head'); t = team_mesh(a.name)
     a.cyl((0, 0, 0), 'z', .125, .115, .02, 'gun', segs=18, bevel=0)                         # turntable
     a.box((0, -.01, .04), (.1, .16, .04), 'olive', bevel=.005)                              # carriage
+    camo(a, 0, -.01, .06, .1, .16, 0, seed=51, n=3)
     for s in (-1, 1):                                                                       # trails/outriggers with spades
-        a.beam((s * .04, -.06, .03), (s * .1, -.19, .012), .011, 'olive', segs=4)
-        a.box((s * .102, -.198, .012), (.04, .012, .03), 'gun', bevel=.002)
+        a.beam((s * .04, -.06, .03), (s * .1, -.19, .012), .012, 'olive', segs=4)
+        a.box((s * .102, -.198, .012), (.042, .013, .032), 'gun', bevel=.002)
         a.prism([(-.06, .03), (.07, .03), (.085, .13), (-.02, .12)], 'x', s * .055 - .009, s * .055 + .009, 'olive', bevel=.003)   # cradle cheeks
         a.beam((s * .06, -.05, .05), (s * .06, .05, .11), .009, 'steel', segs=6)              # equilibrators
     d = unit((0, 1, .36))
-    a.cyl((0, .0, .09), d, .03, .03, .1, 'olive', segs=10, bevel=0)                          # cradle sleeve
+    a.cyl((0, .0, .09), d, .032, .032, .1, 'olive', segs=10, bevel=0)                        # cradle sleeve
     for zo in (-.028, .028):                                                                # recoil and recuperator cylinders
         a.cyl((0, .0 + d[1] * .02, .09 + zo * .7 + d[2] * .02), d, .011, .011, .14, 'gun', segs=8, bevel=0)
-    a.box((0, -.04, .08), (.05, .06, .05), 'gun', bevel=.004)                                # breech block
-    gun_tube(a, (0, .08, .09), d, .40, .021, .016, 'double')
-    for s in (-1, 1): obox(a, s * .07, .07, .02, .15, .09, .012, s * -.25, 'olive', bevel=.004)   # split shield
-    a.box((-.06, -.11, .05), (.04, .05, .03), 'olive2', bevel=.003)                          # ammo tray
-    save(a)
+    a.box((0, -.04, .08), (.055, .065, .055), 'gun', bevel=.004)                             # breech block
+    a.box((0, -.04, .1085), (.045, .05, .002), 'rust', bevel=0)
+    gun_tube(a, (0, .08, .09), d, .40, .023, .017, 'double')
+    a.cyl(tuple((0, .08, .09)[i] + d[i] * .1 for i in range(3)), d, .026, .026, .09, 'sandpaint', segs=10, bevel=0)   # thermal sleeve
+    for s in (-1, 1):                                                                        # split shield, camouflaged
+        obox(a, s * .072, .07, .02, .155, .095, .012, s * -.25, 'olive', bevel=.004)
+        obox(a, s * .072, .066, .155, .162, .093, .024, s * -.25, 'olive', bevel=.002)
+        camo(a, s * .072, .066, .162, .09, .022, s * -.25, seed=60 + s, n=2)
+        camo(a, s * .072 + math.sin(s * -.25) * .007, .07 + math.cos(s * -.25) * .007, .09, .095, .12, s * -.25, seed=62 + s, n=3, up=False)
+        obox(t, s * .072 - math.sin(s * -.25) * .009, .066 - math.cos(s * -.25) * .009, .1621, .1636, .08, .006, s * -.25, 'team', bevel=0)
+    a.box((-.065, -.11, .05), (.045, .055, .032), 'olive2', bevel=.003)                      # ammo tray
+    a.box((-.065, -.11, .0665), (.04, .05, .002), 'sandpaint', bevel=0)
+    obox(t, 0, -.04, .1091, .1105, .04, .01, 0, 'team', bevel=0)                             # the breech stencil
+    for s in (-1, 1):                                                                        # aiming poles, red and white
+        for k in range(3): a.cyl((s * .13, -.2, .0 + k * .03), 'z', .0035, .0035, .03, 'mband' if k % 2 else 'missile', segs=5, bevel=0)
+    save(a); save_team(t)
 
 def build_all():
     barricade(); guard_post(); bunker(); at_base(); aa_base(); mg_base(); fort(); sensor_post(); artillery_base(); repair_point()

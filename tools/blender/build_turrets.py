@@ -36,7 +36,11 @@ PAL.update({
     'fuel': ((.50, .25, .18), SHEET),        # oxide-red pressure tanks
     'hazard': ((.64, .54, .30), PLAIN), 'brass': ((.62, .52, .30), ARMOR), 'cable': ((.20, .20, .19), ARMOR),
     'slit': ((.08, .08, .08), PLAIN), 'olive2': ((.40, .44, .32), PLAIN), 'stripe': ((.84, .83, .78), PLAIN), 'lamp': ((.98, .90, .68), GLASS),
+    # fb/defpass3: the SAM head's missiles (se_sam) and the team panels of the _team meshes (white x the team colour)
+    'missile': ((.90, .90, .87), ARMOR), 'mnose': ((.22, .23, .24), ARMOR), 'mband': ((.70, .18, .12), PLAIN),
+    'team': ((.92, .92, .90), PLAIN), 'window': ((.30, .42, .48), GLASS), 'lgrey': ((.58, .60, .56), ARMOR),
 })
+import se_sam; importlib.reload(se_sam)
 built = []
 
 
@@ -45,6 +49,17 @@ def save(a, ao=.05):
     print('[se] %-18s %5d verts %5d tris' % (a.name, v, f))
     built.append(a)
     return a
+
+
+def save_team(t):
+    """fb/defpass3: a head's team-painted panels, a mesh of their own (<head>_team) that the client draws in the team colour
+    beside the head (CityRenderer.Defenses AnimateTurrets): the owner reads from above without tinting the whole gun."""
+    if len(t.bm.faces): save(t, ao=.02)
+
+
+def team_roof(t, w=.082, front=.082, rear=-.072, z1=.074):
+    """fb/defpass3: the team panel across the gunhouse roof plate (cupola), toward its rear."""
+    obox(t, 0, rear + (front - rear) * .3, z1 + .0042, z1 + .0057, w * .9, (front - rear) * .2, 0, 'team', bevel=0)
 
 
 def unit(v):
@@ -113,7 +128,7 @@ def team_band(a, z, w=.082, rear=-.072):
 
 # ------------------------------------------------------------------ the machine-gun head (no path chosen yet)
 def pt_mg():
-    a = Asset('Def_pt_mg')
+    a = Asset('Def_pt_mg'); t = Asset(a.name + '_team')
     race(a)
     cupola(a)
     hatch(a, -.022, -.028, .076); periscope(a, .03, .02, .074)
@@ -122,7 +137,8 @@ def pt_mg():
     mg_gun(a, 0, .065, .045, .14)
     a.box((.07, .01, .036), (.024, .036, .026), 'olive2', bevel=.002)                    # ammunition box on the cheek
     team_band(a, .05)
-    save(a)
+    team_roof(t)
+    save(a); save_team(t)
 
 
 # ------------------------------------------------------------------ flamethrower (the anti-infantry path)
@@ -163,7 +179,7 @@ def projector(a, x, z, level):
 
 
 def pt_flame(level):
-    a = Asset('Def_pt_fl%d' % level)
+    a = Asset('Def_pt_fl%d' % level); tm = Asset(a.name + '_team')
     race(a)
     w = .082 if level == 1 else .09
     cupola(a, w=w, front=.08, rear=-.05)
@@ -199,7 +215,8 @@ def pt_flame(level):
         x = xs[min(i, len(xs) - 1)] if len(xs) > 1 else 0
         hose(a, t, (x, .06, .07), sag=.012)
     team_band(a, .05, w=w, rear=-.05)
-    save(a)
+    team_roof(tm, w, .08, -.05)
+    save(a); save_team(tm)
 
 
 # ------------------------------------------------------------------ anti-air
@@ -228,36 +245,29 @@ def aa_pack(a, x, d, rows, cols, base_y, base_z, length, key='tsteel'):
             a.cyl((c[0] + i * w / 2, c[1] - n[1] * h / 2, c[2] - n[2] * h / 2), n, .0035, .0035, h, 'gun', segs=4, bevel=0)
 
 def pt_aa(level):
-    a = Asset('Def_pt_aa%d' % level)
+    # fb/defpass3 (user: "the AA should look more like a SAM site"): a turreted SAM launcher in the base's steel: an armoured
+    # drum on the race, the trainable launcher with its missiles in plain sight (two, four, six), an optical tracker from II;
+    # the client spins the level III search radar behind it (CityRenderer.UpgradeKit MountRadar). Team panels in _team.
+    a = Asset('Def_pt_aa%d' % level); t = Asset(a.name + '_team')
     race(a, .092)
-    # an open-topped gunhouse round the carriage: sloped steel walls, the guns rising through its front
-    plan = [(-.085, -.075), (.085, -.075), (.092, .03), (.06, .075), (-.06, .075), (-.092, .03)]
-    a.prism(plan, 'z', .016, .062, 'tsteel', bevel=.004, inset=(.9, .88))
-    a.prism([(-.07, -.062), (.07, -.062), (.075, .02), (-.075, .02)], 'z', .016, .05, 'tsteel2', bevel=.002)   # floor block
-    for s in (-1, 1):                                                                    # trunnion cheeks (z .075)
-        a.prism([(-.05, .02), (.04, .02), (.05, .1), (-.02, .1)], 'x', s * .07 - .009, s * .07 + .009, 'tsteel2', bevel=.003)
-        a.cyl((s * .081, .0, .075), 'x', .015, .015, .018, 'gun', segs=10, bevel=0)
-    # aircombat 2026-12-28: missile tube packs at the old guns' elevation (one 2x2 pack, then two, then two of 3x2)
-    elev = math.radians(52); d = (0, math.cos(elev), math.sin(elev))
-    a.cyl((-.062, 0, .075), 'x', .009, .009, .124, 'gun', segs=8, bevel=0)                        # the trunnion shaft
-    packs = [0.] if level == 1 else [-.038, .038]
-    for x in packs:
-        aa_pack(a, x, d, 3 if level >= 3 else 2, 2, d[1] * .045, .075 + d[2] * .045, .235)
-    # the gunners' sight post and seat on the left, ready ammunition on the right
-    a.cyl((-.06, -.04, .05), 'z', .004, .004, .05, 'gun', segs=4, bevel=0)
-    a.box((-.06, -.035, .104), (.016, .024, .016), 'gun', bevel=.002)
-    for k in range(2 if level == 1 else 3): a.box((.06, -.05 + k * .022, .07), (.03, .018, .016), 'olive2', bevel=.002)
-    if level >= 2:                                                                       # a splinter shield over the front
-        a.prism([(-.075, .055), (.075, .055), (.06, .085), (-.06, .085)], 'z', .062, .085, 'tsteel', bevel=.002)
+    a.prism([(math.sin(k * math.tau / 8 + math.pi / 8) * .084, math.cos(k * math.tau / 8 + math.pi / 8) * .084) for k in range(8)], 'z', .016, .046, 'tsteel', bevel=.004, inset=(.92, .92))
+    a.box((0, -.07, .04), (.07, .03, .04), 'tsteel2', bevel=.003)                          # the electronics bustle
+    se_sam.launcher(a, 1 if level == 1 else 2 if level == 2 else 3, key='tsteel', key2='tsteel2', team=t, base=False)
+    a.box((0, -.0855, .045), (.05, .002, .02), 'window', bevel=0)                          # the operator's sight window
+    if level >= 2:
+        a.box((.075, .0, .145), (.026, .03, .024), 'tsteel2', bevel=.002)                  # optical tracker
+        a.cyl((.075, .016, .147), 'y', .008, .008, .004, 'window', segs=8, bevel=0)
+        a.beam((.075, 0, .128), (.075, 0, .134), .004, 'gun', segs=4)
     if level >= 3:                                                                       # the radar post (the client spins its dish)
         a.box((0, -.08, .07), (.03, .02, .012), 'tsteel2', bevel=.001)
-    team_band(a, .045, w=.085, rear=-.075)
-    save(a)
+    obox(t, 0, -.07, .0601, .0615, .06, .022, 0, 'team', bevel=0)                         # the bustle's roof
+    team_band(a, .035, w=.085, rear=-.085)
+    save(a); save_team(t)
 
 
 # ------------------------------------------------------------------ anti-vehicle
 def pt_av(level):
-    a = Asset('Def_pt_av%d' % level)
+    a = Asset('Def_pt_av%d' % level); t = Asset(a.name + '_team')
     race(a, .092)
     L = .25 if level == 1 else .29
     if level == 1:
@@ -290,7 +300,11 @@ def pt_av(level):
             a.box((-.15, -.07, .11), (.03, .02, .03), 'gun', bevel=.002)
             a.box((-.15, -.059, .116), (.018, .001, .012), 'slit', bevel=0)
     team_band(a, .05, w=.09, rear=-.13 if level >= 2 else -.09)
-    save(a)
+    if level == 1:
+        for s in (-1, 1): obox(t, s * .062 - math.sin(s * -.3) * .01, .095 - math.cos(s * -.3) * .01, .1362, .1377, .07, .007, s * -.3, 'team', bevel=0)
+    else:
+        obox(t, 0, -.055, .1003, .1018, .12, .014, 0, 'team', bevel=0)
+    save(a); save_team(t)
 
 
 def build_all():

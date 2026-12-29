@@ -25,7 +25,7 @@ namespace SE.Runtime.Cities
     public sealed unsafe partial class CityRenderer
     {
         // TurretMount.Kit bits
-        const int MountGrenade = 1, MountSearchlight = 2, MountMissiles = 4, MountRadar = 8, MountFuzeRadar = 16, MountMast = 32;
+        const int MountGrenade = 1, MountSearchlight = 2, MountMissiles = 4, MountRadar = 8, MountFuzeRadar = 16, MountMast = 32, MountSearch = 64;
         const string KitBoxKey = "\u0001upgrade_kit_boxes";
         static readonly string[] AaHeads = { "Def_aa_head1", "Def_aa_head2", "Def_aa_head3" };
         static readonly string[] MgHeads = { "Def_mg_head1", "Def_mg_head2", "Def_mg_head3" };
@@ -47,9 +47,10 @@ namespace SE.Runtime.Cities
         /// </summary>
         void UpgradeMount(in BuildingRecord b, TurretMount m, int level)
         {
-            m.Scale = 1f; m.Kit = 0;
+            m.Scale = HeadScale(b.Type); m.Kit = 0;
             if (b.Type == "city_turret" && Turret2 && ModelLibrary.Get("Def_pt_mg") != null)
             {
+                m.Scale = 1.2f;   // fb/defpass3: the perimeter turret's head, larger on its drum so the path reads from above
                 // fb/turrets: one head per path and level, every prop modelled (fuel tanks, missile box); the AA radar still turns
                 switch (b.Path)
                 {
@@ -80,7 +81,20 @@ namespace SE.Runtime.Cities
             }
             // outpost 0.8.1: the array sits on the modelled mast, which falls at the heavy damage stage
             else if ((b.Type == "fort" || b.Type == "outpost") && b.Level >= 3 && MeshStage(SE.Core.World.StructureStore.DamageBand(b.Hp)) < 2) m.Kit |= MountMast;
+            // fb/defpass3: the SAM site's search radar turns on its trailer mast until the site is heavily damaged
+            else if (b.Type == "aa_battery" && !PerfFlags.OffSamRadar && MeshStage(SE.Core.World.StructureStore.DamageBand(b.Hp)) < 2) m.Kit |= MountSearch;
         }
+
+        /// <summary>fb/defpass3 (2026-12-28, user: the defences must read apart from the command camera): the field heads are
+        /// drawn larger than their models so each gun dominates its pit from above (the muzzle points scale with them,
+        /// CityRenderer.Defenses TryMuzzle); the SAM launcher most, as its missiles are what names it.</summary>
+        static float HeadScale(string type) => type switch
+        {
+            "turret" or "at_emplacement" => 1.25f,
+            "aa_battery" => 1.2f,
+            "artillery_post" => 1.15f,
+            _ => 1f,
+        };
 
         /// <summary>
         /// The headquarters' centre turret (Gun 1..3) on its roof mount; false when it has none (the old city-AA mount
@@ -159,6 +173,23 @@ namespace SE.Runtime.Cities
                 // the centre gun's small fuze radar beside it
                 MountBox(batch, at, rest, k, new float3(.16f, .06f, -.13f), none, new float3(.022f, .12f, .022f), dark);
                 MountBox(batch, at, rest, k, new float3(.16f, .135f, -.13f), math.mul(spin, quaternion.RotateX(-.25f)), new float3(.11f, .07f, .012f), steel);
+            }
+            if ((m.Kit & MountSearch) != 0)
+            {
+                // fb/defpass3: the SAM site's search radar, a slatted array turning on the trailer mast (build_defense_bodies
+                // SAM_RADAR: Blender (.17, -.30), its rotator top at .232, the mount at .054), placed from the site's centre like a
+                // layout record (x mirrored), so it stands on the modelled mast whatever the site's heading; not scaled with the head
+                math.sincos(m.Rest, out float rs, out float rc);
+                const float ax = -.17f, az = -.30f;
+                var top = MapSpace.W(pivot + new float3(ax * rc + az * rs, .232f - .054f, -ax * rs + az * rc));
+                var array = math.mul(quaternion.RotateY(m.Memory ? 0f : time * 1.3f + id * .41f), quaternion.RotateX(-.2f));
+                var face = new float3(.74f, .76f, .72f) * dim;
+                MountBox(batch, top, none, 1f, float3.zero, none, new float3(.016f, .03f, .016f), dark);
+                MountBox(batch, top, none, 1f, new float3(0, .03f, 0), array, new float3(.24f, .085f, .01f), face);
+                for (int sl = -1; sl <= 1; sl++)   // the slats, dark lines across the pale face
+                    MountBox(batch, top, none, 1f, new float3(0, .03f + sl * .026f, 0) + math.rotate(array, new float3(0, 0, .006f)), array, new float3(.23f, .006f, .004f), steel * .6f);
+                MountBox(batch, top, none, 1f, new float3(0, .03f, 0) + math.rotate(array, new float3(0, 0, -.016f)), array, new float3(.07f, .04f, .022f), dark);
+                MountBox(batch, top, none, 1f, new float3(0, .12f, 0) + math.rotate(array, new float3(0, 0, .002f)), array, new float3(.16f, .01f, .008f), dark);   // the IFF bar
             }
             if ((m.Kit & MountMast) != 0)
             {
