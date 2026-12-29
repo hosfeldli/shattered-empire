@@ -41,6 +41,8 @@ namespace SE.Runtime.Horde
         /// <summary>The live field: (signed distance m, height m) per cell, row-major (v = map z).</summary>
         public NativeArray<float2> Cells;
         public MireObstParams Params;
+        /// <summary>fb/tidemass: the uploaded field (the GPU crowd samples it), null before the first build.</summary>
+        public Texture Texture => tex;
         /// <summary>Diagnostics: obstacles and trees in the last build, its main-thread collect time (ms), builds so far.</summary>
         public int Obstacles, Trees, Builds;
         public double CollectMs;

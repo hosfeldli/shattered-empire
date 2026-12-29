@@ -17,6 +17,14 @@ namespace SE.Runtime.Horde
     public sealed class MireHeap : IDisposable
     {
         public const float HeapMax = 7.5f;
+        /// <summary>
+        /// fb/tidemass (2026-12-29): the heap is a film of corrupted ground under the crowd (MireCrowd), a few centimetres of tar
+        /// and slime, not a tar mountain over the buildings; the crowd stacks and climbs itself. Set per frame by the bootstrap
+        /// (PerfFlags.OffTideCrowd: the heap as before). SE/MireSlick reads the same switch (_SE_MireFilm).
+        /// </summary>
+        public static bool Film;   // main thread only: Burst jobs take it as Surface's film argument
+        /// <summary>Metres the film stands above the ground where fused.</summary>
+        public const float FilmHeight = .06f;
         public NativeArray<float4> Tiles;
         /// <summary>The obstacle field the heap banks against (MireObstacles.Cells; a one-cell placeholder with Obst.N = 0 when there is none).</summary>
         public NativeArray<float2> ObstCells;
@@ -131,19 +139,28 @@ namespace SE.Runtime.Horde
         /// The heap's top above the ground at a map position, in metres (SE/MireSlick MireHeight without its noisy edge);
         /// mass = the creatures there.
         /// </summary>
-        public static float Surface(in NativeArray<float4> tiles, int w, int h, bool wrap, float fuse, float cap, in NativeArray<float2> ocells, in MireObstParams op, in MireMoveSet mv, in MireWoundSet ws, float2 m, float t, out float mass)
+        public static float Surface(in NativeArray<float4> tiles, int w, int h, bool wrap, float fuse, float cap, in NativeArray<float2> ocells, in MireObstParams op, in MireMoveSet mv, in MireWoundSet ws, float2 m, float t, out float mass, bool film = false)
         {
             float3 f = Field(tiles, w, h, wrap, m);
             mass = f.x;
             float boost = 0f, lift = mv.N > 0 ? mv.Lift(m, t, ref boost) : 0f;
             // blightfx: craters and lanes open holes in the slick (wmul), rims, banks and spills lift it (wlift)
             float wmul = 1f, wlift = ws.N > 0 ? ws.Heap(m, ref wmul) : 0f;
+            if (film) fuse *= .35f;   // fb/tidemass: the film fuses from a third of the fuse (SE/MireSlick MireFused)
             float fused = math.max(math.saturate((f.x - fuse * .8f) / (fuse * .9f)) * (1f - f.z), boost) * wmul;
             float hh = Shape(f.y, Lump(m, t));
             float dens = math.saturate(f.x / math.max(1f, cap * 2f));
             float heave = (Noise(m * 2.3f + new float2(t * .8f, t * .55f)) - .5f) * (.25f + .7f * dens) * fused;
             float s = math.saturate(fused / .35f), smooth = s * s * (3f - 2f * s);
             float baseH = hh * smooth + .35f * fused + heave + .5f * math.saturate(fused * 3f);
+            if (film)
+            {
+                // fb/tidemass: a film; the moves' tells and the wounds still lift it (a pile, a rim)
+                baseH = FilmHeight * fused + heave * .08f;
+                if (lift != 0f) baseH = math.max(baseH + lift * smooth * .5f, .02f * fused);
+                if (wlift != 0f) baseH = math.max(baseH + wlift * smooth * .25f, 0f);
+                return baseH;
+            }
             if (op.N > 0 && fused > 0f)
             {
                 float2 ob = MireObstacles.Sample(ocells, op, m, out float fade);

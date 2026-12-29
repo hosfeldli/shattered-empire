@@ -27,9 +27,17 @@ namespace SE.Runtime.Horde
     {
         public const int Max = 220, Brute = 0, Spitter = 1, Bulwark = 2, Delver = 3, Swarm = 4, Kinds = 5;
         const float M = 1f / 25f;
-        public static float BruteScale = 2.9f, SpitterScale = 1.7f, MinPixels = 14f, MaxGrow = 2.5f, SwarmAlt = .3f;
+        public static float BruteScale = 2.9f, SpitterScale = 1.7f, MinPixels = 32f, MaxGrow = 6f, SwarmAlt = .3f;
+        /// <summary>fb/tidemass (2026-12-29; "special units are hard to distinguish"): each strain's own accent (its eyes, seams
+        /// and outline rim, and its NEW STRAIN banner): Brute white-hot amber, Spitter acid green, Bulwark cold blue, Delver
+        /// violet, Swarm cyan, against the mass's dull orange ember. a = strength.</summary>
+        public static readonly Color[] Accent =
+        {
+            new Color(1f, .78f, .25f, 1f), new Color(.45f, 1f, .12f, 1f), new Color(.3f, .62f, 1f, 1f), new Color(.78f, .32f, 1f, 1f), new Color(.15f, 1f, .9f, 1f),
+        };
+        static readonly int StrainId = Shader.PropertyToID("_Strain");
         /// <summary>Model scale per kind (server STRAIN_KINDS order).</summary>
-        static readonly float[] Scales = { 2.9f, 1.7f, 3.2f, 2.2f, 1.5f };
+        static readonly float[] Scales = { 2.9f, 2.3f, 3.2f, 2.2f, 1.9f };   // fb/tidemass: the Spitter and the Swarm a size up, to read in the mass
         static readonly string[] TypeNames = { "blight_brute", "blight_spitter", "blight_bulwark", "blight_delver", "blight_swarm" };
         static readonly string[] ModelNames = { "MireBrute", "MireSpitter", "MireBulwark", "MireDelver", "MireSwarm" };
         /// <summary>The server's windups (mireStrains.js STRAINS): the attack clip lands on the strike.</summary>
@@ -70,6 +78,7 @@ namespace SE.Runtime.Horde
                 {
                     var mat = new Material(shader) { name = names[k] + " lod" + l, enableInstancing = false };
                     mat.SetFloat(ImpostorId, 0f);
+                    mat.SetColor(StrainId, Accent[k]);
                     var mesh = l == 0 ? m0 : m1;
                     vats[k * 2 + l] = LoadVat(names[k] + "Vat" + l, mesh.vertexCount, mat, l == 0 ? clipLen : null, k * 6);
                     materials[k * 2 + l] = mat;
@@ -138,9 +147,40 @@ namespace SE.Runtime.Horde
             return -1;
         }
 
+        /// <summary>
+        /// fb/tidemass (2026-12-29; the user: "I also haven't seen the new enemies"): when each kind was first seen this match
+        /// (-1: not yet). For <see cref="IntroTime"/> seconds after, that kind draws brighter and larger on screen, and the
+        /// bootstrap takes the sighting (<see cref="TakeSighting"/>) for a banner and a minimap ping.
+        /// </summary>
+        public readonly float[] FirstSeen = { -1f, -1f, -1f, -1f, -1f };
+        public const float IntroTime = 20f;
+        int sightings;   // bit per kind: seen, not yet taken
+        readonly float[] sightX = new float[Kinds], sightZ = new float[Kinds];
+
+        /// <summary>A kind seen for the first time this match (and where), once; false when none is waiting.</summary>
+        public bool TakeSighting(out int kind, out float x, out float z)
+        {
+            kind = -1; x = z = 0f;
+            for (int k = 0; k < Kinds; k++)
+                if ((sightings & (1 << k)) != 0) { sightings &= ~(1 << k); kind = k; x = sightX[k]; z = sightZ[k]; return true; }
+            return false;
+        }
+
+        /// <summary>fb/tidemass: the walking strains as discs the crowd of creatures parts round (MireCrowd; the Swarm flies over).</summary>
+        public void AddDiscs(MireCrowdBase crowd)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var b = bodies[i];
+                if (b.DeadAt >= 0f || b.Kind == Swarm) continue;
+                crowd.AddDisc(b.X, b.Z, b.Kind == Bulwark ? .11f : b.Kind == Brute ? .09f : b.Kind == Delver ? .07f : .05f, 1f);
+            }
+        }
+
         int Make(int id, int kind, float x, float z, float yaw, float time)
         {
             if (count >= Max) return -1;
+            if (FirstSeen[kind] < 0f) { FirstSeen[kind] = time; sightings |= 1 << kind; sightX[kind] = x; sightZ[kind] = z; }
             bodies[count] = new Body
             {
                 Id = id, Kind = kind, X = x, Z = z, Yaw = yaw, AttackAt = -1000f, BornAt = -1000f, DeadAt = -1f, Seen = time,
@@ -202,7 +242,7 @@ namespace SE.Runtime.Horde
 
         static float Sink(int kind) => kind == Brute || kind == Bulwark ? .55f : kind == Delver ? .4f : .8f;   // how far up the heap a strain stands (the Brute wades in it)
 
-        public void Clear() { count = 0; for (int l = 0; l < Kinds * 2; l++) batches[l]?.Clear(); }
+        public void Clear() { count = 0; sightings = 0; for (int k = 0; k < Kinds; k++) FirstSeen[k] = -1f; for (int l = 0; l < Kinds * 2; l++) batches[l]?.Clear(); }
 
         public void Update(UnitStore store, WorldModel world, MireBodies heap, Camera cam, float camX, float time, float dt)
         {
@@ -266,7 +306,9 @@ namespace SE.Runtime.Horde
                 var feet = MapSpace.W(world.Grid.NearX(b.X, camX), ground + lift, b.Z);
                 float dist = Mathf.Max(.01f, Vector3.Distance(eye, feet));
                 float px = (orthoPx > 0 ? orthoPx : pixK / dist) * baseScale / Mathf.Max(.2f, pxScale);
-                float scale = baseScale * Mathf.Clamp(MinPixels / Mathf.Max(.01f, px), 1f, MaxGrow);
+                // fb/tidemass: a kind new to this match stands out for its first seconds (larger on screen, brighter)
+                float intro = FirstSeen[kind] >= 0f ? Mathf.Clamp01(1f - (time - FirstSeen[kind]) / IntroTime) : 0f;
+                float scale = baseScale * Mathf.Clamp(MinPixels * (1f + .5f * intro) / Mathf.Max(.01f, px), 1f, MaxGrow + intro);
                 var center = (Vector3)feet + Vector3.up * scale * .7f;
                 if (!GeometryUtility.TestPlanesAABB(planes, new Bounds(center, Vector3.one * scale * 3f))) continue;
                 int lod = px >= 26f ? 0 : 1;
@@ -279,6 +321,7 @@ namespace SE.Runtime.Horde
                 float aAge = time - b.AttackAt, bAge = time - b.BornAt;
                 // the Spitter's sac and the Brute's seams: bright enough to pick out from the command view
                 glow = kind == Spitter ? .9f + .25f * Mathf.Sin(time * 2.1f + b.Seed) : kind == Swarm ? .8f + .3f * Mathf.Sin(time * 5f + b.Seed) : kind == Bulwark ? .7f : .55f;
+                glow *= 1f + 1.2f * intro;
                 if (b.DeadAt >= 0)
                 {
                     float dAge = time - b.DeadAt;

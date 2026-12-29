@@ -16,7 +16,7 @@ import { isWater, T } from './constants.js';
 import { disk } from './hex.js';
 import { ACTION_BUILDINGS } from './actionDefinitions.js';
 import { centerOf, tileAt, wrapX } from './actionNavigation.js';
-import { addFacility, fortifyBase, setLevel } from './actionBases.js';
+import { addFacility, constructDefense, fortifyBase, setLevel } from './actionBases.js';
 import { wallsRaised } from './cityWalls.js';
 import { mirePour, mireState, mireTotal } from './mire.js';
 import { strainState, strainsSpawn } from './mireStrains.js';
@@ -96,6 +96,16 @@ function stageTide(game) {
     const u = game.spawn(me, type, p, .05) || game.spawn(me, type, p, .4) || game.spawn(me, type, p, .9);
     if (u) { u.mode = 'guard'; u.yaw = Math.atan2(dir.x, dir.z); army.push(u); }
   }
+  // fb/tidemass (2026-12-29): outworks on the tide's road, a few hexes out from the wall (bunkers, a SAM site, a field repair
+  // depot, a radar post): the crowd breaks round them and piles on them before it reaches the wall
+  const outworks = [];
+  const yawOut = Math.atan2(dir.x, dir.z);
+  for (const [type, along, side] of [['bunker', R + 4.6, -2.2], ['bunker', R + 4.6, 2.2], ['aa_battery', R + 6.4, .4], ['repair_point', R + 4.2, 0], ['sensor_post', R + 7.6, -2.6]]) {
+    const r = constructDefense(game, me, type, at(along, side), false, yawOut);
+    const b = r.building && game.buildings.get(r.building);
+    if (b) { finish(b); outworks.push(b); }
+  }
+  if (outworks.length) game.buildingsVer = (game.buildingsVer || 0) + 1;
   // the tide: a broad pour out beyond the wall, the strains walking in with it
   mireState(h);
   const tide = at(R + 14);
@@ -108,19 +118,23 @@ function stageTide(game) {
     if (t - (task.strainAt ?? -99) >= 6 && t < 60) {
       task.strainAt = t;
       const list = strainState(h).list, n = (kk) => list.filter((x) => x.k === kk).length;
-      const want = [2 - n('brute'), 1 - n('spitter'), 0, 0, 1 - n('swarm')].map((v) => (v > 0 ? 1 : 0));
+      // fb/tidemass: every strain (the bulwark and a delver too) for the specials' gallery and clip
+      const want = [2 - n('brute'), 1 - n('spitter'), 1 - n('bulwark'), t < 8 && !task.delver ? 1 : 0, 1 - n('swarm')].map((v) => (v > 0 ? 1 : 0));
+      if (want[3]) task.delver = 1;
       if (want.some((v) => v)) { const p = at(R + 13.5, (k % 3 - 1) * 1.4); strainsSpawn(game, h, { x: p.x, z: p.z, st: want }); }
     }
     // the base holds while the clip runs: the wall pieces are battered (never below a third) but stand, the HQ too
     if (t < 90) {
       for (const b of pieces) if (game.buildings.get(b.id) === b && b.hp < b.maxHp * .34) b.hp = b.maxHp * .34;
+      for (const b of outworks) if (game.buildings.get(b.id) === b && b.hp < b.maxHp * .4) b.hp = b.maxHp * .4;
       if (hq && game.buildings.get(hq.id) === hq && hq.hp < hq.maxHp * .6) hq.hp = hq.maxHp * .6;
       for (const u of army) if (game.units.get(u.id) === u && u.hp < u.maxHp * .5) u.hp = u.maxHp * .5;
     }
   } };
   addDevTask(game, task);
   game.refreshVisibility();
-  return ack('fbwallstide', home, { home: pt(home), hq: hq ? pt(hq) : pt(home), wall: { x: wrapX(best.wcx + dir.x * R), z: best.wcz + dir.z * R }, tide: tide, dir, army: army.map((u) => u.id), level: home.wall });
+  return ack('fbwallstide', home, { home: pt(home), hq: hq ? pt(hq) : pt(home), wall: { x: wrapX(best.wcx + dir.x * R), z: best.wcz + dir.z * R }, tide: tide, dir, army: army.map((u) => u.id), level: home.wall,
+    outworks: outworks.map((b) => b.id), post: at(R + 5.4, 0) });
 }
 
 function stageSiteFog(game, key) {

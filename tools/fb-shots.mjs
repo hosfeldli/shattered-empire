@@ -85,6 +85,10 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'samroof') args.push('-battle', 'fbsamroof2');
   if (arg('scenario', '') === 'sitefog') args.push('-battle', 'fbsitefog');
   if (arg('scenario', '') === 'tidewalls') args.push('-battle', 'fbwallstide', '-objective', 'horde');
+  // fb/tidemass (2026-12-29), the same staging: --scenario=tidemass stills of the tide on open ground, on the outworks and on the
+  // wall at close / tactical / far zoom (rc_tidemass_<place>_<zoom>_after; _before with --perf-off=tidecrowd), --scenario=tidespecials
+  // a ~35 s camera run from strain to strain, --scenario=tideopen a ~32 s tactical-zoom run over the open ground as the tide comes on
+  for (const k of ['tidemass', 'tidespecials', 'tideopen']) if (arg('scenario', '') === k) args.push('-battle', 'fbwallstide', '-objective', 'horde', '-fb-only', k);
   // --scenario=ally (fb/allybuild, 2026-12-28): a teammate's base helped (wall, slot turret, bunker) and its wheels, your Tier III
   // base with six slot turrets and no wall (the wall entry); a horde sandbox, where the AI seat is your ally (group 'allybuild')
   if (arg('scenario', '') === 'ally') args.push('-battle', 'fbally', '-objective', 'horde', '-fb-only', 'allybuild');

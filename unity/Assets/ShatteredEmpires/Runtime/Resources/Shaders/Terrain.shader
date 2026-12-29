@@ -751,7 +751,7 @@ Shader "SE/Terrain"
                     half rotK = smoothstep(.12h, .62h, rot + (rn - .5h) * .38h) * (1.0h - apron);
                     half lum = dot(albedo, half3(.30h, .59h, .11h));
                     half3 dead = lerp(half3(lum, lum, lum) * half3(.78h, .77h, .74h), earth * half3(.40h, .39h, .37h), .3h + .3h * rn);
-                    albedo = lerp(albedo, dead, rotK * .92h);
+                    albedo = lerp(albedo, dead, rotK * .92h * (half)(_SE_BlightParams.y > 0 ? _SE_BlightParams.y : 1));   // y: fb/tidemass, fainter after the crowd
                 }
                 half damp =smoothstep(.60h, .85h, m2) * vegetated * .5h;
                 // ground under falling rain is wet at once (regional rain, WeatherField); the server's wetness builds up slowly

@@ -1995,6 +1995,44 @@ namespace SE.Runtime.App
             // 0. the Mire and the Worm (mirevol lane, 2026-12-20): the HordeBench heap and worm scenes (a synthetic field at
             // the densities a real wave reaches, a Worm cycling its phases) on open land near the staged field, at three
             // zooms, a short series for the motion, the thin fringe, and the bench measurements (logged as FB-SHOTS perf)
+            // fb/tidemass (2026-12-29; the user: "it should hit 30FPS with 60,000 creatures"): the crowd (GPU, or the Burst one
+            // with -perf-off tidegpu) at 7,800, 30,000 and 60,000 creatures in the flow and the pile scenes, each at close,
+            // tactical and far zoom: "FB-SHOTS tideperf <n> <scene> <zoom>: <HordeBench result>" (frame, GPU, main and render
+            // thread ms), with a still of each
+            if (Want("tidebench"))
+            {
+                var c = MireSpot(field);
+                IEnumerator Perf(string name, float s)
+                {
+                    HordeBenchMeasure(s);
+                    while (hordeBench != null && (hordeBench.MeasureUntil >= 0f || hordeBench.Last == "measuring")) yield return null;
+                    Debug.Log("FB-SHOTS tideperf " + name + ": " + HordeBenchResult() + "; crowd " + (mireBodies?.Crowd?.Count ?? -1) + " agents, visible " + (mireBodies?.Crowd?.Visible ?? -1) + " (" + (mireBodies?.Crowd?.GetType().Name ?? "none") + ")");
+                }
+                foreach (int nB in new[] { 7800, 30000, 60000 })
+                    foreach (string scene in new[] { "flow", "pile" })
+                    {
+                        Cam(c, 6.5f, 20f); yield return Settle(.5f);
+                        Debug.Log("FB-SHOTS " + HordeBenchStart(nB, 0f, "mire-" + scene));
+                        yield return Wait(6f);
+                        foreach (var (zoom, dist, pitch) in new[] { ("close", 2.2f, 26f), ("tactical", 6.5f, -1f), ("far", 17f, -1f), ("wide", 30f, -1f) })
+                        {
+                            // framed on the mass: its densest hex close up, its centre further out
+                            var mf = hordeState.Mire; Vector3 at = c; float best = 0f, sx = 0f, sz = 0f, sm = 0f;
+                            for (int ai = 0; ai < mf.ActiveCount; ai++)
+                            {
+                                int t = mf.Active[ai]; float m = mf.CreaturesOf(mf.Q[t]);
+                                float hx = SE.Core.World.HexMath.CenterX(t, mf.W), hz = SE.Core.World.HexMath.CenterZ(t, mf.W);
+                                sx += hx * m; sz += hz * m; sm += m;
+                                if (m > best) { best = m; if (zoom == "close") at = new Vector3(hx, 0, hz); }
+                            }
+                            if (zoom != "close" && sm > 0f) at = new Vector3(sx / sm, 0, sz / sm);
+                            Cam(at, dist, 20f, pitch); yield return Settle(1.5f);
+                            yield return Perf($"{nB} {scene} {zoom}", 4f);
+                            yield return Shot($"tideperf_{nB}_{scene}_{zoom}");
+                        }
+                    }
+                HordeBenchStop();
+            }
             if (Want("benchmire"))
             {
                 var c = MireSpot(field);

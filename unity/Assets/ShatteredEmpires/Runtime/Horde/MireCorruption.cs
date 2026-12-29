@@ -37,6 +37,10 @@ namespace SE.Runtime.Horde
 
         /// <summary>Hexes corrupted now (read only; tests and captures).</summary>
         public int Count => live.Count;
+        /// <summary>fb/tidemass (2026-12-29): the crowd tide: a hex the mass holds stays its own colour (the creatures carry the
+        /// mass); the grey shows, fainter (<c>_SE_BlightParams.y</c>), only on ground the tide has left, as it recovers.</summary>
+        public bool AfterOnly;
+        public const float AfterStrength = .55f;
         /// <summary>Corruption 0..1 of hex t.</summary>
         public float At(int t) => t >= 0 && t < level.Length ? level[t] : 0f;
 
@@ -80,8 +84,8 @@ namespace SE.Runtime.Horde
                     if (level[t] >= 1f) continue;
                     level[t] = Mathf.Min(1f, level[t] + rise * k);
                     if (!listed[t]) { listed[t] = true; live.Add(t); }
-                    px[t] = (byte)(level[t] * 255f);
-                    dirty = true;
+                    byte held = AfterOnly ? (byte)0 : (byte)(level[t] * 255f);
+                    if (held != px[t]) { px[t] = held; dirty = true; }
                 }
                 // the corrupted hexes the mass has left recover slowly
                 for (int k = live.Count - 1; k >= 0; k--)
@@ -96,7 +100,7 @@ namespace SE.Runtime.Horde
                 if (dirty) { dirty = false; tex.SetPixelData(px, 0); tex.Apply(false, false); }
             }
             Shader.SetGlobalTexture(TexId, tex);
-            Shader.SetGlobalVector(ParamsId, new Vector4(live.Count > 0 ? 1f : 0f, 0f, 0f, 0f));
+            Shader.SetGlobalVector(ParamsId, new Vector4(live.Count > 0 ? 1f : 0f, AfterOnly ? AfterStrength : 1f, 0f, 0f));
             on = true;
         }
 
