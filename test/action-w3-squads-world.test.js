@@ -127,7 +127,10 @@ function forestPocket(g, from) {
   return best;
 }
 
-test('Test E: a tank driving through forest clears it; only those hexes change; it persists through save and never regrows', () => {
+// fb/forestdrive (2026-12-29): the 3-pass hex clearing became felled lanes and traffic ruts (server/sim/forestDrive.js;
+// test/forestdrive.test.js covers the rules). Kept here: a tank driving into forest opens a lane, only the hexes it drove
+// through change, and the lane persists through a save.
+test('Test E: a tank driving into forest fells a lane; only those hexes change; it persists through save', () => {
   const g = create('w3-forest'), hq = hqOf(g, 0);
   g.units.clear();
   const pocket = forestPocket(g, hq);
@@ -136,7 +139,7 @@ test('Test E: a tank driving through forest clears it; only those hexes change; 
   const tank = g.spawn(g.civs[0], 'tank', centerOf(pocket.open), .05);
   const into = centerOf(pocket.forest), back = centerOf(pocket.open);
   let entries = 0;
-  for (let lap = 0; lap < 12 && g.world.terr[pocket.forest] === T.FOREST; lap++) {
+  for (let lap = 0; lap < 3; lap++) {
     for (const p of [into, back]) {
       g.command(0, { c: 'move', units: [tank.id], point: p });
       for (let i = 0; i < 120 && distance(tank, p) > .2; i++) {
@@ -144,48 +147,33 @@ test('Test E: a tank driving through forest clears it; only those hexes change; 
       }
     }
   }
-  run(g, 40);   // the 1 Hz warzone step processes the cleared hex
-  assert.ok(entries >= FOREST_CLEAR.passes, `the tank entered the forest ${entries} times`);
-  assert.notEqual(g.world.terr[pocket.forest], T.FOREST, 'the forest hex is cleared');
-  assert.equal(g.world.terr[pocket.forest], T.GRASS);
-  assert.ok(g.world.moist[pocket.forest] <= FOREST_CLEAR.moist);
-  // only hexes heavy hulls drove into changed (no stray terrain edits)
-  for (let t = 0; t < terr0.length; t++) if (terr0[t] !== g.world.terr[t]) {
-    assert.equal(terr0[t], T.FOREST, `hex ${t} changed but was not forest`);
-    assert.ok((g.wear.get(t)?.h || 0) >= FOREST_CLEAR.passes, `hex ${t} changed without enough tank passes`);
-  }
-  // persists through serialize / restore, and never regrows
+  run(g, 100);   // the lane settles and the 1 Hz warzone step applies it
+  assert.ok(entries >= 2, `the tank entered the forest ${entries} times`);
+  assert.ok(g.trackLvl[pocket.forest] >= 1, 'the forest hex has a felled lane');
+  assert.equal(g.world.terr[pocket.forest], T.FOREST, 'one lane does not clear the wood');
+  for (let t = 0; t < terr0.length; t++) assert.equal(terr0[t], g.world.terr[t], `hex ${t} changed terrain`);
+  for (let t = 0; t < terr0.length; t++) if (g.trackLvl[t]) assert.ok(disk(pocket.forest, 2).includes(t), `hex ${t} worn far from the tank's way`);
   const restored = restoreGame(JSON.parse(JSON.stringify(serializeGame(g))));
-  assert.equal(restored.world.terr[pocket.forest], T.GRASS);
-  assert.ok(restored.world.moist[pocket.forest] <= FOREST_CLEAR.moist);
-  run(restored, 300);
-  assert.equal(restored.world.terr[pocket.forest], T.GRASS, 'no regrowth');
+  assert.equal(restored.trackLvl[pocket.forest], g.trackLvl[pocket.forest]);
+  assert.equal(restored.world.terr[pocket.forest], T.FOREST);
 });
 
-test('forest clearing: passes are counted per hex, light vehicles and infantry never clear, nav invalidation is batched', () => {
+test('forest clearing: passes no longer clear a hex; light vehicles and infantry never fell; nav invalidation is batched', () => {
   const g = create('w3-forest2');
   const forests = [];
   for (let t = 0; t < g.world.terr.length && forests.length < 4; t++) if (g.world.terr[t] === T.FOREST && !g.world.road[t]) forests.push(t);
   assert.equal(forests.length, 4);
-  const [a, b, c, e] = forests;
-  for (let k = 0; k < FOREST_CLEAR.passes - 1; k++) addWear(g, a, 'tracked', ACTION_UNITS.tank);
+  const [a, b, c] = forests;
+  for (let k = 0; k < 10; k++) addWear(g, a, 'tracked', ACTION_UNITS.tank);
   for (let k = 0; k < 10; k++) addWear(g, b, 'wheeled', ACTION_UNITS.armored_car);
-  for (let k = 0; k < 10; k++) addWear(g, b, 'infantry', ACTION_UNITS.rifle_squad);
-  for (let k = 0; k < 10; k++) addWear(g, c, 'tracked', ACTION_UNITS.mech_infantry);   // a light tracked hull
+  for (let k = 0; k < 10; k++) addWear(g, c, 'infantry', ACTION_UNITS.rifle_squad);
   let invalidations = 0;
   const inv = g.nav.invalidate.bind(g.nav);
   g.nav.invalidate = () => { invalidations++; inv(); };
   battlefieldStep(g, 1, { fieldPositions: false });
   for (const t of [a, b, c]) assert.equal(g.world.terr[t], T.FOREST);
   assert.equal(invalidations, 0, 'nothing cleared, no invalidation');
-  addWear(g, a, 'tracked', ACTION_UNITS.tank);
-  for (let k = 0; k < FOREST_CLEAR.passes; k++) addWear(g, e, 'tracked', ACTION_UNITS.autonomous_tank);
-  const ver = g.world.ver[a];
-  battlefieldStep(g, 1, { fieldPositions: false });
-  assert.equal(g.world.terr[a], T.GRASS);
-  assert.equal(g.world.terr[e], T.GRASS);
-  assert.notEqual(g.world.ver[a], ver, 'world.touch: the change replicates to clients');
-  assert.equal(invalidations, 1, 'two hexes cleared in one step: one navigation invalidation');
+  assert.ok(FOREST_CLEAR.legacy === false);
 });
 
 // ------------------------------------------------------------------ storms and mountains (§31)

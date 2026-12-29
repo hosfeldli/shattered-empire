@@ -6,7 +6,8 @@ import { RUBBLE } from './battlefield.js';   // fb/rubble: rubble is a route pri
 import { readFileSync } from 'node:fs';
 import { wallDepth } from './wallShape.js';   // fb/citywalls: wall pieces are arcs
 import { staticBlocks, staticObstacles } from './staticObstacles.js';
-import { RIVER_CLASS, ROAD_LEVEL_COST, edgeLevel } from './infrastructure.js';   // fb/infra: road qualities, bridge types, river classes   // fb/citywalls: large rocks and settlement centres
+import { RIVER_CLASS, ROAD_LEVEL_COST, edgeLevel } from './infrastructure.js';
+import { forestCost, trackCost } from './forestDrive.js';   // fb/forestdrive: forest pace of the hulls, worn tracks   // fb/infra: road qualities, bridge types, river classes   // fb/citywalls: large rocks and settlement centres
 import { gateBlocks, nearestOpening, sideKey, walledAt, wallBlocksShot, wallEdgeBlocked, wallIndex } from './cityWalls.js';   // fb/citywalls2: walls in the graph
 
 // Building walls as drawn by the client (exported from CityRenderer.ExportJson):
@@ -448,13 +449,16 @@ const printType = (e) => e.type + (e.bridge | 0) * 8;
 function groundPrint(nav) {
   const w = nav.world, edges = [];
   for (const [k, e] of nav.roads.edges) edges.push(k, printType(e), roadBand(e));
-  const print = { ring: nav.game.ringRoads, dense: w.dense ? w.dense.slice() : null, edges };
+  const print = { ring: nav.game.ringRoads, dense: w.dense ? w.dense.slice() : null, edges, track: nav.game.trackLvl ? nav.game.trackLvl.slice() : null };
   for (const name of GROUND_ARRAYS) print[name] = w[name].slice();
   return print;
 }
+// fb/forestdrive: the worn-track levels (game.trackLvl) are ground too; the hexes whose level differs from print p
+const trackDiff = (nav, p, out) => { const a = p.track, b = nav.game.trackLvl; if (!a || !b) return !a === !b; if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) { if (!out) return false; out(i); } return true; };
 function sameGround(nav, p) {
   const w = nav.world;
   if (p.ring !== nav.game.ringRoads || !!p.dense !== !!w.dense || nav.roads.edges.size * 3 !== p.edges.length) return false;
+  if (!trackDiff(nav, p, null)) return false;
   if (p.dense) for (let i = 0; i < p.dense.length; i++) if (p.dense[i] !== w.dense[i]) return false;
   let i = 0;
   for (const [k, e] of nav.roads.edges) { if (p.edges[i] !== k || p.edges[i + 1] !== printType(e) || p.edges[i + 2] !== roadBand(e)) return false; i += 3; }
@@ -480,6 +484,7 @@ const GROUND_DIFF_MAX = 512;
 function roadDiff(nav, p) {
   const w = nav.world;
   if (p.ring !== nav.game.ringRoads || !!p.dense !== !!w.dense) return null;
+  if (!trackDiff(nav, p, null)) return null;
   if (p.dense) for (let i = 0; i < p.dense.length; i++) if (p.dense[i] !== w.dense[i]) return null;
   for (const name of GROUND_ARRAYS) {
     if (name === 'road') continue;
@@ -514,6 +519,7 @@ function terrainDiff(nav, p) {
   const w = nav.world;
   if (p.ring !== nav.game.ringRoads || !!p.dense !== !!w.dense) return null;
   const tiles = new Set(), edges = [];
+  if (!trackDiff(nav, p, (i) => tiles.add(i))) return null;
   if (p.dense) {
     if (p.dense.length !== w.dense.length) return null;
     for (let i = 0; i < p.dense.length; i++) if (p.dense[i] !== w.dense[i]) tiles.add(i);
@@ -543,6 +549,7 @@ function groundDiff(nav, p, extra) {
   const w = nav.world, out = extra ? Array.from(extra) : [];
   if (p.ring !== nav.game.ringRoads || !!p.dense !== !!w.dense) return null;
   if (p.dense) for (let i = 0; i < p.dense.length; i++) if (p.dense[i] !== w.dense[i]) { out.push(i); if (out.length > GROUND_DIFF_MAX) return null; }
+  if (!trackDiff(nav, p, (i) => out.push(i)) || out.length > GROUND_DIFF_MAX) return null;
   for (const name of GROUND_ARRAYS) {
     const a = p[name], b = w[name];
     if (a.length !== b.length) return null;
@@ -1572,7 +1579,7 @@ export class ActionNavigation {
       const cls = def.move === 'infantry' ? 0 : def.move === 'wheeled' ? 1 : def.move === 'tracked' ? 2 : -1;
       if (cls >= 0) {
         const F = this.fastCost ??= { v: new Float64Array(N * 3), k: new Uint16Array(N * 3) };
-        const key = 256 | w.terr[t] | (w.lake[t] ? 64 : 0) | (w.dense?.[t] ? 128 : 0), i = t * 3 + cls;
+        const key = 256 | w.terr[t] | (w.lake[t] ? 64 : 0) | (w.dense?.[t] ? 128 : 0) | (this.game.trackLvl ? this.game.trackLvl[t] << 9 : 0), i = t * 3 + cls;   // fb/forestdrive: + track level
         if (F.k[i] === key) return F.v[i];
         const v = this.costRaw(t, x, z, def);
         F.k[i] = key; F.v[i] = v;
@@ -1587,6 +1594,10 @@ export class ActionNavigation {
     if (isWater(terrain) || w.lake[t]) return this.roadAt(t, x, z, def, true) ? 1.15 : Infinity;
     if (isMountain(terrain)) return Infinity;   // HILLS_MOUNTAINS: a wall for every ground class, road or not
     let base = TERRAIN_COST[def.move][terrain];
+    // fb/forestdrive: vehicles in standing forest at the hulls' pushing pace (open cost / .6, a dense core / .5); a worn
+    // track smooths rough ground toward open ground and gives vehicles a small bonus (forestDrive.js)
+    if (terrain === T.FOREST && def.move !== 'infantry') base = forestCost(OPEN_COST[def.move], !!w.dense?.[t]);
+    { const tl = this.game.trackLvl ? this.game.trackLvl[t] : 0; if (tl) base = trackCost(base, OPEN_COST[def.move], tl, def.move !== 'infantry'); }
     // NAV_BRIDGES (2026-11-18): a wide river (flow >= 94) is road-only for vehicles over the WHOLE hex, as the coarse
     // graph (roadOnly) has it. Before, only the drawn channel was impassable: a vehicle nudged onto the dry part of a
     // river hex beside a bridge stood on a tile the coarse search could neither leave nor enter, so its route failed
