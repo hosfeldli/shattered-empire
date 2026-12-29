@@ -319,7 +319,7 @@ namespace SE.Runtime.Effects
                 float yaw = math.frac(math.sin(p.x * 12.9898f + p.z * 78.233f) * 43758.5453f) * 6.2832f;
                 fireGlow.Add(GlowOnGround(p, yaw, size, .035f, new float4(1f, .36f, .09f, (.25f + level * .5f) * zoomFade * (front ? 1.15f : .75f))));
             }
-            if (spots) AddFlameSpotGlow(reach2);
+            if (spots && !TideCalm) AddFlameSpotGlow(reach2);   // fb/tideclean: no heat glow on the ground in the Black Tide
             fireGlow.Upload();
             fireGlow.DrawImages(images);
         }
