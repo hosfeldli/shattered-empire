@@ -30,7 +30,10 @@ namespace SE.Runtime.App
             int[] mine = Ids("mine"), theirs = Ids("theirs"), prey = Ids("prey");
             int hog = Id("hog"), hunter = Id("hunter");
             float tour = Mathf.Max(4f, float.TryParse(opts.Get("fb-tour", "12"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tv) ? tv : 12f);
-            void Perf(string what) => Debug.Log($"FB-SHOTS perf airflight {what} dt {Time.smoothDeltaTime * 1000f:0.0} ms fps {1f / Mathf.Max(1e-4f, Time.smoothDeltaTime):0.0} cam {rts.Distance:0.0}");
+            // the frame rate over the last follow or measured wait (the shot render itself excluded)
+            float lastFps = 0f;
+            void Perf(string what) => Debug.Log($"FB-SHOTS perf airflight {what} fps {lastFps:0.0} cam {rts.Distance:0.0} live {fx.Live} falls {fx.FallsLive} kills {fx.AirKillsDrawn} gunruns {gunRuns.Count} units {session.Units.Count} drawn {units.Drawn} lights {QualitySettings.pixelLightCount} t {Time.realtimeSinceStartup:0}");
+            IEnumerator Meas(float secs) { float t0 = Time.realtimeSinceStartup; int n = 0; while (Time.realtimeSinceStartup - t0 < secs) { n++; yield return null; } lastFps = n / Mathf.Max(1e-3f, Time.realtimeSinceStartup - t0); }
             // the view yaw behind an aircraft's drawn nose (and a fixed offset round from there)
             float Behind(int id, float off)
             {
@@ -40,21 +43,25 @@ namespace SE.Runtime.App
             // follow an aircraft for secs, the camera easing round behind it (chase) or held at a yaw; a shot at the end
             IEnumerator Follow(int id, float d, float yawOff, float pitch, float secs, bool chase, string name)
             {
-                float end = Time.realtimeSinceStartup + secs, yaw = Behind(id, yawOff);
+                float start = Time.realtimeSinceStartup, end = start + secs, yaw = Behind(id, yawOff); int frames = 0;
+                // (d is the camera's distance from the aircraft: AimAir puts the focus on the ground behind it, so add its height along the view)
+                float Dist() => units.TryGetDrawnPoint(session.Units, id, out _, out float alt) ? d + alt / Mathf.Max(.25f, Mathf.Sin(pitch * Mathf.Deg2Rad)) : d;
                 while (Time.realtimeSinceStartup < end)
                 {
                     if (chase) yaw = Mathf.LerpAngle(yaw, Behind(id, yawOff), 1f - Mathf.Exp(-1.6f * Time.unscaledDeltaTime));
-                    if (!aimAir(id, d, yaw, pitch)) { Debug.Log("FB-SHOTS airflight: lost " + id + " for " + name); yield break; }
+                    frames++;
+                    if (!aimAir(id, Dist(), yaw, pitch)) { Debug.Log("FB-SHOTS airflight: lost " + id + " for " + name); yield break; }
                     yield return null;
                 }
-                if (name != null && aimAir(id, d, yaw, pitch)) { yield return shot(name); Perf(name); }
+                lastFps = frames / Mathf.Max(1e-3f, Time.realtimeSinceStartup - start);
+                if (name != null && aimAir(id, Dist(), yaw, pitch)) { yield return shot(name); Perf(name); }
             }
             int Alive(int[] ids) { foreach (var i in ids) if (units.TryGetDrawnPoint(session.Units, i, out _, out _)) return i; return 0; }
 
             // 1. the dogfight: wide over the point, then chasing each of your jets, then from the side
             cam(dog, 12f, 30f, 50f); yield return settle(3f);
-            yield return wait(tour * .5f); yield return shot("airflight_dog_mid"); Perf("dog mid");
-            cam(dog, 26f, 30f, 58f); yield return wait(.5f); yield return shot("airflight_dog_far"); Perf("dog far");
+            yield return Meas(tour * .5f); yield return shot("airflight_dog_mid"); Perf("dog mid");
+            cam(dog, 26f, 30f, 58f); yield return Meas(2f); yield return shot("airflight_dog_far"); Perf("dog far");
             for (int k = 0; k < mine.Length; k++)
             {
                 int id = Alive(new[] { mine[k] });
@@ -81,13 +88,13 @@ namespace SE.Runtime.App
             {
                 float since = Time.realtimeSinceStartup, until = since + 40f;
                 while (Time.realtimeSinceStartup < until && !(fbGunRunAt >= since && fbGunRunShooter == hog))
-                { if (!aimAir(hog, 4f, Behind(hog, k == 1 ? 70f : 0f), 26f)) cam(column, 8f, 30f, 45f); yield return null; }
+                { float ha = units.TryGetDrawnPoint(session.Units, hog, out _, out float hAlt) ? hAlt : 0f; if (!aimAir(hog, 4f + ha / .44f, Behind(hog, k == 1 ? 70f : 0f), 26f)) cam(column, 8f, 30f, 45f); yield return null; }
                 if (fbGunRunAt < since) { Debug.Log("FB-SHOTS airflight: no gun run"); break; }
                 yield return Follow(hog, k == 1 ? 3f : 2.6f, k == 1 ? 80f : 10f, k == 2 ? 40f : 20f, .35f, k != 1, "airflight_gun_" + k + "_burst");
                 yield return Follow(hog, 3f, k == 1 ? 80f : 10f, 22f, .4f, k != 1, "airflight_gun_" + k + "_walk");
                 cam(column, 3.4f, 40f + k * 50f, 34f); yield return wait(.15f); yield return shot("airflight_gun_" + k + "_impacts");
             }
-            cam(column, 7f, 30f, 45f); yield return wait(.5f); yield return shot("airflight_gun_mid"); Perf("gun mid");
+            cam(column, 7f, 30f, 45f); yield return Meas(2f); yield return shot("airflight_gun_mid"); Perf("gun mid");
 
             // 4. the SAM range: the launchers mid-frame for a while (the missiles' bursts in the air), each shoot-down framed as it
             // falls, close and middle zoom
@@ -106,11 +113,11 @@ namespace SE.Runtime.App
                 var down = new Vector3(fbShotDownP.x, 0, fbShotDownP.z); float h = fbShotDownP.y - session.World.GroundHeight(down.x, down.z);
                 float d = k % 2 == 0 ? 3.6f : 7f;
                 aimAt(down, h, d, 30f + k * 60f, 34f); yield return null; aimAt(down, h, d, 30f + k * 60f, 34f);
-                yield return shot("airflight_sam_" + k + "_burst"); Perf("sam burst " + d);
-                yield return wait(.6f); yield return shot("airflight_sam_" + k + "_fall");
+                yield return shot("airflight_sam_" + k + "_burst");
+                yield return Meas(.6f); yield return shot("airflight_sam_" + k + "_fall"); Perf("sam fall " + d);
                 aimAt(down, 0f, d, 30f + k * 60f, 34f); yield return wait(1.4f); yield return shot("airflight_sam_" + k + "_wreck");
             }
-            cam(samAt, 30f, 30f, 56f); yield return wait(2f); yield return shot("airflight_sam_far"); Perf("sam far");
+            cam(samAt, 30f, 30f, 56f); yield return Meas(3f); yield return shot("airflight_sam_far"); Perf("sam far");
             rts.PitchOverride = -1f;
         }
     }

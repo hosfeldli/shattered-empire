@@ -49,6 +49,8 @@ namespace SE.Runtime.Effects
         int fallCount;
         /// <summary>Diagnostics (captures): aircraft shot down and drawn falling since start.</summary>
         public int AirKillsDrawn;
+        /// <summary>Diagnostics: burning wrecks falling now.</summary>
+        public int FallsLive => fallCount;
 
         /// <summary>
         /// An aircraft destroyed in the air at map point p, flying along <paramref name="velocity"/> (map units/s): the fireball,
@@ -91,15 +93,15 @@ namespace SE.Runtime.Effects
                 Emit(w.P + back * s * .2f, back * .25f + new float3(0, .1f, 0), fire * .8f, fire * 1.4f, .3f + R() * .15f, new float3(1f, .62f, .22f), new float3(.6f, .16f, .04f), .85f, true, 1.8f, 1.5f, .2f, Flame);
                 // black smoke laid by distance travelled (the trail of a falling aircraft)
                 w.Trail += math.length(step);
-                float spacing = math.max(s * (Intensity >= .9f ? .5f : Intensity >= .5f ? .8f : 1.4f), .04f);
+                float spacing = math.max(s * (Intensity >= .9f ? .75f : Intensity >= .5f ? 1.1f : 1.8f), .05f);   // (a thinner trail: the first pass smothered the base)
                 int budget = 3;
                 while (w.Trail >= spacing && budget-- > 0)
                 {
                     w.Trail -= spacing;
                     var at = w.P + back * w.Trail;
                     float g = .06f + R() * .05f;
-                    EmitBlast(at, Wind * .05f + new float3(0, .02f, 0), math.max(s * 1.2f, PixelWorld(9f)), s * .9f, 5f + R() * 3f,
-                        new float3(g, g * .95f, g * .9f), new float3(.3f, .29f, .29f), .8f, .4f, 1.4f, .006f, 18f + R() * 10f, false, .5f, w.Floor);
+                    EmitBlast(at, Wind * .05f + new float3(0, .02f, 0), math.max(s * .8f, PixelWorld(8f)), s * .5f, 3f + R() * 1.5f,
+                        new float3(g, g * .95f, g * .9f), new float3(.3f, .29f, .29f), .6f, .15f, 1.4f, .006f, 18f + R() * 10f, false, .5f, w.Floor);
                 }
                 if (w.Trail > spacing * 3f) w.Trail = 0f;
             }
