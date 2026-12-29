@@ -57,7 +57,8 @@ namespace SE.Runtime.UI
             pageHost = Box("se-menu-page-host", frame);
             var foot = Box("se-menu-foot", frame);
             statusLabel = Line("", "se-menu-status", foot);
-            Line($"v{Application.version} · Windows preview" + (App.Updater.CurrentBuild.Length > 0 ? " · build " + App.Updater.CurrentBuild : ""), "se-menu-version", foot);
+            // rcpolish: the release's version (build_id.txt version=, as the crash reports send it), never the bundle's "1.0"
+            Line((ReleaseNotes.ReleaseStamped ? $"v{ReleaseNotes.CurrentVersion} · Windows preview" : "Development build") + (App.Updater.CurrentBuild.Length > 0 ? " · build " + App.Updater.CurrentBuild : ""), "se-menu-version", foot);
             UpdateBanner.Attach(frame, foot);   // in-app updater (App/Updater.cs): hidden unless an update is on offer
             ReleaseNotes.Attach(this, foot);    // "What's new" link; the notes window after an update (UI/ReleaseNotes.cs)
 

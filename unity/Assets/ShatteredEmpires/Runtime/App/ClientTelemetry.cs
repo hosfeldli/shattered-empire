@@ -52,7 +52,8 @@ namespace SE.Runtime.App
 
         /// <summary>This build (build_id.txt build=), "editor" in the editor, else "unknown".</summary>
         public static string Build => !string.IsNullOrEmpty(Updater.CurrentBuild) ? Updater.CurrentBuild : Application.isEditor ? "editor" : "unknown";
-        public static string Version => UI.ReleaseNotes.CurrentVersion;
+        // rcpolish: the release's version (build_id.txt version=); a local build without one reports "dev", not the bundle's "1.0"
+        public static string Version => UI.ReleaseNotes.ReleaseStamped || Application.isEditor ? UI.ReleaseNotes.CurrentVersion : "dev";
         public static string Platform => SystemInfo.operatingSystemFamily.ToString();
 
         /// <summary>Tell the connection layer what to put in its hello (version details for the server's rows).</summary>
