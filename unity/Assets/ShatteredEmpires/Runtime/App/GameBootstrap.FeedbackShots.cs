@@ -1543,34 +1543,34 @@ namespace SE.Runtime.App
                 // (flames_burnvid_###, for a short video)
                 if (fbStage?["victims"] is JArray flVic && flVic.Count > 0 && fbStage?["burners"] is JArray flBur && flBur.Count > 0)
                 {
-                    var vp = Between((int)flBur[0], (int)flVic[0]);
-                    if (vp.HasValue) { Cam(vp.Value, 2.4f, 80f, 30f); yield return Settle(1f); }
-                    for (int round = 0; round < 2; round++)
+                    var bvp = Between((int)flBur[0], (int)flVic[0]);
+                    if (bvp.HasValue) { Cam(bvp.Value, 2.4f, 80f, 30f); yield return Settle(1f); }
+                    for (int bround = 0; bround < 2; bround++)
                     {
-                        int seen = units.BurnDeaths; float s0 = Time.realtimeSinceStartup;
-                        while (units.BurnDeaths == seen && Time.realtimeSinceStartup - s0 < 40f) yield return null;
-                        if (units.BurnDeaths == seen) break;
+                        int bseen = units.BurnDeaths; float bs0 = Time.realtimeSinceStartup;
+                        while (units.BurnDeaths == bseen && Time.realtimeSinceStartup - bs0 < 40f) yield return null;
+                        if (units.BurnDeaths == bseen) break;
                         var bAt = new Vector3(units.LastBurnAt.x, 0, units.LastBurnAt.z); float tb = Time.realtimeSinceStartup;
-                        float bYaw = 80f + round * 120f;
-                        if (round == 0)
+                        float bYaw = 80f + bround * 120f;
+                        if (bround == 0)
                         {
-                            float t0 = Time.realtimeSinceStartup; int fno = 0;
-                            while (Time.realtimeSinceStartup - t0 < 7f && fno < 90)
+                            float bt0 = Time.realtimeSinceStartup; int bfno = 0;
+                            while (Time.realtimeSinceStartup - bt0 < 7f && bfno < 90)
                             {
                                 Cam(bAt, 1.25f, bYaw, 24f);
-                                yield return Shot("flames_burnvid_" + fno.ToString("000")); fno++;
+                                yield return Shot("flames_burnvid_" + bfno.ToString("000")); bfno++;
                             }
                         }
                         else
                         {
-                            foreach (var (at, tag) in new[] { (.35f, "run"), (1.3f, "fall"), (3.2f, "down"), (7f, "char") })
+                            foreach (var (bt, btag) in new[] { (.35f, "run"), (1.3f, "fall"), (3.2f, "down"), (7f, "char") })
                             {
-                                while (Time.realtimeSinceStartup - tb < at) yield return null;
-                                Cam(bAt, 1.25f, bYaw, 24f); yield return Shot("flames_burndeath_" + tag);
+                                while (Time.realtimeSinceStartup - tb < bt) yield return null;
+                                Cam(bAt, 1.25f, bYaw, 24f); yield return Shot("flames_burndeath_" + btag);
                             }
                         }
                     }
-                    if (vp.HasValue) { Cam(vp.Value, 3.2f, 80f, 32f); yield return Shot("flames_burndeath_squad"); }
+                    if (bvp.HasValue) { Cam(bvp.Value, 3.2f, 80f, 32f); yield return Shot("flames_burndeath_squad"); }
                 }
                 foreach (var key in new[] { "ai1", "ai2", "ai3" })
                 {
