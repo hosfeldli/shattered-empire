@@ -173,7 +173,7 @@ namespace SE.Runtime.Horde
         }
 
         /// <summary>The blend between the previous and the current target (0..1).</summary>
-        public float Blend(float time) => Mathf.Clamp01((time - AppliedAt) / (SE.Runtime.PerfFlags.OffMireAlign ? Interval : Mathf.Min(Interval, BlendWindow)));
+        public float Blend(float time) => Mathf.Clamp01((time - AppliedAt) / (SE.Runtime.PerfFlags.OffMireAlign || MireHeap.Film ? Interval : Mathf.Min(Interval, BlendWindow)));   // fb/tidemass: the film under the crowd eases over the whole interval
         /// <summary>blightfx (2026-12-22, the user: the drawn Mire did not match where it was): the slick reaches a new message
         /// within this many seconds instead of over the whole send interval (it trailed the bodies, which take the newest
         /// counts at once, and the server, by up to 0.8 s).</summary>

@@ -174,6 +174,7 @@ namespace SE.Runtime.App
         void CorruptionFrame(MireField f, float dt)
         {
             mireCorruption ??= new MireCorruption();
+            mireCorruption.AfterOnly = MireBodies.CrowdOn;   // fb/tidemass: no stain under the crowd itself, a faint grey where it has been
             mireCorruption.Update(f, dt, !SE.Runtime.PerfFlags.OffCorruption);
         }
 
@@ -241,7 +242,7 @@ namespace SE.Runtime.App
                 frontScreamAt = time + 1f / (.5f + 2.5f * heavy) * UnityEngine.Random.Range(.6f, 1.4f);
                 int i = UnityEngine.Random.Range(0, frontCount);
                 var at = frontTo[i] + new float3(UnityEngine.Random.Range(-.4f, .4f), 0, UnityEngine.Random.Range(-.4f, .4f));
-                audioDirector.Play(UnityEngine.Random.value < .3f ? "blight_shriek" : "blight_screech", at, .4f + .45f * heavy, 4f, 1, rts.Distance);
+                audioDirector.Play("blight_growl", at, .3f + .35f * heavy, 4f, 1, rts.Distance);   // tidemass: a growl at the front, no screech
             }
         }
 

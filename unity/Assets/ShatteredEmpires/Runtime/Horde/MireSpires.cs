@@ -10,14 +10,18 @@ namespace SE.Runtime.Horde
     /// <summary>
     /// Spore Spires (2026-12-19, server mireSpires.js): the Mire's anti-air, tall stalks of tar it grows out of thick slick
     /// where aircraft work. The server sends each spire's place, health, growth and state in the horde block ('sp'); the
-    /// spire is the Blender model (tools/blender/build_mire_spire.py: MireSpire, MireSpire_lod1) drawn with the Worm's
-    /// shader (SE/MireWorm: glossy tar, molten bands) as two instanced batches, one per level of detail. It rises out of
+    /// spire is drawn with the Worm's shader (SE/MireWorm) as a form of the mass (below). It rises out of
     /// the slick as it grows, sways a little, its bands brighten as its next glob comes due and flare when it fires
     /// (NoteShot, from the 'glob' event), it slumps and melts as it burns or withers. A dozen at most: fixed arrays, no
     /// per-frame allocation, nothing at all while there are none.
     /// blightfx (2026-12-22): before each glob the spire swells and its tip glows hotter (<see cref="TipFx"/>: sparks and
     /// a glow at the mouth); shot down or withered (<see cref="NoteDeath"/>) it slumps, leans over and withers into the slick
     /// over <see cref="DeathTime"/> s instead of vanishing.
+    /// fb/tidemass (2026-12-29; the user: enemies "should be forms of the mass and not different entities"): no longer a
+    /// Blender stalk but the mass piled into a tower (<see cref="MireForms"/>): a tapering stack of fused lobes of the
+    /// crawling-body hide, swaying, with a maw at its crown, live creatures climbing up it in spirals and more streaming in
+    /// over the ground to its foot; it heaps up from the slick as it grows, sheds bodies as it is hurt, and slumps and
+    /// topples apart into creatures as it dies.
     /// </summary>
     public sealed class MireSpires : IDisposable
     {
@@ -31,12 +35,12 @@ namespace SE.Runtime.Horde
         public const int Max = 16;
         /// <summary>The spire's height at full growth (world units: ~22 m) and the glob's cadence (server SPIRE.cd).</summary>
         public const float Height = .9f, Cooldown = 3.6f;
-        const float LodDistance = 45f;
 
         struct Track
         {
             public int Id, State;
-            public float X, Z, Health, Grown, Seen, ShotAt, Seed, DiedAt, TipAt;
+            public float X, Z, Health, Grown, Seen, ShotAt, Seed, DiedAt, TipAt, ShedHp;
+            public bool Burst;
         }
 
         /// <summary>blightfx: seconds a spire that was shot down takes to slump and wither away.</summary>
@@ -48,24 +52,27 @@ namespace SE.Runtime.Horde
 
         readonly Track[] tracks = new Track[Max];
         int count;
-        readonly HordeBatch lod0, lod1;
-        readonly Material material;
+        readonly MireForms forms;
+        readonly MireForms.Lobe[] lobe = new MireForms.Lobe[Stack + 1];
+        const int Stack = 9;
         bool ok;
 
         public MireSpires()
         {
-            var shader = Resources.Load<Shader>("Shaders/MireWorm");
-            Mesh m0 = SE.Runtime.Rendering.ModelLibrary.GetLod("MireSpire", 0), m1 = SE.Runtime.Rendering.ModelLibrary.GetLod("MireSpire", 1);
-            if (shader == null || m0 == null) { Debug.LogWarning("Shattered Empires: Spore Spire model or shader missing (tools/blender/build_mire_spire.py); spires will not draw"); return; }
-            material = new Material(shader) { name = "Mire spire", enableInstancing = false };
-            lod0 = new HordeBatch(m0, material, Max, ShadowCastingMode.On);
-            lod1 = new HordeBatch(m1 ?? m0, material, Max, ShadowCastingMode.On);
-            ok = true;
+            forms = new MireForms(new[] { new Color(1f, .34f, .06f, 1f) }, "Mire spire");
+            ok = forms.Ok;
         }
 
         public int Count => count;
 
-        public void Clear() { count = 0; lod0?.Clear(); lod1?.Clear(); }
+        /// <summary>fb/tidemass: each spire as a form disc for the crowd (MireCrowd): the bodies round it heap up its foot.</summary>
+        public void AddDiscs(MireCrowdBase crowd)
+        {
+            for (int i = 0; i < count; i++)
+                if (tracks[i].DiedAt <= 0f) crowd.AddDisc(tracks[i].X, tracks[i].Z, .1f * (.4f + .6f * Mathf.Clamp01(tracks[i].Grown)), 2f + .08f * Mathf.Clamp01(tracks[i].Grown));
+        }
+
+        public void Clear() { count = 0; forms?.Begin(); }
 
         /// <summary>The server's spires this snapshot (only when a horde block arrived): tracks kept by id.</summary>
         public void Sync(List<Info> spires, float time)
@@ -88,7 +95,7 @@ namespace SE.Runtime.Horde
                 if (i == count)
                 {
                     if (count >= Max) continue;
-                    tracks[count] = new Track { Id = s.Id, ShotAt = -100f, Seed = (s.Id * .6180339f) % 1f };
+                    tracks[count] = new Track { Id = s.Id, ShotAt = -100f, Seed = (s.Id * .6180339f) % 1f, ShedHp = 1f };
                     count++;
                 }
                 ref var t = ref tracks[i];
@@ -129,12 +136,17 @@ namespace SE.Runtime.Horde
             return false;
         }
 
-        /// <summary>Per frame (only while there are spires): one instance each, at the level of detail its distance asks.</summary>
-        public void Update(WorldModel world, Vector3 eye, float camX, float time)
+        /// <summary>
+        /// Per frame (only while there are spires; before MireBodies.Update, so the creatures climbing them go out with this
+        /// frame's bodies): each spire's tower of lobes, its maw, its climbers and feeders.
+        /// </summary>
+        public void Update(WorldModel world, Vector3 eye, float camX, float time, MireBodies bodies = null, Camera cam = null)
         {
             if (!ok) return;
-            lod0.Clear(); lod1.Clear();
-            if (count == 0 || world == null || !world.Ready) return;
+            forms.Begin();
+            if (count == 0 || world == null || !world.Ready) { forms.Upload(); return; }
+            float pixK = cam != null && !cam.orthographic ? cam.pixelHeight / (2f * Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad)) : 1000f;
+            groundAt ??= world.GroundHeight;
             for (int i = 0; i < count; i++)
             {
                 ref var t = ref tracks[i];
@@ -155,9 +167,7 @@ namespace SE.Runtime.Horde
                 float kick = since < .5f ? Mathf.Sin(since * 25f) * (1f - since * 2f) * .05f : 0f;
                 // blightfx: the swell before each glob (the last third of the cooldown) and the lean as it topples
                 float swell = Fx && t.State == 1 && dk <= 0f ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((since / Cooldown - .62f) / .38f)) : 0f;
-                if (swell > 0f) size *= 1f + .11f * swell + .025f * swell * Mathf.Sin(time * 19f);
                 float sx = .035f * Mathf.Sin(time * .7f + t.Seed * 6.3f) + kick + melt * .25f + dk * (t.Seed < .5f ? 1.1f : -1.1f), sz = .03f * Mathf.Sin(time * .53f + t.Seed * 11f) + dk * .5f;
-                var f = new Vector3(sx, 1f, sz).normalized;
                 // the glow: charging toward the next glob (brightening), a flare as it fires; dimmer as it is hurt
                 float charge = Mathf.Clamp01(since / Cooldown);
                 float glow = t.State == 0 ? .35f + .3f * grow : .45f + .45f * charge * charge + (since < .6f ? (1f - since / .6f) * 1.2f : 0f);
@@ -165,35 +175,55 @@ namespace SE.Runtime.Horde
                 if (t.State == 2) glow += .6f;   // burning: the tar boils
                 glow += swell * 1.3f;
                 if (dk > 0f) glow *= 1f - dk;
+                // ---- the tower: a tapering stack of lobes along a bending spine (the lean grows toward the crown)
+                Vector3 prev = p;
+                float baseR = size * .16f, tipR = size * .045f;
+                for (int j = 0; j < Stack; j++)
+                {
+                    float t1 = (j + 1f) / Stack, tm = (j + .5f) / Stack;
+                    float tw = time * .6f + t.Seed * 7f + tm * 4f;
+                    var q = p + new Vector3(sx * t1 * t1 * size * 1.4f + Mathf.Sin(tw) * .012f * size * tm, t1 * size, -(sz * t1 * t1 * size * 1.4f) + Mathf.Cos(tw) * .012f * size * tm);
+                    float rr = Mathf.Lerp(baseR, tipR, tm) * (1f + (j == Stack - 1 ? .12f * swell : 0f)) * (1f + .08f * Mathf.Sin(time * 2.3f + j * 1.7f + t.Seed));
+                    lobe[j] = new MireForms.Lobe { C = (prev + q) * .5f, Axis = (q - prev).normalized, R = rr, Len = (q - prev).magnitude * 1.6f, Melt = melt * (1f - tm * .5f), Glow = glow * (.5f + tm * .9f) };
+                    prev = q;
+                }
+                lobe[Stack] = new MireForms.Lobe { C = p + Vector3.up * size * .03f, Axis = Vector3.up, R = baseR * 1.7f, Len = size * .12f, Melt = .75f, Glow = glow * .4f };
+                forms.AddLobes(0, lobe, Stack + 1, t.Seed * 10f, 1.4f);
+                var crown = (prev - lobe[Stack - 1].C).normalized;
+                forms.AddMaw(prev + crown * tipR * .3f, crown, tipR * 1.9f * (1f + .25f * swell), glow * 1.4f, t.Seed);
                 if (TipFx != null && swell > .15f && time >= t.TipAt)
                 {
                     t.TipAt = time + .08f;
-                    TipFx(new float3(t.X, g + size * .97f, t.Z), swell);
+                    TipFx(new float3(t.X, prev.y, t.Z), swell);
                 }
-                var inst = new HordeInstance
+                // ---- its creatures: climbing up it in spirals, streaming in to its foot; flung off as it topples
+                if (bodies != null)
                 {
-                    PosYaw = new float4(p.x, p.y, p.z, size),
-                    Motion = new float4(f.x, f.y, -f.z, size),
-                    Events = new float4(glow, t.Seed * 10f, melt, 1f),
-                    Extra = new float4(t.Seed * 6.28f, 3f + t.Seed, 0f, 0f),
-                };
-                var c = new float3(p.x, p.y + size * .5f, p.z);
-                float d = Vector3.Distance(new Vector3(c.x, c.y, c.z), eye);
-                (d > LodDistance ? lod1 : lod0).Add(inst, c, size * .7f);
+                    float dist = Mathf.Max(.01f, Vector3.Distance(eye, p + Vector3.up * size * .4f));
+                    float cpx = pixK / dist * M;
+                    uint id = (uint)(t.Id * 2654435761u + 77u);
+                    forms.Clingers(bodies, lobe, Stack, Mathf.RoundToInt(150f * grow * (1f - dk)), M, cpx, id, time);
+                    forms.Streamers(bodies, p, baseR * 1.4f, size * .6f, dk > 0f ? 0 : 24, M, cpx, id, time, groundAt);
+                    if (t.Health < t.ShedHp - .05f) { MireForms.Shed(bodies, lobe, Stack, Mathf.Min(16, Mathf.RoundToInt((t.ShedHp - t.Health) * 90f)), .8f, id ^ (uint)(time * 60f), time); t.ShedHp = t.Health; }
+                    else if (t.Health > t.ShedHp) t.ShedHp = t.Health;
+                    if (dk > 0f && !t.Burst) { t.Burst = true; MireForms.Shed(bodies, lobe, Stack, 40, 1.2f, id + 5u, time); }
+                }
             }
-            lod0.Upload(); lod1.Upload();
+            forms.Upload();
         }
+
+        const float M = 1f / 25f;
+        System.Func<float, float, float> groundAt;
 
         public void Draw()
         {
             if (!ok || count == 0) return;
-            lod0.Draw(); lod1.Draw();
+            forms.Draw();
         }
 
         public void Dispose()
         {
-            lod0?.Dispose(); lod1?.Dispose();
-            if (material != null) UnityEngine.Object.Destroy(material);
+            forms?.Dispose();
             ok = false;
         }
     }

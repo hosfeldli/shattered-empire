@@ -52,18 +52,30 @@ test('strainsFor: none before a strain\'s wave or without a nest; more with nest
   assert.ok(S.strainsFor(h, 80, 9)[0] <= S.STRAINS.brute.max && S.strainsFor(h, 80, 9)[1] <= S.STRAINS.spitter.max, 'capped');
 });
 
+test('strainsFor: every strain is introduced by wave 6, one specimen before it comes in numbers (fb/tidemass)', () => {
+  const g = create(), h = g.horde;
+  const K = { brute: 0, spitter: 1, bulwark: 2, delver: 3, swarm: 4 };
+  const firstWave = (k) => { for (let w = 1; w <= 12; w++) if (S.strainsFor(h, w, 3)[K[k]] > 0) return w; return 99; };
+  for (const k of Object.keys(K)) assert.ok(firstWave(k) <= 6, k + ' by wave 6 (first at ' + firstWave(k) + ')');
+  assert.equal(S.strainsFor(h, 4, 3)[K.spitter], 1, 'a single spitter on its introduction, whatever the nests');
+  assert.equal(S.strainsFor(h, 5, 3)[K.bulwark], 1, 'a single bulwark');
+  assert.equal(S.strainsFor(h, 6, 3)[K.delver], 1, 'a single delver');
+  assert.ok(S.strainsFor(h, 6, 3)[K.spitter] > 1, 'spitters in numbers from their full wave');
+  assert.deepEqual(S.strainsFor(h, 5, 0), [0, 0, 0, 0, 0], 'still none without a nest');
+});
+
 test('beats: a wave builds from a vanguard through the main body to the crest; early waves come as one body', () => {
   const count = 10, window = 12;
   const beats = [], times = [];
   for (let g = 0; g < count; g++) { const [b, t] = beatOf(8, g, count, window); beats.push(b); times.push(t); }
   assert.deepEqual([...new Set(beats)], [0, 1, 2], 'three beats in order');
   for (let i = 1; i < count; i++) assert.ok(times[i] >= times[i - 1], 'in time order');
-  const lastVan = times[beats.lastIndexOf(0)], firstMain = times[beats.indexOf(1)], lastMain = times[beats.lastIndexOf(1)], firstCrest = times[beats.indexOf(2)];
-  assert.ok(firstMain - lastVan > 2 && firstCrest - lastMain > 2, 'a gap between the beats');
+  // fb/tidemass: no staged trickle - the beats come back to back and the whole wave is out within ~.4 of its window
+  assert.ok(times[count - 1] <= window * .4, 'the whole wave rises together: ' + times[count - 1]);
   for (let g = 0; g < count; g++) assert.equal(beatOf(2, g, count, window)[0], 1, 'wave 2: one body');
 });
 
-test('a wave brings strains from its hives only, says so, takes their worth off the mass, and announces its beats', () => {
+test('a wave brings strains from its hives only, takes their worth off the mass, and runs its beats silently', () => {
   const g = create(), h = g.horde;
   const notes = [];
   const notify = g.notify.bind(g);
@@ -79,7 +91,6 @@ test('a wave brings strains from its hives only, says so, takes their worth off 
   const carried0 = carried.map((gr) => gr.st.slice());
   const brutes = carried.reduce((n, gr) => n + gr.st[0], 0), spitters = carried.reduce((n, gr) => n + gr.st[1], 0);
   assert.ok(brutes > 0 && spitters > 0, 'brutes and spitters on wave 7');
-  assert.ok(notes.some((t) => /Wave 7\b.*Brute/.test(t)), 'the wave notice names them');
   assert.ok(h.groups.some((gr) => gr.beat === 0) && h.groups.some((gr) => gr.beat === 2), 'vanguard and crest groups');
   // run until every group has risen: the strains step out of their pools, the first time with a counter notice
   const e0 = g.eventSeq;
@@ -89,7 +100,7 @@ test('a wave brings strains from its hives only, says so, takes their worth off 
   const all = carried0.reduce((n, st) => n + st.reduce((a, b) => a + b, 0), 0), delvers = carried0.reduce((n, st) => n + (st[3] || 0), 0);
   const born = events(g, e0, 'strain').filter((e) => e.ty === 'born').length, dug = events(g, e0, 'strain').filter((e) => e.ty === 'dig').length;
   assert.ok(born >= all - delvers && born + dug <= all, `born ${born}, dug ${dug} of ${all}`);
-  assert.ok(notes.some((t) => t.includes('anti-tank')) && notes.some((t) => t.includes('Outrange')), 'each strain names its counter');
+  assert.ok(!notes.some((t) => /Wave 7\b|anti-tank|Outrange/.test(t)), 'the Tide sends no wave or strain notices');
   const beatsSeen = events(g, e0, 'beat').map((e) => e.d);
   assert.deepEqual(beatsSeen, [1, 2], 'the main body, then the crest');
   assert.ok(S.strainsLeft(h) > 0, 'strains count toward the wave');

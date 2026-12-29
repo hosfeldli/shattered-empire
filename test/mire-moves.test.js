@@ -57,7 +57,7 @@ test('the director gives a wave its moves on the tension curve; none early or on
 });
 
 for (const kind of M.KINDS) {
-  test(`${kind}: it triggers on a defence, tells before it acts, names its counter once, and resolves`, () => {
+  test(`${kind}: it triggers on a defence, tells before it acts on the wire only (no text notice), and resolves`, () => {
     notes.length = 0;
     const { g, h } = staged();
     const e = force(g, kind);
@@ -67,8 +67,7 @@ for (const kind of M.KINDS) {
     moveEvents(g, ev);
     const tell = ev.find((x) => x.ty === kind && x.d === 0);
     assert.ok(tell && tell.gl === 1 && tell.f === e.tl, 'the tell event, seen by everyone, carries its length');
-    const notice = notes.filter((n) => n.title && n.text.includes('Counter:'));
-    assert.equal(notice.length, 1, 'one notice naming the counter');
+    assert.equal(notes.filter((n) => n.title && n.text.includes('Counter:')).length, 0, 'the Tide sends no text notice');
     assert.ok(hordeWire(g, false)?.mv?.some((w) => w[0] === e.id && w[1] === M.KINDS.indexOf(kind) && w[2] === 0), 'on the wire as a tell');
     step(g);
     if (kind !== 'volley' && e.ph < 2) assert.ok(h.moves?.some((t) => t.x === e.x && t.z === e.z && t.n >= 60), 'the AI ally sees it (h.moves)');
@@ -85,7 +84,7 @@ for (const kind of M.KINDS) {
     const st = h.mv.st[kind];
     assert.equal(st[0], 1);
     assert.equal(st[1] + st[2], 1, 'landed or beaten');
-    // a second one of the kind gives no second notice
+    // a second one of the kind is silent too
     notes.length = 0;
     const e2 = force(g, kind);
     if (e2) assert.equal(notes.filter((n) => n.title && n.text.includes('Counter:')).length, 0);

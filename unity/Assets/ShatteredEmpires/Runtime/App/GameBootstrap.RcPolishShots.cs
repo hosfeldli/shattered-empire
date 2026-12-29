@@ -85,6 +85,72 @@ namespace SE.Runtime.App
                         yield return null;
                     }
                 }
+                // fb/tidemass (2026-12-29): the crowd tide (MireCrowd) on the same staging; stills tagged _after, or _before with
+                // -perf-off tidecrowd (the old heap and its invented bodies)
+                string tag = PerfFlags.OffTideCrowd ? "before" : "after";
+                bool Has(string k) => !string.IsNullOrEmpty(only) && only.Contains(k);
+                const float postA = 5.4f;   // the outworks (server stageTide: R + 4.2 .. R + 7.6 out from the wall's centre)
+                IEnumerator Trio(string place, Vector3 at, float yaw)
+                {
+                    cam(at, 1.5f, yaw, 24f); yield return settle(1.2f); cam(at, 1.5f, yaw, 24f); yield return shot($"rc_tidemass_{place}_close_{tag}");
+                    cam(at, 6.5f, yaw, -1f); yield return settle(1f); yield return shot($"rc_tidemass_{place}_tactical_{tag}");
+                    cam(at, 17f, yaw, -1f); yield return settle(1.2f); yield return shot($"rc_tidemass_{place}_far_{tag}");
+                    Debug.Log($"FB-SHOTS tidemass {place} crowd {mireBodies?.Crowd?.Count ?? -1} visible {mireBodies?.Crowd?.Visible ?? -1} t {Time.realtimeSinceStartup - t0:0.0}");
+                }
+                if (Has("tidemass"))
+                {
+                    // open ground ahead of the outworks as the front crosses it, the outworks (bunkers, the SAM site) as it breaks
+                    // round them, then the wall once it piles on it
+                    yield return settle(5f);
+                    yield return Trio("open", wall + dir * 9.5f, outward + 20f);
+                    yield return settle(4f);
+                    yield return Trio("outworks", wall + dir * postA, outward + 35f);
+                    yield return settle(6f);
+                    yield return Trio("wall", wall + dir * .5f, outward + 70f);
+                    yield break;
+                }
+                if (Has("tidespecials"))
+                {
+                    // from strain to strain, close, following each for ~6.5 s (Brute, Spitter, Bulwark, Delver once surfaced, Swarm)
+                    yield return settle(6f);
+                    string[] names = { "brute", "spitter", "bulwark", "delver", "swarm" };
+                    float[] dist = { 1.1f, .9f, 1.2f, 1f, 1.8f };
+                    for (int k = 0; k < names.Length; k++)
+                    {
+                        float x = 0, z = 0;
+                        for (int wt = 0; wt < 40 && (mireStrains == null || !mireStrains.TryFirst(k, out x, out z)); wt++) yield return settle(.25f);
+                        if (mireStrains == null || !mireStrains.TryFirst(k, out x, out z)) { Debug.Log("FB-SHOTS tidespecials no " + names[k]); continue; }
+                        Debug.Log($"FB-SHOTS tide {names[k]} {Time.realtimeSinceStartup - t0:0.0}");
+                        var focus = new Vector3(x, 0, z);
+                        float start = Time.realtimeSinceStartup;
+                        float dur = k == 4 ? 14f : 6.5f; bool dove = false;   // the Swarm's flock: long enough to see it dive on the guns and the AA tear it
+                        while (Time.realtimeSinceStartup - start < dur)
+                        {
+                            if (mireStrains.TryFirst(k, out x, out z)) focus = Vector3.Lerp(focus, new Vector3(x, 0, z), Mathf.Min(1f, Time.deltaTime * 3f));
+                            float e = (Time.realtimeSinceStartup - start) / dur;
+                            if (k == 4 && !dove && Time.realtimeSinceStartup - start > 7f) { dove = true; yield return shot("rc_tidespecials_swarm_dive"); }
+                            cam(focus, dist[k] * (1.15f - .25f * e), outward + 150f + 40f * e + k * 25f, 18f + 6f * e);
+                            yield return null;
+                        }
+                        yield return shot("rc_tidespecials_" + names[k] + "_close");
+                        // the middle (tactical) zoom: does it stand out of the dense horde at a glance?
+                        if (mireStrains.TryFirst(k, out x, out z)) focus = new Vector3(x, 0, z);
+                        cam(focus, 5.5f, outward + 150f + k * 25f, 48f);
+                        yield return settle(.5f);
+                        yield return shot("rc_tidespecials_" + names[k] + "_mid");
+                        if (k == 4) { cam(focus, 14f, outward + 150f + k * 25f, 55f); yield return settle(.5f); yield return shot("rc_tidespecials_swarm_far"); }
+                    }
+                    Debug.Log($"FB-SHOTS tide end {Time.realtimeSinceStartup - t0:0.0}");
+                    yield break;
+                }
+                if (Has("tideopen"))
+                {
+                    // tactical zoom over the open ground: the front from the pour to the outworks, the camera drifting with it
+                    yield return Move("open", 32f, 14f, 5.5f, 6.8f, 6.2f, 10f, 40f, 40f, 36f);
+                    Debug.Log($"FB-SHOTS tide end {Time.realtimeSinceStartup - t0:0.0}");
+                    yield return shot("rc_tideopen_end_" + tag);
+                    yield break;
+                }
                 cam(wall + dir * 2.2f, 7.5f, outward, 38f); yield return settle(2f);
                 // the tide comes in across the open ground, seen from behind the wall and the army (~15 s to reach the line)
                 yield return Move("approach", 13f, 2.2f, 1.6f, 7.5f, 6.2f, -6f, 8f, 38f, 34f);

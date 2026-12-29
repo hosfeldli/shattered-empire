@@ -1,0 +1,593 @@
+// fb/tidemass (2026-12-29): the Black Tide's crowd on the GPU (Horde/MireCrowdGpu.cs). The user: "it should hit 30FPS with
+// 60,000 creatures and the creatures should pile and horde up, use the GPU as much as possible".
+//
+// Every creature is an agent in a GraphicsBuffer, simulated and drawn without leaving the GPU. The CPU only does the
+// per-hex bookkeeping of counts (MireCrowdGpu.Reconcile: how many agents each hex should have from the server's field,
+// which hex sends how many to which neighbour, where to raise or kill some) and uploads that as a few hundred orders a
+// frame. The kernels, in order:
+//   Begin     the frame's counters (draw counts start after the CPU's extras: the thrown, clingers, husks)
+//   ApplyHex  this frame's per-hex info (fill, flow, fire, last hit) and orders (move n to hex d, kill k), stamped
+//   ClearBins / Bin   the spatial hash: cells of .05 map units (~1.25 m), up to 8 agents a cell
+//   Steer     per agent: orders (by rank within its hex), its spot in its hex, the flow, prey and strains, separation
+//             and the press, blasts, the obstacle field (slide, climb, over the top), the ground, the heap (stacking on
+//             the press and on the bodies beside it), heading and gait; then frustum, level of detail and the instance
+//   Spawn     new agents rising out of the ground into free slots
+//   Finalize  the indirect draw counts, the stats and the dust points for the CPU (read back asynchronously)
+
+#pragma kernel Init
+#pragma kernel Begin
+#pragma kernel ApplyHex
+#pragma kernel ClearBins
+#pragma kernel Bin
+#pragma kernel Steer
+#pragma kernel Spawn
+#pragma kernel Finalize
+
+#define M (1.0 / 25.0)
+#define CELL 0.05
+#define BINS (1u << 18)
+#define SLOTS 8u
+#define DIE_TIME 1.25
+#define SQRT3 1.7320508075688772
+
+struct Agent
+{
+    float4 a;   // P.xy (map x, z), V.xy (map units a second)
+    float4 b;   // Y stack / climb height (metres), Air thrown height (world units), Vy, Yaw
+    float4 c;   // Pitch, Phase, Rate, Seed
+    float4 d;   // Press, Climb (metres), Born, Dying (-1 alive)
+    float4 e;   // AirAt, Heat, Gy ground height (world units), Pace
+    int4 f;     // Home hex, Mode (0 run, 1 climb, 2 bite, 3 hold, 4 crawl), Alive, Vis
+};
+
+struct HordeInstance { float4 posYaw; float4 motion; float4 events; float4 extra; };
+
+int _W, _H, _Wrap, _Frame, _Capacity, _DiscCount, _BlastCount, _HexUpdates, _Spawns, _Collide, _DustOn, _N;
+float _Period, _Time, _Dt, _CamX, _PixK, _OrthoPx, _MinPx;
+float4 _Planes[6];
+float4 _Eye;
+float4 _ObstRect;     // obstacle window: centre x, z, cell, cells across (0: none)
+float4 _HRect;        // height window: centre x, z, cell, cells across (0: none)
+uint4 _Caps;          // instance capacity per level
+uint4 _Base;          // instances the CPU wrote first per level
+
+// D3D11 compute: at most 8 UAVs a kernel, so what a kernel only reads is bound read-only under its own name
+// (the same buffers: _HexInfoR is _HexInfo, _OrdersR _Orders, _BinCountR / _BinItemsR the bins)
+StructuredBuffer<Agent> _In;
+RWStructuredBuffer<Agent> _Out;
+RWStructuredBuffer<uint4> _HexInfo;     // x fill (asfloat), y meta | burning << 8, z last hit time (asfloat)
+StructuredBuffer<uint4> _HexInfoR;
+RWStructuredBuffer<int4> _Orders;       // dest, move, kill, frame stamp
+StructuredBuffer<int4> _OrdersR;
+StructuredBuffer<uint> _BinCountR, _BinItemsR;
+RWStructuredBuffer<uint> _HexRank;
+StructuredBuffer<int4> _HexUpd;         // hex, dest, move, kill
+StructuredBuffer<float4> _HexUpdInfo;   // fill, flags, hit time, target count
+StructuredBuffer<int> _Nb;              // 6 neighbours a hex (-1 none)
+StructuredBuffer<float> _HexHeight;     // ground height at each hex centre (outside the height window)
+RWStructuredBuffer<uint> _BinCount, _BinItems;
+RWStructuredBuffer<uint> _Free;
+RWStructuredBuffer<uint> _Ctr;          // 0 free top, 1..3 instances per level, 4 dust, 5 visible, 6 spawn misses
+StructuredBuffer<int2> _SpawnReq;       // hex, salt
+StructuredBuffer<float4> _Discs, _Blasts;
+RWStructuredBuffer<HordeInstance> _Out0, _Out1, _Out2;
+RWStructuredBuffer<float4> _Dust;       // 16 points, then [16] (visible, lod0, lod1, lod2), [17] (dust, free, misses, 0)
+RWBuffer<uint> _Args;                  // 3 x IndirectDrawIndexedArgs (5 uints)
+Texture2D<float2> _Obst;                // (signed distance m, height m), MireObstacles
+Texture2D<float> _HeightTex;            // ground height (world units) round the focus
+
+// ------------------------------------------------------------------ helpers
+
+uint Hash(uint v)
+{
+    uint s = v * 747796405u + 2891336453u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+float U(uint v) { return Hash(v) * (1.0 / 4294967296.0); }
+
+float RoundAway(float v) { return v >= 0 ? floor(v + .5) : -floor(-v + .5); }
+float2 Centre(int t) { int q = t % _W, r = t / _W; return float2(SQRT3 * (q + .5 * (r & 1)), 1.5 * r); }
+float Dx(float a, float b) { float d = b - a; if (_Wrap) d -= _Period * RoundAway(d / _Period); return d; }
+float WrapX(float x) { if (!_Wrap) return x; float r = x - _Period * floor(x / _Period); return r >= _Period ? r - _Period : r; }
+float NearX(float x) { return _Wrap ? x + _Period * RoundAway((_CamX - x) / _Period) : x; }
+
+int TileAt(float2 p)
+{
+    float cx = SQRT3 / 3.0 * p.x - p.y / 3.0, cz = 2.0 / 3.0 * p.y, cy = -cx - cz;
+    float rx = RoundAway(cx), ry = RoundAway(cy), rz = RoundAway(cz);
+    float dx = abs(rx - cx), dy = abs(ry - cy), dz = abs(rz - cz);
+    if (dx > dy && dx > dz) rx = -ry - rz; else if (dy > dz) ry = -rx - rz; else rz = -rx - ry;
+    int r = (int)rz;
+    if (r < 0 || r >= _H) return -1;
+    int q = (int)rx + ((r - (r & 1)) >> 1);
+    if (_Wrap) { q %= _W; if (q < 0) q += _W; }
+    else if (q < 0 || q >= _W) return -1;
+    return r * _W + q;
+}
+
+float2 DirVec(int d)
+{
+    if (d == 0) return float2(1, 0);
+    if (d == 1) return float2(.5, -.8660254);
+    if (d == 2) return float2(-.5, -.8660254);
+    if (d == 3) return float2(-1, 0);
+    if (d == 4) return float2(-.5, .8660254);
+    if (d == 5) return float2(.5, .8660254);
+    return float2(0, 0);
+}
+
+// an agent's spot round its hex's centre. fb/tidemass (2026-12-29; the user: "the tide seems to group on hexes"): not packs
+// or slots inside the hex but a wide gaussian (sigma .72 of the radius, out to 1.9, so it reaches well into every
+// neighbour): the lattice of overlapping gaussians sums to a near-flat sheet (a ~4% ripple at the hex spacing) and a hex's
+// edge with a thinner neighbour fades over a whole hex instead of stepping; each spot drifts slowly round its angle, and a
+// world-space warp (not tied to the hex grid) gathers the sheet into swirling, uneven clumps and runnels. 'count' is unused
+// (kept for the call sites) - density comes from how many agents a hex homes, not from where its spots sit.
+float2 Spot(float seed, int hex, float time, float count)
+{
+    uint s = (uint)(seed * 16777216.0), h = (uint)hex * 2654435761u;
+    uint k = s ^ h;
+    float u = max(U(k + 17u), 1e-4);
+    float r = min(.72 * sqrt(-2.0 * log(u)), 1.9);
+    float a = U(k) * 6.2832 + time * (.02 + .05 * U(k + 29u)) * (U(k + 41u) < .5 ? -1.0 : 1.0);
+    float2 o = float2(cos(a), sin(a)) * r;
+    float2 w = Centre(hex) + o;
+    float2 warp = float2(sin(w.y * 1.37 + time * .05 + sin(w.x * .61)), cos(w.x * 1.13 - time * .04 + sin(w.y * .83)))
+                + float2(sin(w.y * 3.1 - time * .09 + w.x * .7), cos(w.x * 2.7 + time * .07 - w.y * .5)) * .45;
+    return o + warp * .22;
+}
+
+float Ground(float2 p)
+{
+    if (_HRect.w > 0)
+    {
+        float dx = p.x - _HRect.x;
+        if (_Wrap) dx -= _Period * round(dx / _Period);
+        float n = _HRect.w;
+        float u = dx / _HRect.z + n * .5 - .5, v = (p.y - _HRect.y) / _HRect.z + n * .5 - .5;
+        if (u >= 0 && v >= 0 && u < n - 1 && v < n - 1)
+        {
+            int iu = (int)u, iv = (int)v; float fu = u - iu, fv = v - iv;
+            float a = _HeightTex.Load(int3(iu, iv, 0)), b = _HeightTex.Load(int3(iu + 1, iv, 0));
+            float c = _HeightTex.Load(int3(iu, iv + 1, 0)), d = _HeightTex.Load(int3(iu + 1, iv + 1, 0));
+            return lerp(lerp(a, b, fu), lerp(c, d, fu), fv);
+        }
+    }
+    int t = TileAt(p);
+    return t >= 0 ? _HexHeight[t] : 0;
+}
+
+float2 Obst(float2 p, out float fade)
+{
+    fade = 0;
+    if (_ObstRect.w <= 0) return float2(99, 0);
+    float n = _ObstRect.w;
+    float dx = p.x - _ObstRect.x;
+    if (_Wrap) dx -= _Period * round(dx / _Period);
+    float u = dx / _ObstRect.z + n * .5 - .5, v = (p.y - _ObstRect.y) / _ObstRect.z + n * .5 - .5;
+    float edge = min(min(u, v), min(n - 1 - u, n - 1 - v));
+    fade = saturate(edge / (n * .06));
+    if (fade <= 0) return float2(99, 0);
+    int iu = (int)floor(u), iv = (int)floor(v); float fu = u - iu, fv = v - iv;
+    int iu1 = min(iu + 1, (int)n - 1), iv1 = min(iv + 1, (int)n - 1);
+    iu = max(iu, 0); iv = max(iv, 0);
+    float2 a = _Obst.Load(int3(iu, iv, 0)), b = _Obst.Load(int3(iu1, iv, 0)), c = _Obst.Load(int3(iu, iv1, 0)), d = _Obst.Load(int3(iu1, iv1, 0));
+    return lerp(lerp(a, b, fu), lerp(c, d, fu), fv);
+}
+
+uint Key(float2 p)
+{
+    int cx = (int)floor(p.x / CELL), cz = (int)floor(p.y / CELL);
+    return ((uint)cx * 73856093u ^ (uint)cz * 19349663u) & (BINS - 1u);
+}
+
+float FillOf(int t) { return t < 0 ? 9.0 : asfloat(_HexInfoR[t].x); }
+
+bool Visible(float3 p)
+{
+    [unroll] for (int k = 0; k < 6; k++) if (dot(_Planes[k].xyz, p) + _Planes[k].w < -.15) return false;
+    return true;
+}
+
+// the instance for SE/MireCreature (the level by on-screen size within the capacities)
+void Emit(Agent a, uint i)
+{
+    float3 p = float3(NearX(a.a.x), a.e.z + a.b.x * M + a.b.y, -a.a.y);
+    if (!Visible(p)) return;
+    float dist = max(.01, distance(_Eye.xyz, p));
+    float px = _OrthoPx > 0 ? M * _OrthoPx : M * _PixK / dist;
+    if (px * 1.4 < _MinPx) return;
+    uint id = (uint)(a.c.w * 16777216.0);
+    float r5 = U(id + 5u), r6 = U(id + 6u), r7 = U(id + 7u);
+    float scale = M * (.82 + .36 * r7);
+    float bornAge = _Time - a.d.z;
+    float clip, start, rate = 1, ex = 0, ey = 0, husk = 0;
+    if (a.d.w >= 0)
+    {
+        float age = _Time - a.d.w;
+        clip = 4; start = a.d.w; rate = 1.2;
+        p.y -= smoothstep(.55, DIE_TIME, age) * scale * .6;
+        scale *= 1 - smoothstep(.8, DIE_TIME, age) * .7;
+        husk = .35;
+    }
+    else if (a.b.y > 0) { clip = 5; start = a.e.x; rate = 1.6; ex = (r5 - .5) * 14; ey = a.e.x; }
+    else if (bornAge < .9) { clip = 3; start = a.d.z; rate = 1.4; scale *= saturate(.25 + bornAge * 1.6); }
+    else { clip = a.f.y == 1 || a.f.y == 4 ? 2 : 0; start = _Time - a.c.y; }
+    if (scale < .002) return;
+    int lod = px >= 28 ? 0 : px >= 7 ? 1 : 2;
+    // far: a little larger, so the packs' silhouettes overlap into a mass (never giants: at most 1.35x)
+    float grow = lod == 2 ? lerp(1.0, 1.35, saturate((6.0 - px * 1.4) / 5.0)) : 1.0;
+    uint idx = 0;
+    bool placed = false;
+    [loop] for (int lv = lod; lv < 3 && !placed; lv++)
+    {
+        InterlockedAdd(_Ctr[1 + lv], 1u, idx);
+        if (idx < _Caps[lv]) { lod = lv; placed = true; }
+    }
+    if (!placed) return;
+    if (lod == 2) scale *= grow;
+    float far = clamp(14.0 / max(.01, px * 1.4), 1.0, 3.5);
+    float glow = (.26 + .14 * r6) * saturate(1.6 / far - .1) + a.e.y * .8;
+    float agit = saturate(.2 + a.d.x * .18 + (a.f.y == 2 ? .4 : 0));
+    HordeInstance h;
+    h.posYaw = float4(p, a.b.w);
+    h.motion = float4(scale, clip, start, r6 * 10);
+    h.events = float4(rate, glow, a.c.x, sin(a.c.y * 3.1416 + U(id + 4u) * 6) * .08 * saturate(length(a.a.zw) * 2));
+    h.extra = float4(ex, ey, agit, husk > 0 ? -husk : a.e.y > .05 ? a.e.y : 0);
+    if (lod == 0) _Out0[idx] = h; else if (lod == 1) _Out1[idx] = h; else _Out2[idx] = h;
+    uint vis; InterlockedAdd(_Ctr[5], 1u, vis);
+    // dust: a few running bodies near the lens kick up dirt
+    if (_DustOn && px > 9 && length(a.a.zw) > .45 && a.b.y <= 0 && a.b.x < .4 && a.d.w < 0 && ((i * 2654435761u) ^ ((uint)_Frame * 40503u)) % 97u < 3u)
+    {
+        uint dn; InterlockedAdd(_Ctr[4], 1u, dn);
+        if (dn < 16u) _Dust[dn] = float4(p.x, a.e.z, a.a.y, atan2(a.a.w, a.a.z));
+    }
+}
+
+// ------------------------------------------------------------------ kernels
+
+[numthreads(64, 1, 1)]
+void Init(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= (uint)_Capacity) return;
+    Agent z = (Agent)0;
+    z.d.w = -1;
+    _Out[i] = z;   // (run twice, once a buffer)
+    _Free[i] = (uint)_Capacity - 1u - i;
+    if (i == 0) { _Ctr[0] = (uint)_Capacity; _Ctr[6] = 0; }
+}
+
+[numthreads(1, 1, 1)]
+void Begin(uint3 id : SV_DispatchThreadID)
+{
+    _Ctr[1] = _Base.x; _Ctr[2] = _Base.y; _Ctr[3] = _Base.z; _Ctr[4] = 0; _Ctr[5] = 0;
+}
+
+[numthreads(64, 1, 1)]
+void ApplyHex(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_HexUpdates) return;
+    int4 u = _HexUpd[id.x];
+    float4 inf = _HexUpdInfo[id.x];
+    if (u.x < 0 || u.x >= _N) return;
+    _HexInfo[u.x] = uint4(asuint(inf.x), (uint)inf.y, asuint(inf.z), asuint(inf.w));
+    _Orders[u.x] = int4(u.y, u.z, u.w, _Frame);
+    _HexRank[u.x] = 0u;
+}
+
+[numthreads(256, 1, 1)]
+void ClearBins(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x < BINS) _BinCount[id.x] = 0u;
+}
+
+[numthreads(64, 1, 1)]
+void Bin(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= (uint)_Capacity) return;
+    Agent a = _In[i];
+    if (a.f.z == 0) return;
+    uint k = Key(a.a.xy), s;
+    InterlockedAdd(_BinCount[k], 1u, s);
+    if (s < SLOTS) _BinItems[k * SLOTS + s] = i;
+}
+
+[numthreads(64, 1, 1)]
+void Steer(uint3 tid : SV_DispatchThreadID)
+{
+    uint i = tid.x;
+    if (i >= (uint)_Capacity) return;
+    Agent a = _In[i];
+    if (a.f.z == 0) { _Out[i] = a; return; }
+    float dt = _Dt, T = _Time;
+    float2 P = a.a.xy, V = a.a.zw;
+    uint id = (uint)(a.c.w * 16777216.0);
+    float r1 = U(id + 1u), r2 = U(id + 2u), r3 = U(id + 3u), r4 = U(id + 4u);
+
+    // ---- dying: slumping where it fell and sinking, then its slot is free again
+    if (a.d.w >= 0)
+    {
+        if (T - a.d.w > DIE_TIME)
+        {
+            a.f.z = 0;
+            uint old; InterlockedAdd(_Ctr[0], 1u, old);
+            _Free[old] = i;
+            _Out[i] = a;
+            return;
+        }
+        V *= exp(-dt * 6); P += V * dt;
+        a.a = float4(P, V);
+        a.b.x = max(0, a.b.x - dt * 3); a.b.y = max(0, a.b.y - dt * .5);
+        _Out[i] = a;
+        Emit(a, i);
+        return;
+    }
+
+    // ---- this frame's orders for its hex: the first ranks go to the neighbour, the next die
+    int home = a.f.x;
+    int4 od = _OrdersR[home];
+    if (od.w == _Frame && od.y + od.z > 0)
+    {
+        uint r; InterlockedAdd(_HexRank[home], 1u, r);
+        if ((int)r < od.y && od.x >= 0) { home = od.x; a.f.x = home; }
+        else if ((int)r < od.y + od.z)
+        {
+            a.d.w = T;
+            _Out[i] = a;
+            Emit(a, i);
+            return;
+        }
+    }
+    uint4 hinfo = _HexInfoR[home];
+    int dir = (int)(hinfo.y & 7u);
+    bool climbing = (hinfo.y & 16u) != 0;
+    int cur = TileAt(P);
+    bool burning = cur >= 0 && ((_HexInfoR[cur].y >> 8) & 1u) != 0;
+    float2 flow = DirVec(dir);
+    float speed = 1.1 * a.e.w;
+    int mode = 0;
+
+    // ---- where it wants to go: its spot in its hex, the front leaning on into the flow
+    float2 c0 = Centre(home);
+    int ahead = dir < 6 ? _Nb[home * 6 + dir] : -1;
+    float lean = dir < 6 ? saturate(1.35 - FillOf(ahead)) * saturate(.4 + asfloat(hinfo.x) * .6) : 0;
+    float2 spot = c0 + Spot(a.c.w, home, T, asfloat(hinfo.w)) + flow * (.25 + .3 * lean);   // fb/tidemass: every body leans into the surge, the front most
+    float2 d = float2(Dx(P.x, spot.x), spot.y - P.y);
+    float dl = length(d);
+    float2 want;
+    if (dl > .6) want = d / dl * speed * saturate(.45 + dl * 1.6);           // bound for a new hex: a run
+    else
+    {
+        float ang = T * (.4 + .7 * r1) + r2 * 6.2832;
+        want = d * 1.1 + float2(cos(ang), sin(ang)) * .1 * speed + flow * speed * (.3 + .35 * lean);   // the whole hex presses on (the rear pushing the front), never milling
+        if (dot(want, want) < .02) mode = 3;
+    }
+    if (burning)
+    {
+        float ang = r4 * 6.2832 + floor(T * .7 + r1) * 2.1;
+        want = float2(cos(ang), sin(ang)) * speed * 1.6;
+        a.e.y = min(1, a.e.y + dt * 3);
+    }
+    else a.e.y = max(0, a.e.y - dt * .7);
+    if (a.e.w < .9 && mode == 0 && r4 < .25) mode = 4;
+
+    // ---- the players' units it can bite and the strains it parts round
+    float2 push = 0;
+    float press = 0, maxNbY = 0, formY = 0;
+    float2 formPull = 0;
+    bool bite = false;
+    if (_Collide)
+    {
+        float bestD = 9; float2 bestTo = 0; float bestR = 0;
+        for (int k = 0; k < _DiscCount; k++)
+        {
+            float4 dc = _Discs[k];
+            float2 dd = float2(Dx(dc.x, P.x), P.y - dc.y);
+            float l = length(dd);
+            float rr = dc.z + .03;
+            if (l < rr && l > 1e-4) { push += dd / l * (rr - l) * 14; press += (rr - l) / rr; }
+            // fb/tidemass: a form of the mass (MireForms: kind 2 + its height in metres / 100): the bodies round it are drawn
+            // in and heap up its flanks, so the strain rises out of the crowd instead of standing in a gap in it
+            if (dc.w > 1.5 && !burning)
+            {
+                float reach = dc.z * 2.8;
+                if (l < reach && l > 1e-4)
+                {
+                    float kf = 1 - l / reach;
+                    if (r1 > .3) formPull -= dd / l * kf;
+                    formY = max(formY, (dc.w - 2) * 100 * saturate(1.2 - l / (dc.z * 1.6)));
+                }
+            }
+            if (dc.w < .5 && l < bestD) { bestD = l; bestTo = -dd; bestR = dc.z; }
+        }
+        if (bestD < .75 && !burning && r1 > .15)
+        {
+            float l = max(bestD, 1e-4), stand = bestR + .035;
+            want = bestTo / l * speed * 1.2 * saturate((l - stand) * 6);
+            if (l < stand + .06) bite = true;
+        }
+
+        // ---- separation from the bodies round it (3x3 cells), its press, the tallest of them
+        int cx = (int)floor(P.x / CELL), cz = (int)floor(P.y / CELL);
+        float2 avgV = 0; int nbrs = 0;
+        [unroll] for (int oz = -1; oz <= 1; oz++)
+        [unroll] for (int ox = -1; ox <= 1; ox++)
+        {
+            uint key = ((uint)(cx + ox) * 73856093u ^ (uint)(cz + oz) * 19349663u) & (BINS - 1u);
+            uint sn = min(_BinCountR[key], SLOTS);
+            for (uint s = 0; s < sn; s++)
+            {
+                uint j = _BinItemsR[key * SLOTS + s];
+                if (j == i) continue;
+                Agent b = _In[j];
+                float2 dd = P - b.a.xy;
+                float q = dot(dd, dd);
+                if (q >= CELL * CELL) continue;
+                float l = sqrt(q);
+                float k2 = (CELL - l) / CELL;
+                // the body beside it in the heap: pressed apart in the plane by those at its own height only
+                float dy = abs(b.b.x - a.b.x);
+                float same = saturate(1.4 - dy / 1.2);
+                push += (l > 1e-5 ? dd / l : float2(r1 - .5, r2 - .5)) * k2 * 1.4 * same;
+                press += k2 * (b.b.x > a.b.x + .2 ? .5 : 1);
+                maxNbY = max(maxNbY, b.b.x * (.4 + .6 * k2));
+                avgV += b.a.zw; nbrs++;
+            }
+        }
+        if (nbrs > 0) want = lerp(want, avgV / nbrs, .18);
+        want += formPull * speed * .9;
+    }
+
+    // ---- blasts: thrown clear (once)
+    for (int kb = 0; kb < _BlastCount; kb++)
+    {
+        float4 bl = _Blasts[kb];
+        float2 dd = float2(Dx(bl.x, P.x), P.y - bl.y);
+        float l = length(dd);
+        if (l > bl.z * 1.25 || a.b.y > 0) continue;
+        float k2 = 1 - l / (bl.z * 1.25);
+        float2 o = l > 1e-4 ? dd / l : float2(r1 - .5, r2 - .5);
+        V = o * (.6 + 1.4 * k2) * (.7 + .6 * r3);
+        a.b.z = (.5 + 1.3 * k2) * (.6 + .8 * r4);
+        a.b.y = .001; a.e.x = T;
+    }
+
+    // ---- integrate
+    if (a.b.y > 0)
+    {
+        a.b.z -= 3.2 * dt; a.b.y += a.b.z * dt;
+        P += V * dt; V *= exp(-dt * .4);
+        if (a.b.y <= 0) { a.b.y = 0; a.b.z = 0; V *= .3; }
+    }
+    else
+    {
+        // high in the heap it moves slower (clambering over backs) and spills outward
+        float slow = 1.0 / (1.0 + a.b.x * .18);
+        float2 v = (want + push) * slow;
+        V = lerp(V, v, 1 - exp(-dt * 5.5));
+        float sp = length(V);
+        if (sp > 2) V *= 2 / sp;
+        P += V * dt + push * .0015;
+    }
+
+    // ---- the obstacle field: slide along a face, or climb it (the heap behind it helps), over the top, down the far side
+    float climbT = 0;
+    float2 wall = 0;
+    float press2 = press;
+    if (_Collide && a.b.y <= 0)
+    {
+        float fade;
+        float2 ob = Obst(P, fade);
+        const float clr = .9;
+        if (fade > 0 && ob.x < clr + 1.5)
+        {
+            const float e = .04;
+            float f0;
+            float gx = Obst(P + float2(e, 0), f0).x - Obst(P - float2(e, 0), f0).x;
+            float gz = Obst(P + float2(0, e), f0).x - Obst(P - float2(0, e), f0).x;
+            float2 g = float2(gx, gz);
+            float gl = length(g);
+            float2 outN = gl > 1e-4 ? g / gl : 0;
+            float into = -dot(want, outN);
+            float height = ob.y;
+            float reach = max(a.d.y, a.b.x);   // its climb, or the heap it stands on
+            bool over = reach >= height - .35 && height > 0;
+            bool canClimb = height > 0 && (height < 1.4 || climbing || a.d.x > 2.6 || (height < 4 && a.d.x > 1.6) || a.b.x > height * .55);
+            if (ob.x < clr && !over)
+            {
+                if (into > .02)
+                {
+                    press2 += .9;   // pressed into the face by those behind: the heap grows against it
+                    if (canClimb)
+                    {
+                        climbT = height;
+                        a.d.y = min(height, max(a.d.y, a.b.x * .8) + dt * (1.6 + 1.4 * r2) * (1 + .3 * min(a.d.x, 3)));
+                        mode = 1;
+                        wall = -outN;
+                    }
+                }
+                float pen = (clr - ob.x) * M * fade;
+                P += outN * pen;
+                float vin = dot(V, outN);
+                if (vin < 0) V -= outN * vin;
+            }
+            else if (over && ob.x < .4) { climbT = height; a.d.y = max(a.d.y, height); }
+        }
+    }
+    if (climbT <= 0) a.d.y = max(0, a.d.y - dt * 6);
+    P.x = WrapX(P.x);
+
+    // ---- height: the ground, the heap (the press stacks them; they climb onto the backs beside them), the climb
+    a.e.z = Ground(P);
+    float2 fwd = float2(sin(a.b.w), -cos(a.b.w));
+    float slopeF = (Ground(P + fwd * .03) - a.e.z) / .03;
+    a.d.x = lerp(a.d.x, press2, 1 - exp(-dt * 5));
+    float stack = clamp((a.d.x - 1.9) * .75, 0, 5.5) * (.6 + .8 * r3);
+    if (a.d.x > 1.5) stack = max(stack, maxNbY - .85 * (.6 + .6 * r2));   // onto the backs of those beside it: the heap rises
+    float yT = clamp(max(max(stack, a.d.y), formY * (.55 + .45 * r3)), 0, 9);
+    a.b.x = lerp(a.b.x, yT, 1 - exp(-dt * (yT > a.b.x ? 4 : 2.5)));
+
+    // ---- heading and gait
+    float sp2 = length(V);
+    float turn;
+    if (mode == 1 && dot(wall, wall) > .1) turn = atan2(wall.x, -wall.y);
+    else if (bite) turn = atan2(want.x + V.x * .1, -(want.y + V.y * .1));
+    else if (sp2 > .06) turn = atan2(V.x, -V.y);
+    else turn = a.b.w + sin(T * (.8 + r2) + r1 * 20) * dt * 1.5;
+    float dy = turn - a.b.w;
+    dy -= 6.2832 * round(dy / 6.2832);
+    a.b.w += clamp(dy, -dt * 7, dt * 7);
+    if (bite) mode = 2;
+    float rate = mode == 1 ? 1.8 + .6 * r1 : mode == 2 ? 3 + 1.2 * r1 : clamp(.35 + sp2 * 2.6, .35, 4);
+    if (mode == 4) rate *= .7;
+    a.c.z = lerp(a.c.z, rate, 1 - exp(-dt * 4));
+    a.c.y += dt * a.c.z;
+    a.f.y = mode;
+    float pT = mode == 1 ? 1.25 + (r3 - .5) * .3 : atan(slopeF) + (mode == 2 ? .35 * sin(T * 9 + r1 * 9) : 0);
+    if (a.b.y > 0) pT = 0;
+    float since = T - asfloat(hinfo.z);
+    if (since >= 0 && since < .35 && r2 < .45) pT += .7 * exp(-since * 8);
+    a.c.x = lerp(a.c.x, pT, 1 - exp(-dt * 10));
+    a.a = float4(P, V);
+    _Out[i] = a;
+    Emit(a, i);
+}
+
+[numthreads(64, 1, 1)]
+void Spawn(uint3 tid : SV_DispatchThreadID)
+{
+    if (tid.x >= (uint)_Spawns) return;
+    int2 req = _SpawnReq[tid.x];
+    int t = req.x;
+    if (t < 0 || t >= _N) return;
+    uint old;
+    InterlockedAdd(_Ctr[0], 0xFFFFFFFFu, old);
+    if (old == 0u || old > (uint)_Capacity) { InterlockedAdd(_Ctr[0], 1u, old); InterlockedAdd(_Ctr[6], 1u, old); return; }
+    uint slot = _Free[old - 1u];
+    uint id = Hash((uint)req.y ^ (uint)t * 9781u);
+    float seed = U(id);
+    int dir = (int)(_HexInfoR[t].y & 7u);
+    float2 flow = DirVec(dir);
+    float2 o = Spot(seed, t, _Time, asfloat(_HexInfoR[t].w)) * 1.1 - flow * .15;
+    Agent a = (Agent)0;
+    float2 P = Centre(t) + o;
+    P.x = WrapX(P.x);
+    a.a = float4(P, flow * .3);
+    a.b = float4(0, 0, 0, atan2(flow.x, -flow.y) + (U(id + 3u) - .5) * 2);
+    a.c = float4(0, U(id + 7u) * 3, 1, seed);
+    a.d = float4(0, 0, _Time - U(id + 9u) * .3, -1);
+    a.e = float4(-100, 0, Ground(P), .8 + .45 * U(id + 5u));
+    a.f = int4(t, 0, 1, 0);
+    _Out[slot] = a;
+}
+
+[numthreads(1, 1, 1)]
+void Finalize(uint3 tid : SV_DispatchThreadID)
+{
+    uint c0 = min(_Ctr[1], _Caps.x), c1 = min(_Ctr[2], _Caps.y), c2 = min(_Ctr[3], _Caps.z);
+    _Args[1] = c0; _Args[6] = c1; _Args[11] = c2;
+    _Dust[16] = float4(_Ctr[5], c0, c1, c2);
+    _Dust[17] = float4(min(_Ctr[4], 16u), _Ctr[0], _Ctr[6], 0);
+}

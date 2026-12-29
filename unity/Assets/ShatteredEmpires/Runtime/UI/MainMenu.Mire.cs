@@ -53,7 +53,7 @@ namespace SE.Runtime.UI
 
         void TickMire()
         {
-            bool on = mireOn && Visible;
+            bool on = false && mireOn && Visible;   // fb/tidemass: the swarm loops are gone (the user: the tide's chittering is annoying); the ambience stays silent
             float target = on ? 1f : 0f;
             mireLevel = Mathf.MoveTowards(mireLevel, target, on ? .05f : .08f);   // about a second in, under one out
             if (mireLevel <= 0f && mireFar == null) return;
