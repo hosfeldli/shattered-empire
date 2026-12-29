@@ -33,6 +33,8 @@ namespace SE.Runtime.Effects
         /// <summary>Re-splat the fire light map (from Draw, before the lights are flushed) and hand it to the shaders.</summary>
         void UpdateFireLightMap()
         {
+            // (also the procedural flames' volume: three depth slices on Medium and higher, one below; Billboard SE_ProcFlame)
+            Shader.SetGlobalVector(FlameProcLiveId, new Vector4(PerfFlags.OffFlameProc ? 0f : 1f, Intensity >= .7f ? 3f : 1f, 0f, 0f));
             bool want = !PerfFlags.OffFireLightMap && Intensity >= .7f && ViewDistance < 90f && (fireCount > 0 && !PerfFlags.OffWildfire || spotCount > 0 && FlameLook);
             if (!want)
             {
@@ -71,18 +73,19 @@ namespace SE.Runtime.Effects
                     SplatFire(s.xyz, .08f + s.w * .6f, (.35f + s.w * 1.4f) * fade, .45f + s.w * 2.4f, minX, minZ, texel);
                 }
             // summed over a whole forest the inverse squares pile up (a burning wood lit its floor white at night): a soft
-            // knee, 1 gives .6, nothing passes 1.2
-            for (int k = 0; k < fireMapPx.Length; k++) { float sk = fireMapSum[k]; fireMapPx[k] = Mathf.FloatToHalf(1.2f * sk / (1f + sk)); }
+            // knee, 1 gives .5, nothing passes 1
+            for (int k = 0; k < fireMapPx.Length; k++) { float sk = fireMapSum[k]; fireMapPx[k] = Mathf.FloatToHalf(sk / (1f + sk)); }
             fireMap.SetPixelData(fireMapPx, 0);
             fireMap.Apply(false, false);
             Shader.SetGlobalVector(FireLightRectId, new Vector4(minX, minZ, 1f / size, 1f));
             float emis = Shader.GetGlobalVector(FireGradeLightId).y;
             // by day the sun drowns a fire's light: under half of it shows (Atmosphere's gloom in _SE_BurnFront.w)
             float gloom = math.saturate(Shader.GetGlobalVector(BurnFrontLightId).w);
-            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.5f, .8f, gloom);
+            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.5f, .55f, gloom);   // (at night the dark ambient makes the same light read far stronger)
             Shader.SetGlobalVector(FireLightColorId, new Vector4(c.x, c.y, c.z, fxClock));
         }
 
+        static readonly int FlameProcLiveId = Shader.PropertyToID("_SE_FlameProc");
         static readonly int FireGradeLightId = Shader.PropertyToID("_SE_FireGrade"), BurnFrontLightId = Shader.PropertyToID("_SE_BurnFront");
 
         /// <summary>One fire's light into the map: intensity x (1 - (d/range)^4)^2 / (h^2 + d^2), as SE_FxLights.</summary>

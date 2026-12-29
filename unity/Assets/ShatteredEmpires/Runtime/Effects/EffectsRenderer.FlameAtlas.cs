@@ -27,7 +27,7 @@ namespace SE.Runtime.Effects
             if (flameAtlas != null) return;
             // fb/firelook: the procedural flame tongues (Billboard.shader SE_ProcFlame) are the default; -perf-off flameproc draws
             // the flipbook below
-            Shader.SetGlobalVector(FlameProcId, new Vector4(PerfFlags.OffFlameProc ? 0f : 1f, 0f, 0f, 0f));
+            Shader.SetGlobalVector(FlameProcId, new Vector4(PerfFlags.OffFlameProc ? 0f : 1f, 3f, 0f, 0f));
             // flame2 (2026-12-20): the simulated fire flipbook (Resources/Textures/FlameAtlas.png, 8 x 8 frames of 128 x 256,
             // tools/blender/build_flame_flipbook.py); the procedural bake below stays the fallback
             var baked = Resources.Load<Texture2D>("Textures/FlameAtlas");

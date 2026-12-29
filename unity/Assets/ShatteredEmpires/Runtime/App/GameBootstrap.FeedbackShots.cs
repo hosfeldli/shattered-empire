@@ -1548,6 +1548,9 @@ namespace SE.Runtime.App
                     Cam(fp, 12f, -20f, -1f); yield return Settle(3f); yield return Shot("flames_wildfire_operational");
                     Cam(fp, 40f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_strategic");
                     Cam(fp, 85f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_far");   // fb/firelook: the far cards
+                    // fb/firelook: a low orbit round the forest fire (flames_orbitfire_###, for a video: do they read as sprites?)
+                    Cam(fp, 1.7f, 0f, 18f); yield return Settle(1.5f);
+                    for (int orbF = 0; orbF < 36; orbF++) { Cam(fp, 1.7f, orbF * 10f, 18f); yield return Shot("flames_orbitfire_" + orbF.ToString("000")); }
                 }
                 // fb/firelook (2026-12-29): the burning deaths. The staging's third flame squad burns an ordinary enemy squad; wait
                 // for a man to fall burning, then follow him: stills at the run, the collapse and the char, and a frame sequence
@@ -1568,7 +1571,7 @@ namespace SE.Runtime.App
                             float bt0 = Time.realtimeSinceStartup; int bfno = 0;
                             while (Time.realtimeSinceStartup - bt0 < 7f && bfno < 90)
                             {
-                                Cam(bAt, 1.3f, bYaw, 42f);
+                                Cam(bAt, .75f, bYaw, 40f);
                                 yield return Shot("flames_burnvid_" + bfno.ToString("000")); bfno++;
                             }
                         }
@@ -1577,7 +1580,7 @@ namespace SE.Runtime.App
                             foreach (var (bt, btag) in new[] { (.35f, "run"), (1.3f, "fall"), (3.2f, "down"), (7f, "char") })
                             {
                                 while (Time.realtimeSinceStartup - tb < bt) yield return null;
-                                Cam(bAt, 1.3f, bYaw, 42f); yield return Shot("flames_burndeath_" + btag);
+                                Cam(bAt, .75f, bYaw, 40f); yield return Shot("flames_burndeath_" + btag);
                             }
                         }
                     }
@@ -1615,6 +1618,9 @@ namespace SE.Runtime.App
                     var bp = P(flBurn[0]);
                     Cam(bp, 2.2f, 200f, 30f); yield return Settle(2f); Cam(bp, 2.2f, 200f, 30f); yield return Shot("flames_building_close");
                     Cam(bp, 5.5f, 200f, -1f); yield return Settle(1f); yield return Shot("flames_building_tactical");
+                    // fb/firelook: a low orbit round the burning building (flames_orbitbld_###)
+                    Cam(bp, 1.6f, 0f, 20f); yield return Settle(1.5f);
+                    for (int orbB = 0; orbB < 36; orbB++) { Cam(bp, 1.6f, orbB * 10f, 20f); yield return Shot("flames_orbitbld_" + orbB.ToString("000")); }
                 }
                 if (fbStage?["wrecks"] is JArray flWreck && flWreck.Count > 0)
                 {

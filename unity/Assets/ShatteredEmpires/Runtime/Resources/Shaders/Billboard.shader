@@ -347,20 +347,41 @@ Shader "SE/Billboard"
                 float y = uv.y * 1.28;   // the tongue ends well below the card's top
                 float sway = (SE_PNoise(float2(seed * 3.1, t * .7 + uv.y * .9)) - .5) * .3 + lean * .3;
                 float x = uv.x - .5 - sway * uv.y * uv.y;
-                float2 p = float2(x * 4.6, y * 2.6) * sc + seed * 7.13;
-                float2 w = float2(SE_PFbm(p * .9 + float2(0, -t * sp * 1.6)), SE_PFbm(p * .9 + float2(5.2, -t * sp * 1.6 + 3.7))) - .5;
-                float n = SE_PFbm(p * 1.7 + w * 1.9 + float2(0, -t * sp * 2.1));
-                n = n * .78 + SE_PNoise(p * 5.1 + w * 2.3 + float2(0, -t * sp * 3.4)) * .22;
-                // the body: a soft column, pinched at its foot, swelling, then narrowing; bent by the turbulence toward its top
+                // the turbulence (domain warp) is shared by the slices below
+                float2 p0 = float2(x * 4.6, y * 2.6) * sc + seed * 7.13;
+                float2 w = float2(SE_PFbm(p0 * .9 + float2(0, -t * sp * 1.6)), SE_PFbm(p0 * .9 + float2(5.2, -t * sp * 1.6 + 3.7))) - .5;
+                // user: "their fire still looks like flat sprites". The tongue is a volume, not a picture on the card: a soft
+                // cylinder of fire fixed in the world, sliced along the view (three slices, front to back; one on the lower
+                // tiers). Each slice reads the flame's noise at its own depth from a world-fixed field (two noise planes
+                // crossing at right angles, in the world's horizontal frame), so as the camera orbits the silhouette changes
+                // and the slices slide past each other (parallax) instead of the card turning rigidly with the view; the
+                // radius from the flame's axis gives it a thick, hot core and density falling off toward its silhouette.
+                float2 rgt = normalize(UNITY_MATRIX_V[0].xz + float2(1e-5, 0)), fwd = float2(-rgt.y, rgt.x);
                 float sig = .26 * (1 - .75 * y * y) * (.7 + .3 * smoothstep(0, .3, y)) + .02;
-                float xx = (x + w.x * .6 * y) / sig;
-                float shape = exp(-xx * xx) * smoothstep(0, .18, y + (n - .5) * .08);
-                // erosion: the noise eats more the higher it goes, so the edges tear and the top breaks into licks
-                float dens = saturate((shape * 1.2 - y * 1.15 + (n - .5) * (.75 + 1.1 * y)) * 2.0);
-                // heat: from the eroded density, cooling with height, the noise's lobes hotter than its troughs
-                float heat = saturate(dens * .92 * (1 - .5 * y) * (.45 + .9 * n) + shape * shape * shape * saturate(1 - y * 2.2) * .38);
-                // no cold, dark-red wisps standing above the fire: what has cooled has gone
-                return float3(heat, smoothstep(0, .6, dens) * smoothstep(.05, .25, heat), 0);
+                float xw = x + w.x * .6 * y;
+                int slices = _SE_FlameProc.y > 1.5 ? 3 : 1;
+                float trans = 1, heatSum = 0, cover = 0;
+                [loop] for (int k = 0; k < slices; k++)
+                {
+                    float d = slices == 1 ? 0 : (k - 1) * .2;
+                    float2 r = rgt * xw + fwd * d;   // the sample's world-horizontal offset from the flame's axis
+                    float2 pa = float2(r.x * 4.6, y * 2.6) * sc + seed * 7.13, pb = float2(r.y * 4.6, y * 2.6) * sc + seed * 3.71;
+                    float n = .5 * (SE_PFbm(pa * 1.7 + w * 1.9 + float2(0, -t * sp * 2.1)) + SE_PFbm(pb * 1.7 + w * 1.9 + float2(3.3, -t * sp * 2.1)));
+                    n = n * .8 + SE_PNoise(p0 * 5.1 + w * 2.3 + float2(k * 1.7, -t * sp * 3.4)) * .2;
+                    n = .5 + (n - .5) * 1.35;   // the average of two planes is flatter than one: its contrast restored
+                    float rad = sqrt(xw * xw + d * d) / sig;
+                    float shape = exp(-rad * rad) * smoothstep(0, .18, y + (n - .5) * .08);
+                    // erosion: the noise eats more the higher it goes, so the edges tear and the top breaks into licks
+                    float dens = saturate((shape * 1.2 - y * 1.15 + (n - .5) * (.75 + 1.1 * y)) * 2.0);
+                    // heat: from the eroded density, cooling with height, the noise's lobes hotter than its troughs
+                    float h = saturate(dens * .92 * (1 - .5 * y) * (.45 + .9 * n) + shape * shape * shape * saturate(1 - y * 2.2) * .38);
+                    // no cold, dark-red wisps standing above the fire: what has cooled has gone
+                    float c = smoothstep(0, .6, dens) * smoothstep(.05, .25, h) * (slices == 1 ? 1 : .6);
+                    heatSum += h * c * trans; cover += c * trans; trans *= 1 - c;
+                }
+                // where the slices overlap (the core) the flame is thicker and hotter; thin at its silhouette
+                float heat = saturate(heatSum / max(cover, 1e-3) * (.82 + .35 * cover));
+                return float3(heat, saturate(cover), 0);
             }
             // ---------------------------------------------------------------- fb/firelook procedural flame: end
 
