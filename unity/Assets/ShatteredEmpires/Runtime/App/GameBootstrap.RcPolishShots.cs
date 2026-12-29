@@ -109,6 +109,62 @@ namespace SE.Runtime.App
                     yield return Trio("wall", wall + dir * .5f, outward + 70f);
                     yield break;
                 }
+                // fb/tideclean (2026-12-29; the user on a Brute at a base: the red-orange glow and the red rings "should be
+                // removed"): the first Brute followed as in tidespecials, then held at close, mid and far zoom with the frame
+                // rate over 4 s at each ("FB-SHOTS tideclean fps <zoom> <fps>"), then the same by night (forced)
+                if (Has("tideclean"))
+                {
+                    yield return settle(6f);
+                    float bx = 0, bz = 0;
+                    for (int wt = 0; wt < 60 && (mireStrains == null || !mireStrains.TryFirst(0, out bx, out bz)); wt++) yield return settle(.25f);
+                    if (mireStrains == null || !mireStrains.TryFirst(0, out bx, out bz)) { Debug.Log("FB-SHOTS tideclean no brute"); yield break; }
+                    var bf = new Vector3(bx, 0, bz);
+                    IEnumerator Follow(float seconds, float d0, float pitch0)
+                    {
+                        float st = Time.realtimeSinceStartup;
+                        while (Time.realtimeSinceStartup - st < seconds)
+                        {
+                            if (mireStrains.TryFirst(0, out bx, out bz)) bf = Vector3.Lerp(bf, new Vector3(bx, 0, bz), Mathf.Min(1f, Time.deltaTime * 3f));
+                            float e = (Time.realtimeSinceStartup - st) / seconds;
+                            cam(bf, d0 * (1.15f - .25f * e), outward + 150f + 40f * e, pitch0 + 6f * e);
+                            yield return null;
+                        }
+                    }
+                    IEnumerator Fps(string zoom)
+                    {
+                        int frames = 0; float st = Time.realtimeSinceStartup;
+                        while (Time.realtimeSinceStartup - st < 4f) { frames++; yield return null; }
+                        Debug.Log($"FB-SHOTS tideclean fps {zoom} {frames / (Time.realtimeSinceStartup - st):0.0}");
+                    }
+                    foreach (var night in new[] { false, true })
+                    {
+                        string nt = night ? "_night" : "";
+                        if (night) { fbForceNight = 1f; yield return settle(12f); }
+                        yield return Follow(6.5f, 1.1f, 18f);
+                        yield return shot("tc_brute_close" + nt);
+                        if (!night) yield return Fps("close");
+                        if (mireStrains.TryFirst(0, out bx, out bz)) bf = new Vector3(bx, 0, bz);
+                        cam(bf, 5.5f, outward + 150f, 48f); yield return settle(.5f);
+                        yield return shot("tc_brute_mid" + nt);
+                        if (!night) yield return Fps("mid");
+                        cam(bf, 14f, outward + 150f, 55f); yield return settle(.5f);
+                        yield return shot("tc_brute_far" + nt);
+                        if (!night) yield return Fps("far");
+                    }
+                    fbForceNight = -1f;
+                    // the wind-up markers (HordeTelegraphs): the next ones filling, close and at play zoom
+                    for (int ti = 0; ti < 3 && hordeTelegraphs != null; ti++)
+                    {
+                        float tx = 0, tz = 0, ts = Time.realtimeSinceStartup;
+                        while (!hordeTelegraphs.TryFilling(time, out tx, out tz) && Time.realtimeSinceStartup - ts < 15f) yield return null;
+                        if (!hordeTelegraphs.TryFilling(time, out tx, out tz)) { Debug.Log("FB-SHOTS tideclean no windup"); break; }
+                        cam(new Vector3(tx, 0, tz), ti == 2 ? 4.5f : 1.6f, outward + 150f + ti * 40f, ti == 2 ? 45f : 30f);
+                        yield return null; yield return null;
+                        yield return shot("tc_tele_" + ti);
+                    }
+                    Debug.Log($"FB-SHOTS tide end {Time.realtimeSinceStartup - t0:0.0}");
+                    yield break;
+                }
                 if (Has("tidespecials"))
                 {
                     // from strain to strain, close, following each for ~6.5 s (Brute, Spitter, Bulwark, Delver once surfaced, Swarm)

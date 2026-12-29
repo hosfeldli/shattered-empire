@@ -322,7 +322,7 @@ namespace SE.Runtime.App
             {
                 digTrailAt = time;
                 foreach (var d in hordeState.Digs)
-                    if (!d.Rising) hordeTelegraphs.Begin("climb", d.X, d.Z, d.X, d.Z, .32f, 1.4f, time);
+                    if (!d.Rising) hordeTelegraphs.Begin("dig", d.X, d.Z, d.GX, d.GZ, .32f, 1.4f, time);   // tideclean: a small chevron toward where it digs
             }
         }
 
@@ -496,7 +496,7 @@ namespace SE.Runtime.App
                         // fb/mire: a strain's blow lands where it aims (the Brute's ring on the aim point, the Spitter's reticle)
                         bool strainUp = mireStrains != null && mireStrains.Has(e.Shooter);
                         if (strainUp) mireStrains.NoteWindup(e.Shooter, time);
-                        if (strainUp && e.UnitType == "slam") hordeTelegraphs.Begin("slam", p.x, p.z, p.x, p.z, e.Radius, e.Flight, time);
+                        if (strainUp && e.UnitType == "slam") hordeTelegraphs.Begin("slamat", ax, az, p.x, p.z, e.Radius, e.Flight, time);   // tideclean: chevrons in to the aim point
                         else hordeTelegraphs.Begin(e.UnitType, ax, az, p.x, p.z, e.Radius, e.Flight, time);
                         hordeRenderer.NoteWindup(e.Shooter, time, e.Flight);
                         if (e.UnitType == "climb")
