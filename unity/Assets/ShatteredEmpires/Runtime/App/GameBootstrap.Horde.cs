@@ -285,24 +285,34 @@ namespace SE.Runtime.App
             mireWorms.Sync(hordeState.Worms, time);
             BlightFxWorms();
             mireWorms.Update(world, camX, time, wormMoundFx, mireBodies, dt);
-            // fb/tidemass: what the crowd parts round this frame: the players' units it can bite (MireBodies.Prey) and the strains
+            // fb/mire: the strains, standing on the heap; fb/tidemass: forms of the mass, before the bodies so the creatures
+            // clambering over them go out with this frame's (and the spires, towers of the mass, likewise)
+            mireStrains ??= new MireStrains();
+            mireStrains.Update(session.Units, world, mireBodies, rts.Cam, camX, time, dt);
+            if (hordeState.Spires.Count > 0 || (mireSpires != null && mireSpires.Count > 0))
+            {
+                mireSpires ??= new MireSpires();
+                mireSpires.Sync(hordeState.Spires, time);
+                mireSpires.Update(world, rts.Cam.transform.position, camX, time, mireBodies, rts.Cam);
+            }
+            // fb/tidemass: what the crowd parts round this frame: the players' units it can bite (MireBodies.Prey); the forms
+            // it heaps up against (strains, spires)
             if (mireBodies.Crowd != null)
             {
                 var cr = mireBodies.Crowd;
                 cr.ClearDiscs();
                 for (int i = 0; i < mireBodies.PreyCount; i++) cr.AddDisc(mireBodies.Prey[i].x, mireBodies.Prey[i].y, .07f, 0f);
-                mireStrains?.AddDiscs(cr);
+                mireStrains.AddDiscs(cr);
+                mireSpires?.AddDiscs(cr);
             }
             mireBodies.Update(f, world, rts.Cam, rts.Cam.transform.position, camX, time, dt);
-            // fb/mire: the strains, standing on the heap the bodies just built
-            mireStrains ??= new MireStrains();
-            mireStrains.Update(session.Units, world, mireBodies, rts.Cam, camX, time, dt);
             // fb/tidemass (2026-12-29; the user: "I also haven't seen the new enemies"): a strain's first appearance this match
             // gets a banner naming it and its counter and a minimap ping where it is (the Delver and the Swarm keep their own
             // banners on their tremor and their first bite; they still get the ping)
             while (mireStrains.TakeSighting(out int sk, out float sx0, out float sz0))
             {
-                if (hud?.Map != null) hud.Map.Ping(world.Grid.TileAt(sx0, sz0));
+                if (!HordeHud.Callouts) continue;   // tidemass: no first-sighting banner, ping or roar
+                if (HordeHud.Callouts && hud?.Map != null) hud.Map.Ping(world.Grid.TileAt(sx0, sz0));
                 if (hordeState.IsOutbreak || sk >= StrainIntro.Length || StrainIntro[sk] == null) continue;
                 hordeHud?.Announce(StrainIntro[sk][0], StrainIntro[sk][1], sk < MireStrains.Accent.Length ? MireStrains.Accent[sk] : new Color(.95f, .55f, .15f), time, "NEW STRAIN");
                 audioDirector?.Play("blight_roar", new float3(sx0, world.GroundHeight(sx0, sz0), sz0), .9f, 12f, 2, rts.Distance);
@@ -313,13 +323,6 @@ namespace SE.Runtime.App
                 digTrailAt = time;
                 foreach (var d in hordeState.Digs)
                     if (!d.Rising) hordeTelegraphs.Begin("climb", d.X, d.Z, d.X, d.Z, .32f, 1.4f, time);
-            }
-            // Spore Spires: built on the first one, then idle (no work) while there are none
-            if (hordeState.Spires.Count > 0 || (mireSpires != null && mireSpires.Count > 0))
-            {
-                mireSpires ??= new MireSpires();
-                mireSpires.Sync(hordeState.Spires, time);
-                mireSpires.Update(world, rts.Cam.transform.position, camX, time);
             }
         }
 
@@ -477,7 +480,7 @@ namespace SE.Runtime.App
                         break;
                     case "hive":
                         fx.BlightEruption(p, 1.4f);
-                        if (hud?.Map != null) hud.Map.Ping(e.To);
+                        if (HordeHud.Callouts && hud?.Map != null) hud.Map.Ping(e.To);
                         break;
                     case "burn":
                         fx.BlightHiveBurn(p);
@@ -540,7 +543,7 @@ namespace SE.Runtime.App
                     case "breach":
                         fx.BlightBreach(p);
                         audioDirector?.Play("blight_breach", p, 1f, 8f, 3, rts.Distance);
-                        if (hud?.Map != null) hud.Map.Ping(e.To);
+                        if (HordeHud.Callouts && hud?.Map != null) hud.Map.Ping(e.To);
                         break;
                     case "surge":
                         if (near) fx.BlightSurge(p, e.Damage);   // tidemass: no screech
@@ -583,7 +586,7 @@ namespace SE.Runtime.App
                                 fx.BlightSpores(p, .9f);
                                 fx.BlightEruption(p, .5f);
                                 audioDirector?.Play("blight_tremor", p, .9f, 12f, 3, rts.Distance);
-                                if (hud?.Map != null) hud.Map.Ping(e.To);
+                                if (HordeHud.Callouts && hud?.Map != null) hud.Map.Ping(e.To);
                                 break;
                             case "swat":
                             {
@@ -653,6 +656,7 @@ namespace SE.Runtime.App
                         // shakes at B for Flight seconds; erupt: it breaks out), and a half Brute split from a dead one
                         else if (e.UnitType == "dig")
                         {
+                            mireStrains?.NoteDig(e.Shooter, p.x, p.z, time);   // tidemass: its ridge sinks into the ground
                             if (near) { fx.BlightEruption(p, .5f); fx.BlightSpores(p, .6f); }
                             audioDirector?.Play("blight_burst", p, .7f, 6f, 2, rts.Distance);
                         }
@@ -661,7 +665,7 @@ namespace SE.Runtime.App
                             float rf = e.Flight > 0 ? e.Flight : 2.6f;
                             hordeTelegraphs.Begin("slam", p.x, p.z, p.x, p.z, 1.1f, rf, time);   // the ring where it will break out
                             if (near) { fx.BlightSpores(p, 1.2f); fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .02f : .08f * Mathf.Clamp01(18f / Mathf.Max(1f, rts.Distance))); }
-                            if (hud?.Map != null && e.To >= 0) hud.Map.Ping(e.To);
+                            if (HordeHud.Callouts && hud?.Map != null && e.To >= 0) hud.Map.Ping(e.To);
                             audioDirector?.Play("blight_rise", p, 1f, 10f, 3, rts.Distance);
                             if (!delverWarned) { delverWarned = true; hordeHud?.Announce("DELVER", "Something is tunnelling under your line. Hold a reserve behind the wall.", new Color(.95f, .55f, .15f), time, "TREMOR"); }
                         }
@@ -685,7 +689,7 @@ namespace SE.Runtime.App
                         break;
                     case "flank":
                         // mire2: part of the wave comes round another way (the minimap pings it; the notice names the place)
-                        if (hud?.Map != null && e.To >= 0) hud.Map.Ping(e.To);
+                        if (HordeHud.Callouts && hud?.Map != null && e.To >= 0) hud.Map.Ping(e.To);
                         hordeAudio?.Horn(.5f);
                         hordeHud?.Announce("FLANK", "Part of the wave is coming round another way. Move a reserve to meet it.", new Color(.95f, .55f, .15f), time, SE.Runtime.UI.ModeNames.EnemyUpper + " MOVES");
                         break;
@@ -725,7 +729,7 @@ namespace SE.Runtime.App
                             case "grow":
                                 if (near) { fx.BlightEruption(p, .8f); fx.BlightSpores(p, 1.5f); }
                                 audioDirector?.Play("blight_rise", p, .9f, 8f, 3, rts.Distance);
-                                if (hud?.Map != null) hud.Map.Ping(e.To);
+                                if (HordeHud.Callouts && hud?.Map != null) hud.Map.Ping(e.To);
                                 if (!spireWarned) { spireWarned = true; hordeHud?.Announce("SPORE SPIRE", SE.Runtime.UI.ModeNames.Enemy + " grows spires under your aircraft. Keep them off the slick, or shell and burn the spires.", new Color(.95f, .45f, .12f), time, "ANTI-AIR"); }
                                 break;
                             case "die":
@@ -764,7 +768,7 @@ namespace SE.Runtime.App
             switch (e.Damage)
             {
                 case 0:
-                    if (hud?.Map != null) { hud.Map.Ping(e.To >= 0 ? e.To : world.Grid.TileAt(p.x, p.z)); if (kind == MireMoves.Flank) hud.Map.Ping(world.Grid.TileAt(ox, oz)); }
+                    if (HordeHud.Callouts && hud?.Map != null) { hud.Map.Ping(e.To >= 0 ? e.To : world.Grid.TileAt(p.x, p.z)); if (kind == MireMoves.Flank) hud.Map.Ping(world.Grid.TileAt(ox, oz)); }
                     switch (kind)
                     {
                         case MireMoves.Flank: audioDirector?.Play("blight_growl", from, .8f, 10f, 2, rts.Distance); break;   // tidemass: no screech
@@ -818,7 +822,7 @@ namespace SE.Runtime.App
                         fx.Shake = Mathf.Max(fx.Shake, GameSettings.ReducedMotion ? .05f : near ? .3f : .1f);
                         audioDirector?.Play("blight_breach", from, 1f, 14f, 4, rts.Distance);
                         audioDirector?.Play("blight_roar", from, .8f, 14f, 3, rts.Distance);
-                        if (hud?.Map != null) hud.Map.Ping(e.To);
+                        if (HordeHud.Callouts && hud?.Map != null) hud.Map.Ping(e.To);
                         hordeHud?.Announce("THE LINE IS BREACHED", "The pile crested and spilled over your works.", new Color(.95f, .2f, .15f), time, "BREACH");
                     }
                     else if (kind == MireMoves.Volley)

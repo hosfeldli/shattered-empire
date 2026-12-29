@@ -375,7 +375,8 @@ void Steer(uint3 tid : SV_DispatchThreadID)
 
     // ---- the players' units it can bite and the strains it parts round
     float2 push = 0;
-    float press = 0, maxNbY = 0;
+    float press = 0, maxNbY = 0, formY = 0;
+    float2 formPull = 0;
     bool bite = false;
     if (_Collide)
     {
@@ -387,6 +388,18 @@ void Steer(uint3 tid : SV_DispatchThreadID)
             float l = length(dd);
             float rr = dc.z + .03;
             if (l < rr && l > 1e-4) { push += dd / l * (rr - l) * 14; press += (rr - l) / rr; }
+            // fb/tidemass: a form of the mass (MireForms: kind 2 + its height in metres / 100): the bodies round it are drawn
+            // in and heap up its flanks, so the strain rises out of the crowd instead of standing in a gap in it
+            if (dc.w > 1.5 && !burning)
+            {
+                float reach = dc.z * 2.8;
+                if (l < reach && l > 1e-4)
+                {
+                    float kf = 1 - l / reach;
+                    if (r1 > .3) formPull -= dd / l * kf;
+                    formY = max(formY, (dc.w - 2) * 100 * saturate(1.2 - l / (dc.z * 1.6)));
+                }
+            }
             if (dc.w < .5 && l < bestD) { bestD = l; bestTo = -dd; bestR = dc.z; }
         }
         if (bestD < .75 && !burning && r1 > .15)
@@ -424,6 +437,7 @@ void Steer(uint3 tid : SV_DispatchThreadID)
             }
         }
         if (nbrs > 0) want = lerp(want, avgV / nbrs, .18);
+        want += formPull * speed * .9;
     }
 
     // ---- blasts: thrown clear (once)
@@ -512,7 +526,7 @@ void Steer(uint3 tid : SV_DispatchThreadID)
     a.d.x = lerp(a.d.x, press2, 1 - exp(-dt * 5));
     float stack = clamp((a.d.x - 1.9) * .75, 0, 5.5) * (.6 + .8 * r3);
     if (a.d.x > 1.5) stack = max(stack, maxNbY - .85 * (.6 + .6 * r2));   // onto the backs of those beside it: the heap rises
-    float yT = clamp(max(stack, a.d.y), 0, 9);
+    float yT = clamp(max(max(stack, a.d.y), formY * (.55 + .45 * r3)), 0, 9);
     a.b.x = lerp(a.b.x, yT, 1 - exp(-dt * (yT > a.b.x ? 4 : 2.5)));
 
     // ---- heading and gait

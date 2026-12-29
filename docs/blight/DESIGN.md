@@ -392,8 +392,9 @@ readable threats, counters and a reason to go for the nests (`server/sim/mireStr
 - **Pushback.** Two or more armed ground units inside a hive's rot for 4 s shrink it one ring (`ROT_PUSH`; `recede` ty
   `push`); it regrows a ring per `blightRadius.grow` seconds as before. The Mire moves 1.25× faster over rot
   (`MIRE.rot`), so pushing the rot back slows the tide, and burning the hive ends it.
-- **The client.** `MireStrains.cs` draws them (Blender models MireBrute0/1, MireSpitter0/1 with VATs:
-  run, wade, attack, rise, slump, roar), never under 12 px tall; the slick (SE/MireSlick) shows the advancing front as a
+- **The client.** `MireStrains.cs` draws them as forms of the mass (since 2026-12-29, fb/tidemass: `MireForms.cs`,
+  fused lobes of the Worm's hide with creatures clambering over them; the earlier Blender models are gone), never under
+  40 px tall; the slick (SE/MireSlick) shows the advancing front as a
   molten lip, ground being lost as a dry crust, and flow streaks along the Mire's direction.
 - **Cost.** Strains are at most 18 alive; their step is O(strains) plus a half-second staggered target query each.
 

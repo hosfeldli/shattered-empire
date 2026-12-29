@@ -53,8 +53,7 @@ seen the new enemies."
 - **Strains read at a glance** (the user, 2026-12-29: "special units are hard to distinguish"). Each strain's eyes, seams
   and sac burn in its own colour (`_Strain` in MireCreature.shader), and a coloured rim outlines it: Brute white-hot
   amber, Spitter acid green, Bulwark cold blue, Delver violet, Swarm cyan, against the mass's dull orange. They keep
-  their own models and sizes, now drawn at least 32 px tall (was 14), the Spitter and Swarm a size up, and the crowd parts round them. The NEW STRAIN
-  banner uses the strain's colour.
+  ~~their own models~~ (superseded by the forms below); a form is drawn at least 40 px tall.
 - **Ground rings.** Each strain also stands in a thin pulsing ring of its colour on the ground
   (`SE/MireStrainRing`, one additive instanced quad per strain; `-perf-off strainring` turns them off).
 - **The Swarm is a flock of birds** (the user, 2026-12-29: "For the flying tide unit I'm thinking more of a swarm of
@@ -102,9 +101,43 @@ seen the new enemies."
   `mire_screech_01..03` (+ .meta); Credits.txt and SOURCES.md updated (the three screech recordings dropped).
 - **Dust and splatter** where creatures run (`EffectsRenderer.TideKick`: dirt on dry ground, tar flicks on wet).
 - **Strains by wave 6.** Each strain now comes as a single first one at its intro wave (Brute 3, Spitter 4, Bulwark 5,
-  Delver 6, Swarm 6) before its full table; a banner "… HAS JOINED THE TIDE" (with a minimap ping and a roar) when one is
-  first seen, and the strain is drawn larger and glows for its first 20 s. Field Guide text updated.
+  Delver 6, Swarm 6) before its full table; the strain glows brighter for its first 20 s. Field Guide text updated. (The
+  first-sighting banner, ping and roar were removed again: see "No Tide callouts".)
 - `-perf-off tidecrowd` (the old heap and bodies), `tidedust`, `tidecollide`.
+- **Strains are forms of the mass** (the user, 2026-12-29: "Enemies built like the worm was are preferred over the current
+  singular models, they should be forms of the mass and not different entities"). New `Horde/MireForms.cs`: a form is a
+  few fused lobes of the Worm's hide (SE/MireWorm, new form mode `extra.w 3`: closed ellipsoid lobes, lumped like the
+  Worm, seams and eyes in the strain's accent via a per-kind `_Ember`), creatures clambering over it (MireBodies
+  clingers, as on the Worm), creatures streaming in over the ground to feed its foot, fallers it sheds. The forms:
+  - **Brute** — a heaving mound (skirt, body, shoulders) rolling forward, two arms of the heap that rear up on the windup
+    and slam down on the strike; 80 clingers.
+  - **Bulwark** — a shield wall: five fused columns in a shallow arc across its front, a base and a buttress of bodies
+    behind; bobs in a wave, shoves forward on its windup; 95 clingers.
+  - **Spitter** — a column rearing 6.6 m out of the heap to a Worm maw; bends back as its sac swells (top lobe glow) and
+    whips forward on the spit; globs leave from the maw.
+  - **Delver** — a low ridge of bodies ploughing through the heap behind a drill of tar; on `dig` it sinks into the
+    ground (new `NoteDig`), on `erupt` a column of the mass bursts up 4.8 m and slumps into the ridge (with a spray of
+    bodies).
+  - **Spore Spire** (MireSpires) — the mass piled into a tower: nine tapering lobes along a swaying spine, a maw at the
+    crown, 150 creatures climbing it in spirals, 24 feeding its foot; it swells before each glob as before.
+  - **Swarm** — unchanged: the bird murmuration.
+  Every form rises out of the heap over 1.6 s when born or first seen (melting, from below the surface), sheds creatures
+  as it is hurt (about 80 per full health lost) and shrinks toward 55 %, and on death bursts into ~34 creatures and
+  melts back down over 1.7 s. The GPU crowd heaps up against each form: a form disc (kind `2 + height/100`) draws the
+  bodies within 2.8 radii in and stacks them up its flanks to ~half its height (MireCrowd.compute). The server is
+  unchanged (each strain is still one unit: roles, health, windups and balance as before). Removed: the per-strain
+  Blender models and VATs (`MireBrute/Spitter/Bulwark/Delver/Swarm 0/1/Vat0/Vat1`, `MireSpire(_lod1)`) and their scripts
+  (`tools/blender/build_mire_strains.py`, `build_mire_strains2.py`, `build_mire_spire.py`); the forms and the Worm are
+  built in code, so Blender was not needed.
+- **No Tide callouts** (the user, 2026-12-29: "remove the alerts and information on what the AI is doing and what's being
+  attacked the notifications are just annoying"). Server: every Tide `notify` about what it is doing goes through
+  `server/sim/tideNotices.js` (`TIDE.notices = false`): wave countdowns and announcements, "on the move", lane and
+  flank names, tremors, new hives, outbreaks, retaliation, the Worm, the rot tip, the moves' counter notices
+  (mireMoves), the strains' counter notices (mireStrains), the Worm's (mireWorm). Kept: results (wave cleared, a hive
+  burned, the Heart open, the relief column, allies fallen, rewards). Client: `HordeHud.Callouts = false` drops every
+  danger/warning banner (waves, The Tide, the outbreak, strains, moves, flank, beats, tremors, boss risen, breach) and
+  every Tide minimap ping and screen-edge threat marker; relief banners (wave survived, hive burned, boss slain, pile
+  collapsed) stay. The wave panel itself (wave n/m, countdown, count) is unchanged. Tests now assert the silence.
 
 ## Spawn table and balance (tools/blight-sim.mjs --waves, hollow_vale, Veteran, seed 3)
 
@@ -144,12 +177,12 @@ bound: 15–24 ms. Main thread stays 3–6 ms at every count.
 - The tide piles up against walls and climbs them only when the press behind is great enough; blasts throw creatures aside, and your units and the strains push through the crowd.
 - The tar sheet under the tide is now a thin, patchy film of corrupted ground: it no longer heaps over buildings. The creatures cast shadows and kick up dust and tar as they run.
 - Every strain now appears by wave 6 on Veteran: the first Brute on wave 3, Spitter on 4, Bulwark on 5, Delver and Swarm on 6, a single one each before the full numbers.
-- A banner, a minimap ping and a roar announce each new strain the first time you see it, and it stands out larger for its first 20 seconds.
 - The ground under the Black Tide no longer turns black: the creatures stand on the real terrain in dense packs, and the land greys faintly only where the tide has passed.
 - The Black Tide is now simulated and drawn on the graphics card: up to 65,000 creatures on High, which pile up against walls and pour over them.
 
 - The Black Tide no longer bunches into hex-shaped clumps: its creatures spread across hex borders in one continuous, swirling mass.
-- Each strain now glows and is outlined in its own colour (Brute amber, Spitter green, Bulwark blue, Delver violet, Swarm cyan), is drawn larger, and its banner matches.
+- The strains are now forms of the Black Tide itself: the mass heaps into a Brute's rolling mound with slamming arms, a Bulwark's shield wall, a Spitter's rearing column, a Delver's burrowing ridge and a Spore Spire's tower, crawling with creatures.
+- Strain forms rise out of the horde, shed creatures as they are hurt and burst apart into the mass when they die; the horde heaps up against them. Each glows in its own colour (Brute amber, Spitter green, Bulwark blue, Delver violet, Swarm cyan).
 - The Swarm is now a flock of small dark birds that swirl, stretch and dive onto your guns: anti-aircraft fire tears holes in it and birds drop out of the sky as it is shot down.
 - Each strain stands in a pulsing ring of its own colour, so you can pick it out of the horde.
 - The Black Tide surges as one crowd: a wave now rises all at once instead of in staged beats, its stragglers run to catch up, and every creature presses forward instead of milling about.
@@ -159,4 +192,5 @@ bound: 15–24 ms. Main thread stays 3–6 ms at every count.
 - The Black Tide uses recorded sound effects only: its synthesized horn, drone, tension bed, tremors, slams and bursts are gone, and its crunches and the Worm are rebuilt from real recordings.
 
 ### Interface
+- The Black Tide no longer sends alerts: no wave, strain, flank or move banners, no minimap pings or edge markers for its masses, and no notices of what it is doing. Results (wave survived, hive burned) still show.
 - The Field Guide gives the waves the Spitter, the Bulwark and the Delver first appear.
