@@ -531,7 +531,7 @@ export class ActionGame extends Game {
     // fb/citywalls: a destroyed wall piece is a breach (no ruin of its own: the client draws the rubble in the gap)
     if (b.wr !== undefined) {
       wallRubble(this, site, b);   // fb/citywalls2: a heap of concrete in the gap (drawn only)
-      if (site && (site.breachNotice ?? -30) + 20 < this.time) { site.breachNotice = this.time; this.notify(b.owner, `The walls of ${site.name} are breached.`, { kind: 'warning', tile: b.tile }); }
+      if (site && (site.breachNotice ?? -30) + 20 < this.time) { site.breachNotice = this.time; /* quiet alerts (2026-12-29, user): no message */ }
       emit(this, { k: 'breach', b: b.tile, bx: b.x, bz: b.z, ow: b.owner });
       return;
     }
@@ -652,13 +652,11 @@ export class ActionGame extends Game {
     if (target.hp <= 0) { battle.losses[side] = (battle.losses[side] || 0) + 1; tallyKill(this, battle, target, source); }   // fb/matchreport: kills by type (counterLine)
     if (!target.isUnit && this.time - (this.civs[target.owner].underAttackAt || -30) > 25) {
       this.civs[target.owner].underAttackAt = this.time;
-      this.notify(target.owner, `${this.siteById.get(target.site)?.name || ACTION_BUILDINGS[target.type]?.name || 'Forward position'} is under attack.`, { kind: 'war', tile: target.tile, level: 'major' });
+      /* quiet alerts (2026-12-29, user; underAttackAt is still kept for the AI): no message */
     }
   }
 
   engagementReports() {
-    const descriptions = { atgun: 'anti-armor fire', howitzer: 'artillery', mortar: 'mortar fire', bombs: 'air strikes',
-      cannon: 'armored fire', rifle: 'rifle fire', rockets: 'rocket strikes', flak: 'air defenses', missile: 'guided missiles' };
     for (const [key, battle] of this.engagements) {
       if (this.time - battle.last < 16) continue;
       this.engagements.delete(key);
@@ -666,16 +664,8 @@ export class ActionGame extends Game {
       this.reports.push(battle);
       if (this.reports.length > 30) this.reports.shift();
       noteBattle(this, battle);   // fb/matchreport: the key battles of the end-of-match report
-      for (const id of battle.owners) {
-        const own = battle.losses[id] || 0;
-        if (!own && !this.civs[id]?.visible[battle.tile]) continue;
-        const causes = Object.entries(battle.weapons[id] || {}).sort((a, b) => b[1] - a[1]);
-        const cause = causes.length ? descriptions[causes[0][0]] || 'direct fire' : 'enemy fire';
-        // fb/matchreport: the side's counter sentence ("Your tanks lost 6 to anti-armor squads.") replaces the damage line when there is one
-        const line = counterLine(battle, id) || `${cause.charAt(0).toUpperCase() + cause.slice(1)} caused the most damage.`;
-        this.notify(id, `${own ? `${own} friendly unit${own === 1 ? "" : "s"} lost` : "No friendly units lost"} near ${battle.name}. ${line}${battle.cover[id] ? ' ' + battle.cover[id] : ''}`,
-          { kind: 'result', title: `Battle near ${battle.name}`, tile: battle.tile });
-      }
+      // quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked"):
+      // no per-battle message; the battle still feeds the end-of-match report (noteBattle above)
     }
   }
 

@@ -33,7 +33,7 @@ export function captureStep(game, dt) {
       site.last = game.time;
       if (site.owner >= 0 && (site.contestedNotice ?? -20) + 18 < game.time) {
         site.contestedNotice = game.time;
-        game.notify(site.owner, `${site.name} is contested.`, { kind: 'warning', tile: site.tile });
+        /* quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked"): no message */
       }
       continue;
     }

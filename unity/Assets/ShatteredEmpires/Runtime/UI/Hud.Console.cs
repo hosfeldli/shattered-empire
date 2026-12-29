@@ -298,28 +298,9 @@ namespace SE.Runtime.UI
             if (!session.ActionRts || session.Spectator || !session.World.Ready) return;
             var g = session.World.Grid;
             int tile = g.TileAt(x, z);
-            if (tile >= 0) session.LastAlertTile = tile;
-            bool samePlace = !float.IsNaN(lastAttackPoint.x) && Mathf.Abs(g.DxWrap(lastAttackPoint.x, x)) < 10f && Mathf.Abs(lastAttackPoint.y - z) < 10f;
-            bool fresh = !samePlace || now - lastAttackAt > 20f;
-            lastAttackAt = now;
-            lastAttackPoint = new Vector2(x, z);
-            if (!fresh) return;
-            // name the base it is at, else the forces
-            string place = null;
-            float best = float.MaxValue;
-            foreach (var s in session.Objectives.Values)
-            {
-                if (!s.IsBase || s.Owner != session.CivId) continue;
-                float dx = g.DxWrap(s.X, x), dz = s.Z - z, d = dx * dx + dz * dz;
-                float reach = Mathf.Max(6f, s.Radius * 2f);
-                if (d < reach * reach && d < best) { best = d; place = s.Name; }
-            }
-            attackText.text = (string.IsNullOrEmpty(place) ? "FORCES" : place.ToUpperInvariant()) + " UNDER ATTACK";
-            attackHint.text = HudKey("alert", "Space") + " to jump";
-            UiKit.Show(attackBanner);
-            attackUntil = now + 6f;
-            if (App.GameSettings.AlertSounds) game?.Audio?.Ui("notify");
-            LogEvent(attackText.text, "critical", tile);   // the event log (Hud.Navigation.cs)
+            if (tile >= 0) session.LastAlertTile = tile;   // the alert key still jumps to the latest fight
+            // quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked, the
+            // notifications are just annoying"): no banner, sound or event-log line; the minimap ping alone marks it
         }
 
         void JumpToAlert()

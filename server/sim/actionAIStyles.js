@@ -80,6 +80,6 @@ export function styleNotice(game, civ, p, enemy) {
     const o = u.owner, foe = game.civs[o];
     if (told[o] || !foe?.human || foe.horde) continue;
     told[o] = game.time || 1e-3; // a time of 0 must still read as told
-    game.notify(o, `${civ.name || 'The enemy'}: their commander ${STYLE_TELL[style]}.`, { kind: 'war', level: 'info' });
+    /* quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked"): no message */
   }
 }
