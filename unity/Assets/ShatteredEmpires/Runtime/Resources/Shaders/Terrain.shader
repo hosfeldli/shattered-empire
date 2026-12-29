@@ -713,7 +713,7 @@ Shader "SE/Terrain"
                     // ground a few dim smoulder spots breathing in the ash (g's weak smoulder glow, GroundField SmoulderGlow)
                     UNITY_BRANCH if (_SE_BurnFront.x > .5)
                     {
-                        half bn = fireG.g + edgeN * 1.3h + (fine - .5h) * .12h;
+                        half bn = fireG.g + (an - .5h) * .14h;   // a broad wobble only (the fine noise broke it into a glowing lace)
                         // narrow: the tent-filtered blaze fades over most of a hex, so a wide g window lit a whole hex-wide ring
                         half band = smoothstep(.085h, .115h, bn) * (1.0h - smoothstep(.125h, .17h, bn));
                         band *= (1.0h - smoothstep(.5h, .8h, fireG.r)) * (1.0h - apron) * smoothstep(.2h, .5h, fireG.g * 4.0h);
@@ -722,7 +722,7 @@ Shader "SE/Terrain"
                         // small, sparse and broken (not round orange dots): a fine cell masked by a patchy coarse one
                         half spot = smoothstep(.972h, .995h, (half)SE_NoiseRound(wp.xz * 31.0 + 2.9)) * smoothstep(.45h, .7h, (half)SE_Noise(wp.xz * 4.1 + 7.7)) * sm;
                         half breathe = .55h + .45h * (half)sin(_Time.y * 1.3 + an * 23.0);
-                        emberGlow = max(emberGlow, (band * (.55h + flick * .75h) * .6h + spot * breathe * .3h) * (half)_SE_BurnFront.y);
+                        emberGlow = max(emberGlow, (band * (.55h + flick * .75h) * .4h + spot * breathe * .3h) * (half)_SE_BurnFront.y);
                     }
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);

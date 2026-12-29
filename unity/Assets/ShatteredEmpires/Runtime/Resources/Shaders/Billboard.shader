@@ -273,7 +273,7 @@ Shader "SE/Billboard"
                     // visfix 2026-12-19: a flipbook tongue is 1.35 tall (its own frames carry the shape; at 1.7 close-up tongues
                     // stretched into columns)
                     // flame2: the simulated flipbook's frames are 1 : 2, so its tongue is .7 wide and 1.4 tall
-                    if (kind > 0.5) q = p.shape.y > .5 ? float2(v.positionOS.x * .7, (v.positionOS.y + .5) * 1.4) * p.position.w
+                    if (kind > 0.5) q = p.shape.y > .5 || _SE_FlameProc.x > .5 ? float2(v.positionOS.x * .7, (v.positionOS.y + .5) * 1.4) * p.position.w
                                                        : float2(v.positionOS.x * .72, (v.positionOS.y + .5) * 1.7) * p.position.w;   // battle feel: fuller (was .52 x 2.15, candle cones)
                     // a flipbook tongue right in front of the lens shrinks (at the closest zoom it filled the frame as a column)
                     if (kind > 0.5 && p.shape.y > .5) q *= .45 + .55 * saturate(distance(centre, _WorldSpaceCameraPos) / 3.0);
@@ -347,18 +347,19 @@ Shader "SE/Billboard"
                 float y = uv.y;
                 float sway = (SE_PNoise(float2(seed * 3.1, t * .7 + y * .9)) - .5) * .32 + lean * .35;
                 float x = uv.x - .5 - sway * y * y;
-                float2 p = float2(x * 3.0, y * 2.3) * sc + seed * 7.13;
+                float2 p = float2(x * 5.0, y * 2.8) * sc + seed * 7.13;
                 float2 w = float2(SE_PFbm(p * .9 + float2(0, -t * sp * 1.6)), SE_PFbm(p * .9 + float2(5.2, -t * sp * 1.6 + 3.7))) - .5;
-                float n = SE_PFbm(p * 1.7 + w * 1.7 + float2(0, -t * sp * 2.1));
+                float n = SE_PFbm(p * 1.7 + w * 2.0 + float2(0, -t * sp * 2.1));
                 n = n * .78 + SE_PNoise(p * 5.1 + w * 2.3 + float2(0, -t * sp * 3.4)) * .22;
-                // the teardrop: broad, round-footed root, a pointed tip; its width breathes a little up the tongue
-                float width = .43 * pow(saturate(1 - y), .7) * (1 + .1 * sin(y * 6.5 - t * sp * 2.3 + seed * 4.0)) + .015;
-                float r = abs(x + w.x * .22 * y) / width;
-                float shape = saturate(1 - r * r) * smoothstep(0, .09, y + (n - .5) * .06);
-                // erosion: torn edges, and licks breaking off the tip
-                float dens = saturate((shape * 1.08 + (n - .5) * 1.25 - y * .78) * 2.6);
-                float heat = saturate(dens * (1.02 - .62 * y) + shape * saturate(1 - y * 2.2) * .3);
-                return float3(heat, smoothstep(.03, .4, dens), saturate(shape * 1.2) * (1 - y));
+                // the body: a soft column narrowing with height, bent by the turbulence more toward its top
+                float sig = .25 * (1 - .55 * y) + .02;
+                float xx = (x + w.x * .6 * y) / sig;
+                float shape = exp(-xx * xx) * smoothstep(0, .08, y + (n - .5) * .05);
+                // erosion: the noise eats more the higher it goes, so the edges tear and the top breaks into licks
+                float dens = saturate((shape * 1.15 - y * 1.05 + (n - .5) * (.6 + 1.3 * y)) * 2.0);
+                // heat: from the eroded density, cooling with height, the noise's lobes hotter than its troughs
+                float heat = saturate(dens * .82 * (1 - .55 * y) * (.4 + n) + shape * shape * shape * saturate(1 - y * 2.5) * .15);
+                return float3(heat, smoothstep(0, .65, dens), saturate(shape * 1.2) * (1 - y));
             }
             // ---------------------------------------------------------------- fb/firelook procedural flame: end
 
