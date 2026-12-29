@@ -13,15 +13,17 @@ namespace SE.Runtime.Effects
     /// </summary>
     public sealed partial class EffectsRenderer
     {
-        const float FarFireDistance = 48f;
+        const float FarFireDistance = 30f;
 
-        bool FarFireOn => !PerfFlags.OffFireFar && FlameLook && ViewDistance > FarFireDistance;
+        /// <summary>This hex this tick draws its far look: past FarFireDistance, blended in over the next 14 units (hex by hex,
+        /// at random, so there is no line where the look changes).</summary>
+        bool FarFireOn => !PerfFlags.OffFireFar && FlameLook && ViewDistance > FarFireDistance && R() < (ViewDistance - FarFireDistance) / 14f;
 
         /// <summary>One wildfire tick (.08 s) of a burning hex seen from far out. Returns the particles spent.</summary>
         int FarFire(int i, float3 p, float level, bool front)
         {
             int spent = 0;
-            float zoom = math.saturate((ViewDistance - FarFireDistance) / 90f);
+            float zoom = math.saturate((ViewDistance - FarFireDistance - 10f) / 90f);
             float k = (front ? 1f : .6f) * (.5f + .5f * level);
             // about one and a half cards alive per hex: a tongue of ~.8 s every ~.5 s
             if (R() < .16f * (front ? 1.25f : .8f))

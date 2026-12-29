@@ -34,6 +34,11 @@ namespace SE.Runtime.Military
         static readonly float3 Charcoal = new float3(.045f, .038f, .034f);
 
         static bool BurnDeathOn => !PerfFlags.OffBurnDeath;
+        static int burnDeaths;
+        static float3 lastBurnAt;
+        /// <summary>Burning deaths so far and where the last one fell (the feedback captures film them).</summary>
+        public int BurnDeaths => burnDeaths;
+        public float3 LastBurnAt => lastBurnAt;
 
         /// <summary>At the fall: which burning death, and its timing (all from the seed).</summary>
         static void BurnSetup(ref Casualty c, int seed)
@@ -41,6 +46,7 @@ namespace SE.Runtime.Military
             if (!BurnDeathOn || c.Clip != (int)SoldierRig.Clip.DieBurn) return;
             float pick = Trait(seed, 60);
             c.Burn = pick < .5f ? BurnRunner : pick < .8f ? BurnFlailer : BurnDrop;
+            burnDeaths++; lastBurnAt = c.Point;
             if (c.Burn == BurnDrop) c.Clip = (int)SoldierRig.Clip.DieKnees;
             // seconds of running (or of standing and flailing) before the buckle
             c.BurnHold = c.Burn == BurnRunner ? .75f + .8f * Trait(seed, 61) : c.Burn == BurnFlailer ? .5f + .9f * Trait(seed, 62) : 0f;
