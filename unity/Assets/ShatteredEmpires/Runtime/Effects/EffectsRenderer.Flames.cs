@@ -156,7 +156,8 @@ namespace SE.Runtime.Effects
                 float fade = math.saturate((spotUntil[i] - fxClock) / .4f);
                 float size = s.w * 2.2f;
                 float yaw = math.frac(math.sin(p.x * 12.9898f + p.z * 78.233f) * 43758.5453f) * 6.2832f;
-                fireGlow.Add(GlowOnGround(p, yaw, size, .015f, new float4(1f, .38f, .1f, .32f * fade)));
+                bool bedOnly = FireMapOn && !PerfFlags.OffBurnFront;   // fb/firelook: a small ember heart (the light map lights round it)
+                fireGlow.Add(GlowOnGround(p, yaw, bedOnly ? size * .6f : size, .015f, bedOnly ? new float4(1f, .26f, .05f, .2f * fade) : new float4(1f, .38f, .1f, .32f * fade)));
             }
         }
 

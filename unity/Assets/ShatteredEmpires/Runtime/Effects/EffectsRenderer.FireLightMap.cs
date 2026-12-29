@@ -61,7 +61,7 @@ namespace SE.Runtime.Effects
                     float lv = fireLevel[i];
                     if (lv < .2f) continue;
                     // as SubmitFireLights: half a unit up among the flames, (.55 + .8 lv) strong, 1.8 + lv in range
-                    SplatFire(firePos[i], .5f, .55f + lv * .8f, 1.8f + lv, minX, minZ, texel);
+                    SplatFire(firePos[i], .5f, (.55f + lv * .8f) * .8f, 1.2f + lv * .6f, minX, minZ, texel);   // falls off quickly (no wash over the wood)
                 }
             if (spotCount > 0 && FlameLook)
                 for (int i = 0; i < spotCount; i++)
@@ -81,7 +81,7 @@ namespace SE.Runtime.Effects
             float emis = Shader.GetGlobalVector(FireGradeLightId).y;
             // by day the sun drowns a fire's light: under half of it shows (Atmosphere's gloom in _SE_BurnFront.w)
             float gloom = math.saturate(Shader.GetGlobalVector(BurnFrontLightId).w);
-            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.5f, .55f, gloom);   // (at night the dark ambient makes the same light read far stronger)
+            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.4f, .38f, gloom);   // (at night the dark ambient makes the same light read far stronger)
             Shader.SetGlobalVector(FireLightColorId, new Vector4(c.x, c.y, c.z, fxClock));
         }
 

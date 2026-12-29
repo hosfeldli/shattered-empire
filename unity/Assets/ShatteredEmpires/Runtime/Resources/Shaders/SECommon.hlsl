@@ -336,7 +336,7 @@ half3 SE_FireLight(float3 positionWS, half3 normalWS)
     k *= saturate(min(e.x, e.y) * 14.0);
     // the flames' flicker, varying across the fire
     float t = _SE_FireLightColor.w;
-    k *= .84 + .1 * sin(t * 11.3 + positionWS.x * 1.7 + positionWS.z * .9) + .06 * sin(t * 23.9 + positionWS.z * 2.3);
+    k *= .74 + .16 * sin(t * 11.3 + positionWS.x * 1.7 + positionWS.z * .9) + .1 * sin(t * 23.9 + positionWS.z * 2.3);
     // the fires are low: lit from beside and above (as the fx lights' wrapped .7 ndl + .3)
     half facing = saturate(normalWS.y * .4h + .6h);
     return (half3)_SE_FireLightColor.rgb * (half)k * facing;

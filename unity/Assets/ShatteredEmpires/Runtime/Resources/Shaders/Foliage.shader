@@ -595,7 +595,7 @@ Shader "SE/Foliage"
                 color = clamp(color, 0, rock ? 4.0h : 1.0h);
                 // fb/firelook: the burning rim of the crown's holes and the trunk's embers glow past the clamp (HDR, held to one
                 // brightness through the day by _SE_BurnFront.y)
-                color += half3(1.0h, .3h, .05h) * ((half)saturate(fireV.g * 3.0h) * crownRim * .9h + trunkEmber * 1.6h) * (half)_SE_BurnFront.y;
+                color += half3(1.0h, .3h, .05h) * ((half)saturate(fireV.g * 3.0h) * crownRim * .35h + trunkEmber * 1.0h) * (half)_SE_BurnFront.y;
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), coverage);
             }
             ENDHLSL
