@@ -180,6 +180,8 @@ namespace SE.Runtime.Effects
                 p.y = GroundOr(p);
                 bool front = fireEdges[i] != 0, near = d < ViewDistance * .6f;
                 // fb/firelook: far out a hex is one big flame card and a few big wind-blown embers (EffectsRenderer.FireFar.cs)
+                // fb/firelook: persistent flame bodies at every zoom, not particle flames (EffectsRenderer.FireBodies.cs)
+                if (BodiesOn) { budget -= ForestBodies(i, p, front ? fireLevel[i] : fireLevel[i] * .55f, front, near); continue; }
                 if (FarFireOn) { budget -= FarFire(i, p, fireLevel[i], front); continue; }
                 // behind the front the stand burns lower (the mass of the fire is its leading edge)
                 budget -= ForestFlames(p, front ? fireLevel[i] : fireLevel[i] * .55f, near, front);
@@ -518,6 +520,7 @@ namespace SE.Runtime.Effects
                 float dx = p.x - ViewFocus.x, dz = p.z - ViewFocus.z;
                 if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
                 if (dx * dx + dz * dz > reach * reach) continue;
+                if (BodiesOn) SmoulderBody(t, p, s);   // fb/firelook (FireBodies.cs)
                 var at = p + new float3((R() - .5f) * 1.3f, 0, (R() - .5f) * 1.3f);
                 at.y = GroundOr(at);
                 if (R() < .35f * s)

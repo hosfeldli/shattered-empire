@@ -91,6 +91,7 @@ namespace SE.Runtime.Effects
         /// <summary>Emit a flipbook flame tongue (map units; same parameters as a Flame-kind Emit).</summary>
         void EmitFlipbook(float3 mapPos, float3 mapVel, float size, float grow, float life, float3 c0, float3 c1, float alpha, float heat, float drag, float rise)
         {
+            if (TonguesOn) { EmitTongue(mapPos, mapVel, size, grow, life, alpha, heat, drag, rise, false); return; }   // fb/firelook: a 3D tongue (FlameTongues.cs)
             EnsureFlameAtlas();
             emitFlipbook = true;
             Emit(mapPos, mapVel, size, grow, life, c0, c1, alpha, true, heat, drag, rise, Flame);
@@ -102,6 +103,7 @@ namespace SE.Runtime.Effects
         /// (Billboard.shader, _SE_FlameLook).</summary>
         void EmitFlipbookBody(float3 mapPos, float3 mapVel, float size, float grow, float life, float3 c0, float3 c1, float alpha, float heat, float drag, float rise)
         {
+            if (TonguesOn) { EmitTongue(mapPos, mapVel, size, grow, life, alpha, heat, drag, rise, true); return; }   // fb/firelook
             EnsureFlameAtlas();
             emitFlipbook = true;
             Emit(mapPos, mapVel, size, grow, life, c0, c1, alpha, false, heat, drag, rise, Flame);

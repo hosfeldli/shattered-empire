@@ -102,7 +102,9 @@ namespace SE.Runtime.Effects
         public void WreckBurn(float3 p, float seed)
         {
             if (PerfFlags.OffPlumes) { Fire(p, .15f); return; }
-            Fire(p, .19f);
+            // fb/firelook: the hull burns as one persistent smooth flame from its hatches and deck (FireBodies.cs)
+            if (BodiesOn) { KeepFlame(0x20000000 ^ (int)(seed * 1e6f), BodyHull, p - new float3(0, .01f, 0), .05f, .15f, .6f); if (R() < .3f) Fire(p, .12f); }
+            else Fire(p, .19f);
             // spilt fuel burning on the ground beside the hull (two fixed patches per wreck, flickering in and out)
             if (R() < .45f)
             {
@@ -111,7 +113,7 @@ namespace SE.Runtime.Effects
                 g.y = GroundOr(g) + .01f;
                 Fire(g, .07f + R() * .03f, false);
             }
-            if (!EmitterNear(p, .25f)) Plume(p, .18f, PlumeOil);
+            if (!EmitterNear(p, .25f)) Plume(p, .18f, BodiesOn ? PlumeAsh : PlumeOil);   // fb/firelook: white-grey over a vehicle fire
         }
     }
 }

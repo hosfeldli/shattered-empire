@@ -1537,12 +1537,21 @@ namespace SE.Runtime.App
                 var flHome = P(fbStage?["home"]);
                 var flFoes = new System.Collections.Generic.List<Vector3>();
                 if (fbStage?["hostile"] is JArray flHostile) foreach (var h in flHostile) { var hp = UnitAt((int)h); if (hp.HasValue) flFoes.Add(hp.Value); }
+                // fb/firelook: a motion clip (the user judges the fire's tempo): a fixed camera, the game clock locked to 30 frames a
+                // second so the frames play back in real time whatever the capture costs (every shot is 2 frames: 15 a second), 6 s
+                IEnumerator FireVideo(string tag, Vector3 at, float dist, float yaw, float pitch)
+                {
+                    Time.captureFramerate = 30;
+                    for (int vf = 0; vf < 90; vf++) { Cam(at, dist, yaw, pitch); yield return Shot(tag + vf.ToString("000")); }
+                    Time.captureFramerate = 0;
+                }
                 IEnumerator FreshTurret(int id) { float s0 = Time.realtimeSinceStartup; while ((!turretFlameAt.TryGetValue(id, out var ft) || time - ft > .12f) && Time.realtimeSinceStartup - s0 < 6f) yield return null; }
                 // fb/firelook: the forest fire first, before it burns out
                 if (fbStage?["fire"] is JObject flFire)
                 {
                     var fp = P(flFire);
                     Cam(fp, 2.2f, 20f, 30f); yield return Settle(2f); Cam(fp, 2.2f, 20f, 30f); yield return Shot("flames_wildfire_close");
+                    yield return FireVideo("flames_vidfire_", fp, 2.6f, 20f, 26f);
                     Cam(fp, 4.5f, -20f); yield return Settle(1.5f); yield return Shot("flames_wildfire_battle");
                     // fixall: the front and its smoke column from the wider zooms
                     Cam(fp, 12f, -20f, -1f); yield return Settle(3f); yield return Shot("flames_wildfire_operational");
@@ -1617,6 +1626,7 @@ namespace SE.Runtime.App
                 {
                     var bp = P(flBurn[0]);
                     Cam(bp, 2.2f, 200f, 30f); yield return Settle(2f); Cam(bp, 2.2f, 200f, 30f); yield return Shot("flames_building_close");
+                    yield return FireVideo("flames_vidbld_", bp, 2.2f, 200f, 28f);
                     Cam(bp, 5.5f, 200f, -1f); yield return Settle(1f); yield return Shot("flames_building_tactical");
                     // fb/firelook: a low orbit round the burning building (flames_orbitbld_###)
                     Cam(bp, 1.6f, 0f, 20f); yield return Settle(1.5f);
@@ -1626,6 +1636,7 @@ namespace SE.Runtime.App
                 {
                     var wp = P(flWreck[0]);
                     Cam(wp, 1.5f, 140f, 32f); yield return Settle(2f); Cam(wp, 1.5f, 140f, 32f); yield return Shot("flames_wreck_close");
+                    yield return FireVideo("flames_vidwreck_", wp, 1.5f, 140f, 32f);
                     Cam(wp, 4f, 140f, -1f); yield return Settle(1f); yield return Shot("flames_wreck_tactical");
                 }
                 Cam(flHome, 9f, 30f, -1f); yield return Settle(2f); yield return Shot("flames_base_mid");

@@ -35,7 +35,7 @@ namespace SE.Runtime.Effects
         {
             // (also the procedural flames' volume: three depth slices on Medium and higher, one below; Billboard SE_ProcFlame)
             Shader.SetGlobalVector(FlameProcLiveId, new Vector4(PerfFlags.OffFlameProc ? 0f : 1f, Intensity >= .7f ? 3f : 1f, 0f, 0f));
-            bool want = !PerfFlags.OffFireLightMap && Intensity >= .7f && ViewDistance < 90f && (fireCount > 0 && !PerfFlags.OffWildfire || spotCount > 0 && FlameLook);
+            bool want = !PerfFlags.OffFireLightMap && Intensity >= .7f && ViewDistance < 90f && (fireCount > 0 && !PerfFlags.OffWildfire || spotCount > 0 && FlameLook || bodyCount > 0);
             if (!want)
             {
                 if (fireMapLive) { fireMapLive = false; Shader.SetGlobalVector(FireLightRectId, Vector4.zero); }
@@ -72,6 +72,7 @@ namespace SE.Runtime.Effects
                     // as SubmitFlameSpotLights
                     SplatFire(s.xyz, .08f + s.w * .6f, (.35f + s.w * 1.4f) * fade, .45f + s.w * 2.4f, minX, minZ, texel);
                 }
+            SplatBodies(minX, minZ, texel);   // the persistent flame bodies (FireBodies.cs)
             // summed over a whole forest the inverse squares pile up (a burning wood lit its floor white at night): a soft
             // knee, 1 gives .5, nothing passes 1
             for (int k = 0; k < fireMapPx.Length; k++) { float sk = fireMapSum[k]; fireMapPx[k] = Mathf.FloatToHalf(sk / (1f + sk)); }
@@ -81,7 +82,7 @@ namespace SE.Runtime.Effects
             float emis = Shader.GetGlobalVector(FireGradeLightId).y;
             // by day the sun drowns a fire's light: under half of it shows (Atmosphere's gloom in _SE_BurnFront.w)
             float gloom = math.saturate(Shader.GetGlobalVector(BurnFrontLightId).w);
-            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.4f, .38f, gloom);   // (at night the dark ambient makes the same light read far stronger)
+            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.4f, .75f, gloom);   // fb/firelook (the lead: "strong at night: the burning building and the ground round it lit")   // (at night the dark ambient makes the same light read far stronger)
             Shader.SetGlobalVector(FireLightColorId, new Vector4(c.x, c.y, c.z, fxClock));
         }
 

@@ -341,7 +341,7 @@ Shader "SE/Billboard"
             float SE_PFbm(float2 p) { return SE_PNoise(p) * .5 + SE_PNoise(p * 2.03 + 1.7) * .3 + SE_PNoise(p * 4.01 - 3.1) * .2; }
             float3 SE_ProcFlame(float2 uv, float seed, float lean)
             {
-                float t = fmod(_Time.y, 900.0);   // small arguments keep the hash exact (a long match made it blocky)
+                float t = fmod(_Time.y, 900.0) * .45;   // small arguments keep the hash exact (a long match made it blocky); fb/firelook: slower (the user: "flames don't move that fast")
                 float sp = 1.35 + frac(seed * .13) * .8;                  // its rise
                 float sc = .85 + frac(seed * .71) * .35;                  // its grain
                 float y = uv.y * 1.28;   // the tongue ends well below the card's top

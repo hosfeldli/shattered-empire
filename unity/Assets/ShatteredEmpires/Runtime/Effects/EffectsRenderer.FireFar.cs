@@ -26,7 +26,7 @@ namespace SE.Runtime.Effects
             float zoom = math.saturate((ViewDistance - FarFireDistance - 10f) / 90f);
             float k = (front ? 1f : .6f) * (.5f + .5f * level);
             // about one and a half cards alive per hex: a tongue of ~.8 s every ~.5 s
-            if (R() < .16f * (front ? 1.25f : .8f))
+            if (R() < .16f * .45f * (front ? 1.25f : .8f))   // fb/firelook: fewer, longer-lived cards (the same count alive, moving slowly)
             {
                 float a = R() * 6.283f, r = .45f * math.sqrt(R());
                 var at = new float3(p.x + math.cos(a) * r, 0, p.z + math.sin(a) * r);
@@ -35,8 +35,11 @@ namespace SE.Runtime.Effects
                 var lean = new float3(Wind.x * .06f, .1f + R() * .06f, Wind.z * .06f);
                 if (front && fireOut[i].x * fireOut[i].x + fireOut[i].y * fireOut[i].y > .1f) { at.x += fireOut[i].x * .3f; at.z += fireOut[i].y * .3f; }
                 bool rich = Intensity >= .7f;
-                if (rich) { EmitFlipbookBody(at, lean * .9f, s, s * .25f, .7f + R() * .3f, FlameHot, FlameDeep, .75f * k + .15f, .35f, .6f, .04f); spent++; }
-                EmitFlipbook(at + new float3(0, s * .03f, 0), lean, s * (rich ? .7f : 1f), s * .18f, .55f + R() * .25f, FlameCore, FlameHot, .85f, .6f + .6f * level, .6f, .04f);
+                tongueCardOnly = true;   // far out a card (FlameTongues.cs)
+                lean *= .45f;
+                if (rich) { EmitFlipbookBody(at, lean * .9f, s, s * .1f, (.7f + R() * .3f) * 2.2f, FlameHot, FlameDeep, .75f * k + .15f, .35f, .6f, .015f); spent++; }
+                EmitFlipbook(at + new float3(0, s * .03f, 0), lean, s * (rich ? .7f : 1f), s * .08f, (.55f + R() * .25f) * 2.2f, FlameCore, FlameHot, .85f, .6f + .6f * level, .6f, .015f);
+                tongueCardOnly = false;
                 spent++;
             }
             // oversized embers off the front, drifting far on the wind, stretched along their flight

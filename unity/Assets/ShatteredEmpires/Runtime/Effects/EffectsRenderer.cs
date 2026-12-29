@@ -99,7 +99,7 @@ namespace SE.Runtime.Effects
                 dirtyStart = tail; dirtyCount = window;
             }
             public void Clear() { head = tail = window = dirtyCount = 0; }
-            public void Draw(Material material, float time, Bounds bounds)
+            public void Draw(Material material, float time, Bounds bounds, Mesh mesh = null)   // fb/firelook: mesh (the flame tongues' lathe)
             {
                 if (buffer == null) buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Capacity, Marshal.SizeOf<ParticleGpu>());
                 if (dirtyCount > 0)
@@ -114,7 +114,7 @@ namespace SE.Runtime.Effects
                 block.SetVector(ImageOffsetId, Vector4.zero);
                 block.SetVector(FxRingId, new Vector4(tail, Capacity, 0, 0));
                 block.SetFloat(FxTimeId, time);
-                Graphics.RenderMeshPrimitives(new RenderParams(material) { worldBounds = bounds, matProps = block, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, MeshKit.Quad, 0, window);
+                Graphics.RenderMeshPrimitives(new RenderParams(material) { worldBounds = bounds, matProps = block, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, mesh != null ? mesh : MeshKit.Quad, 0, window);
             }
             public void Dispose() { buffer?.Release(); buffer = null; if (data.IsCreated) data.Dispose(); }
         }
@@ -520,7 +520,7 @@ namespace SE.Runtime.Effects
         {
             craters.Clear(); ClearFieldCraters(); wrecks.Clear(); ClearDecals(); missileBodies?.Clear(); missileBodies?.MarkDirty(); BeginShells(); EndShells();
             ClearDestruction(); ClearFlagRaises(); ClearTracks(); ClearFoxholes(); ClearDamage();
-            alphaRing.Clear(); alphaLong.Clear(); addRing.Clear(); addLong.Clear();
+            alphaRing.Clear(); alphaLong.Clear(); addRing.Clear(); addLong.Clear(); tongueRing.Clear(); bodyCount = 0; bodyIndex.Clear(); volCount = 0;
             flightCount = waveCount = waveVertexCount = 0; aaMissileCount = 0;
             mushroomCount = distortionCount = 0;
             ClearTerrainShocks();
@@ -543,6 +543,7 @@ namespace SE.Runtime.Effects
             UpdateBattle(dt * simulationRate);   // battle heat and haze (EffectsRenderer.Battle.cs)
             UpdateDamage(dt * simulationRate, wrap);   // battle-damage mask (EffectsRenderer.Damage.cs)
             markClock += Mathf.Max(0f, dt * simulationRate);
+            TickBodies(Mathf.Max(0f, dt * simulationRate));   // fb/firelook: the persistent flame bodies' heat (EffectsRenderer.FireBodies.cs)
             craters.Refresh(markClock); RefreshFieldCraters(); wrecks.Refresh(markClock); rubble.Refresh(markClock); RefreshDecals(markClock); RefreshTracks(markClock); RefreshFoxholes(markClock); UpdateBlightFx();
             UpdateFlashes(dt);   // effect lights (EffectsRenderer.Lights.cs)
             Shake = Mathf.Max(0, Shake - dt * 1.6f);
@@ -550,8 +551,8 @@ namespace SE.Runtime.Effects
             // particle core (world round 3): nothing is simulated here any more. The clock advances, finished
             // particles leave the rings' windows, and the vertex shader works out where every live one is.
             fxClock += Mathf.Max(0f, dt);
-            if (fxClock > 16384f) { alphaRing.Rebase(8192f); alphaLong.Rebase(8192f); addRing.Rebase(8192f); addLong.Rebase(8192f); fxClock -= 8192f; }
-            alphaRing.Retire(fxClock); alphaLong.Retire(fxClock); addRing.Retire(fxClock); addLong.Retire(fxClock);
+            if (fxClock > 16384f) { alphaRing.Rebase(8192f); alphaLong.Rebase(8192f); addRing.Rebase(8192f); addLong.Rebase(8192f); tongueRing.Rebase(8192f); fxClock -= 8192f; }
+            alphaRing.Retire(fxClock); alphaLong.Retire(fxClock); addRing.Retire(fxClock); addLong.Retire(fxClock); TickTongues();
             camXNow = camX; periodNow = period; wrapNow = wrap;
             UpdateMushrooms(dt * simulationRate, camX, period, wrap);
             UpdateDistortions(dt);
@@ -592,13 +593,16 @@ namespace SE.Runtime.Effects
             SetFlameLook();   // fb/flames: Billboard.shader's layered flame shading, off with -perf-off flames
             alphaLong.Draw(RenderResources.AlphaBlend, fxClock, bounds);   // smoke first: the flame bodies over it
             alphaRing.Draw(RenderResources.AlphaBlend, fxClock, bounds);
+            DrawTongues(bounds);   // fb/firelook: the 3D flame tongues (EffectsRenderer.FlameTongues.cs)
+            DrawBodies(bounds);   // fb/firelook: the persistent flame bodies (EffectsRenderer.FireBodies.cs)
+            DrawFireVolumes(bounds, Time.unscaledDeltaTime);   // fb/firelook: the big fires' raymarched volumes (EffectsRenderer.FireVolumes.cs)
             addLong.Draw(RenderResources.Additive, fxClock, bounds);
             addRing.Draw(RenderResources.Additive, fxClock, bounds);
         }
 
         public void Dispose()
         {
-            alphaRing.Dispose(); alphaLong.Dispose(); addRing.Dispose(); addLong.Dispose();
+            alphaRing.Dispose(); alphaLong.Dispose(); addRing.Dispose(); addLong.Dispose(); DisposeTongues(); DisposeFireVolumes(); DisposeBodies();
             craters.Dispose(); DisposeFieldCraters(); if (craterMaterial != null) UnityEngine.Object.Destroy(craterMaterial); if (craterTexture != null) UnityEngine.Object.Destroy(craterTexture); if (craterQuad != null) UnityEngine.Object.Destroy(craterQuad); wrecks.Dispose(); rubble.Dispose(); DisposeDecals(); DisposeDistortions(); DisposeTracks(); DisposeFoxholes();
             missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire(); DisposeFallingTrees(); DisposeBlightFx(); DisposeFlagRaises();
             if (waveMesh != null) UnityEngine.Object.Destroy(waveMesh);

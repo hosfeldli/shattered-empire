@@ -321,6 +321,20 @@ half3 SE_FxLights(float3 positionWS, half3 normalWS)
 TEXTURE2D(_SE_FireLightTex);
 float4 _SE_FireLightRect;
 float4 _SE_FireLightColor;
+// fb/firelook (redirect C): the light map's raw strength at a point (0 away from every fire .. under 1 in the flames; no
+// colour, no flicker): how hard a fire burns right here, for things that char and glow where they burn (InstancedLit)
+half SE_FireHeat(float3 positionWS)
+{
+    if (_SE_FireLightRect.w < .5) return 0;
+    float2 uv = (positionWS.xz - _SE_FireLightRect.xy) * _SE_FireLightRect.z;
+    if (any(uv <= 0) || any(uv >= 1)) return 0;
+    float2 q = uv * 128.0 - .5;
+    int2 c = (int2)floor(q);
+    float2 f = q - c;
+    int2 c1 = min(c + 1, 127); c = max(c, 0);
+    return (half)lerp(lerp(LOAD_TEXTURE2D(_SE_FireLightTex, c).r, LOAD_TEXTURE2D(_SE_FireLightTex, int2(c1.x, c.y)).r, f.x),
+                      lerp(LOAD_TEXTURE2D(_SE_FireLightTex, int2(c.x, c1.y)).r, LOAD_TEXTURE2D(_SE_FireLightTex, c1).r, f.x), f.y);
+}
 half3 SE_FireLight(float3 positionWS, half3 normalWS)
 {
     if (_SE_FireLightRect.w < .5) return 0;
@@ -336,7 +350,8 @@ half3 SE_FireLight(float3 positionWS, half3 normalWS)
     k *= saturate(min(e.x, e.y) * 14.0);
     // the flames' flicker, varying across the fire
     float t = _SE_FireLightColor.w;
-    k *= .74 + .16 * sin(t * 11.3 + positionWS.x * 1.7 + positionWS.z * .9) + .1 * sin(t * 23.9 + positionWS.z * 2.3);
+    // fb/firelook: at the flames' own slow tempo (about half a pulse to a pulse a second), not a fast flicker
+    k *= .78 + .14 * sin(t * 3.6 + positionWS.x * 1.7 + positionWS.z * .9) + .08 * sin(t * 5.9 + positionWS.z * 2.3);
     // the fires are low: lit from beside and above (as the fx lights' wrapped .7 ndl + .3)
     half facing = saturate(normalWS.y * .4h + .6h);
     return (half3)_SE_FireLightColor.rgb * (half)k * facing;

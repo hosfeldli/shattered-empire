@@ -1,0 +1,226 @@
+using System.Runtime.InteropServices;
+using SE.Runtime.Rendering;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace SE.Runtime.Effects
+{
+    /// <summary>
+    /// fb/firelook (2026-12-29; the user: "forest fires and buildings are just 1000 tiny flames that jolt quickly and die, fires
+    /// don't die they surge and smolder from burning areas and trees and the same flame licks and grows"; then the lead's nine
+    /// changes from real fire footage): persistent flame bodies. A burning tree, a cell of the front, a building's seat of
+    /// fire, a burning hull is ONE long-lived flame tied to what is burning (<see cref="KeepFlame"/>, renewed each fire tick
+    /// under a stable key), never a stream of short particles. Its heat follows the fuel on slow curves (catching over a couple
+    /// of seconds, dying back over many more once nothing renews it); a smouldering patch keeps a low flame that can flare back.
+    /// Each body is drawn as one or two soft columns rooted on the fuel line (SE/FireBody: a world-fixed flame field, so
+    /// neighbouring bodies merge into one ragged sheet; its tempo from its size by the fire-puffing law), and its tips feed a
+    /// lazy six-way lit smoke (dark over crowns and buildings, grey over a smoulder) drifting with the wind. One instanced draw
+    /// of at most <see cref="MaxBodyShells"/> columns. Building and hull bodies also light the fire light map (a burning hex
+    /// lights it itself). -perf-off firebody: the particle flames as before.
+    /// </summary>
+    public sealed partial class EffectsRenderer
+    {
+        const int MaxBodies = 480, MaxBodyShells = 900;
+
+        /// <summary>Kinds: 0 ground (low, wide: grass and litter, the front's band), 1 crown (a tree burning, from its foot up
+        /// through its crown), 2 building seat, 3 smoulder, 4 hull (a burning vehicle or wreck).</summary>
+        public const int BodyGround = 0, BodyCrown = 1, BodySeat = 2, BodySmoulder = 3, BodyHull = 4;
+
+        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct FireBodyGpu
+        {
+            public float4 BaseH;    // xyz root (Unity world), w height at full heat
+            public float4 Params;   // x radius, y heat 0..1, z seed, w kind
+        }
+
+        readonly FireBody[] bodies = new FireBody[MaxBodies];
+        int bodyCount;
+        readonly System.Collections.Generic.Dictionary<int, int> bodyIndex = new System.Collections.Generic.Dictionary<int, int>(512);
+        readonly FireBodyGpu[] bodyGpu = new FireBodyGpu[MaxBodyShells];
+        GraphicsBuffer bodyBuffer;
+        Material bodyMaterial;
+        bool bodyTried;
+        readonly MaterialPropertyBlock bodyBlock = new MaterialPropertyBlock();
+        static readonly int FireTonguesId = Shader.PropertyToID("_SE_FireTongues");
+
+        /// <summary>Persistent flame bodies replace the forest, building and hull particle flames.</summary>
+        bool BodiesOn => !PerfFlags.OffFireBody && !PerfFlags.OffFlameTongue && EnsureTongues();
+
+        /// <summary>Keep a fire's flame burning this tick (map units): key stable per burning thing, root on its fuel line,
+        /// radius and height of the flame at full heat, level the fuel's heat 0..1.</summary>
+        void KeepFlame(int key, int kind, float3 mapRoot, float radius, float height, float level)
+        {
+            if (!bodyIndex.TryGetValue(key, out int i))
+            {
+                if (bodyCount == MaxBodies)
+                {
+                    int low = 0;   // the coolest gives way
+                    for (int k = 1; k < bodyCount; k++) if (bodies[k].Heat + bodies[k].Target < bodies[low].Heat + bodies[low].Target) low = k;
+                    if (bodies[low].Heat + bodies[low].Target >= level) return;
+                    RemoveBody(low);
+                }
+                i = bodyCount++;
+                bodies[i] = new FireBody { Key = key, Heat = 0f, Seed = math.frac(math.sin(key * 12.9898f) * 43758.5453f) * 97f };
+                bodyIndex[key] = i;
+            }
+            ref var b = ref bodies[i];
+            b.Kind = kind; b.Pos = mapRoot; b.Radius = radius; b.Height = height; b.Target = level; b.Seen = markClock;
+        }
+
+        void RemoveBody(int i)
+        {
+            bodyIndex.Remove(bodies[i].Key);
+            int last = --bodyCount;
+            if (i != last) { bodies[i] = bodies[last]; bodyIndex[bodies[i].Key] = i; }
+        }
+
+        /// <summary>The heat follows the fuel slowly (up over ~2 s, down over ~8 s once nothing renews it); the tips smoke.</summary>
+        void TickBodies(float dt)
+        {
+            if (dt <= 0f) return;
+            for (int i = 0; i < bodyCount; i++)
+            {
+                ref var b = ref bodies[i];
+                bool fed = markClock - b.Seen < 1.2f;
+                float target = fed ? b.Target : 0f;
+                float rate = target > b.Heat ? .55f : (fed ? .3f : .13f);
+                b.Heat += (target - b.Heat) * math.saturate(dt * rate * 2f);
+                if (!fed && b.Heat < .02f) { RemoveBody(i); i--; continue; }
+                BodySmoke(b, dt);
+            }
+        }
+
+        /// <summary>Smoke continuing the flame's motion from its tips: dark over a crown or a building, grey over a smoulder
+        /// (a hull keeps its own white-grey smoke, VehicleBurn). Thin, lazy, six-way lit; near the view only.</summary>
+        void BodySmoke(in FireBody b, float dt)
+        {
+            if (b.Kind == BodyHull || b.Heat < .1f || ViewDistance > 70f) return;
+            float rate = b.Kind == BodyCrown ? .3f : b.Kind == BodySeat ? .55f : b.Kind == BodySmoulder ? .12f : .08f;
+            if (R() > rate * b.Heat * dt * math.max(.4f, Intensity)) return;
+            float dx = b.Pos.x - ViewFocus.x, dz = b.Pos.z - ViewFocus.z;
+            if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
+            if (dx * dx + dz * dz > ViewDistance * ViewDistance * 1.4f) return;
+            bool dark = b.Kind == BodyCrown || b.Kind == BodySeat;
+            float g = dark ? .07f + R() * .05f : .38f + R() * .08f;
+            float s = b.Radius * (dark ? .9f : .6f);
+            var top = b.Pos + new float3((R() - .5f) * b.Radius, b.Height * (.75f + .2f * b.Heat), (R() - .5f) * b.Radius);
+            FireSmoke6(top, Wind * .1f + new float3(0, .12f + .08f * R(), 0), s, s * .9f, 4f + R() * 2.5f,
+                new float3(g, g * .95f, g * .9f), new float3(.34f, .33f, .32f), (dark ? .3f : .16f) * (1f - .5f * FireFar), .5f, .03f, dark ? .5f * b.Heat : .1f, b.Pos.y);
+        }
+
+        void DrawBodies(Bounds bounds)
+        {
+            if (bodyCount == 0) return;
+            if (!bodyTried)
+            {
+                bodyTried = true;
+                var sh = Resources.Load<Shader>("Shaders/FireBody");
+                if (sh != null && sh.isSupported)
+                {
+                    bodyMaterial = new Material(sh) { name = "SE fire bodies" };
+                    bodyBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, MaxBodyShells, Marshal.SizeOf<FireBodyGpu>());
+                }
+            }
+            if (bodyMaterial == null || !EnsureTongues()) return;
+            int n = 0;
+            for (int i = 0; i < bodyCount && n < MaxBodyShells - 2; i++)
+            {
+                var b = bodies[i];
+                if (b.Heat < .01f) continue;
+                var root = MapSpace.W(b.Pos);
+                if (wrapNow && periodNow > 0f) root.x += periodNow * math.round((camXNow - root.x) / periodNow);
+                bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root, b.Height), Params = new float4(b.Radius, b.Heat, b.Seed, b.Kind) };
+                // a crown or a big seat: a second, narrower and taller column off its axis, so no two outlines match
+                if (b.Kind == BodyCrown || b.Kind == BodySeat && b.Radius > .12f)
+                {
+                    float a = b.Seed * 2.1f;
+                    var off = new float3(math.cos(a), 0, math.sin(a)) * (b.Radius * .35f);
+                    bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root + off, b.Height * 1.2f), Params = new float4(b.Radius * .55f, b.Heat, b.Seed + 31.7f, b.Kind) };
+                }
+            }
+            if (n == 0) return;
+            bodyBuffer.SetData(bodyGpu, 0, 0, n);
+            bodyBlock.SetBuffer(FireTonguesId, bodyBuffer);
+            bodyBlock.SetFloat(FxTimeId, fxClock);
+            Graphics.RenderMeshPrimitives(new RenderParams(bodyMaterial) { worldBounds = bounds, matProps = bodyBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, tongueMesh, 0, n);
+        }
+
+        /// <summary>Building and hull bodies' light into the fire light map (a burning hex lights it itself), pulsing with them.</summary>
+        void SplatBodies(float minX, float minZ, float texel)
+        {
+            for (int i = 0; i < bodyCount; i++)
+            {
+                var b = bodies[i];
+                if (b.Heat < .05f || (b.Kind != BodySeat && b.Kind != BodyHull)) continue;
+                float s = b.Radius * 2f;
+                SplatFire(b.Pos + new float3(0, b.Height * .4f, 0), .08f + s * .5f, (.4f + s * 1.6f) * b.Heat, .6f + s * 2.6f, minX, minZ, texel);
+            }
+        }
+
+        /// <summary>One wildfire tick of a burning hex near the view as persistent bodies (no particle flames). Close in: each of
+        /// its burning trees burns as one body from its foot up through its crown and above it, and on the front (and where it
+        /// has no trees) a low wide body of burning grass and litter laps the neighbouring cells', so the front reads as one
+        /// continuous band. Far out: one tall body per hex, the rolling wall of the crown fire. Keys are the hex's tile.</summary>
+        int ForestBodies(int i, float3 p, float level, bool front, bool close)
+        {
+            int tile = fireTile[i];
+            float k0 = front ? 1f : .65f;
+            if (ViewDistance > FarFireDistance)
+            {
+                float far = math.saturate((ViewDistance - FarFireDistance) / 60f);
+                KeepFlame(tile * 8 + 7, BodyGround, new float3(p.x + (front ? fireOut[i].x * .2f : 0f), p.y, p.z + (front ? fireOut[i].y * .2f : 0f)),
+                    .5f, (front ? .55f : .3f) * (.6f + .4f * level) * (1f + .4f * far), math.saturate(level * k0 + .15f));
+                return 1;
+            }
+            int trees = TreesNear != null ? TreesNear(p.x, p.z, .8f, treeBuf) : 0;
+            if (trees > 0)
+            {
+                int lit = math.min(trees, 1 + (int)(level * 2.2f));
+                for (int k = 0; k < lit; k++)
+                {
+                    var t = treeBuf[k * trees / lit];
+                    float h = math.clamp(t.z, .15f, 1.6f), cr = math.clamp(t.w, .06f, .5f);
+                    float gy = GroundAt != null ? GroundAt(t.x, t.y) : p.y;
+                    KeepFlame(tile * 8 + k, BodyCrown, new float3(t.x, gy, t.y), math.clamp(cr * .9f, .08f, .4f), h * 1.05f, math.saturate(level * k0 + .15f));
+                }
+            }
+            if (front || trees == 0)
+            {
+                var at = p;
+                if (front) { at.x += fireOut[i].x * .25f; at.z += fireOut[i].y * .25f; }
+                at.y = GroundOr(at);
+                KeepFlame(tile * 8 + 7, BodyGround, at, .42f, (.12f + .12f * level) * (front ? 1.1f : .7f), math.saturate(level * k0 + .1f));
+            }
+            int spent = 1;
+            if (close && R() < level * .5f)
+            {
+                var v = new float3(Wind.x * .35f + (R() - .5f) * .3f, .4f + R() * .5f, Wind.z * .35f + (R() - .5f) * .3f);
+                Emit(p + new float3((R() - .5f) * 1.2f, .2f + R() * .35f, (R() - .5f) * 1.2f), v, .005f + R() * .003f, 0, 1.6f + R() * 1.6f,
+                    new float3(1f, .62f, .2f), new float3(.9f, .22f, .04f), 1f, true, 2.5f, .5f, .1f, Streak, default, true);
+                spent++;
+            }
+            if (close && level > .65f && R() < .05f) Distortion(p + new float3(0, .4f, 0), .7f, .6f, .35f * level);
+            return spent;
+        }
+
+        /// <summary>A smouldering hex near the view keeps one small, dull persistent flame on about a quarter of them (stable by
+        /// tile), swelling now and then as if it might flare back.</summary>
+        void SmoulderBody(int tile, float3 p, float s)
+        {
+            if (math.frac(math.sin(tile * 91.17f) * 43758.5453f) > .27f) return;
+            float a = math.frac(math.sin(tile * 17.3f) * 9631.7f) * 6.283f;
+            var at = p + new float3(math.cos(a) * .3f, 0, math.sin(a) * .3f);
+            at.y = GroundOr(at);
+            KeepFlame(tile * 8 + 6, BodySmoulder, at, .1f + .05f * s, .14f + .08f * s, math.saturate(.25f + .35f * s * (.6f + .4f * math.sin(markClock * .21f + tile))));
+        }
+
+        void DisposeBodies()
+        {
+            bodyBuffer?.Release(); bodyBuffer = null;
+            if (bodyMaterial != null) Object.Destroy(bodyMaterial);
+        }
+    }
+}

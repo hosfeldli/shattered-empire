@@ -111,7 +111,8 @@ Shader "SE/Foliage"
         half SE_TrunkEmbers(float3 wp, half charA, half blaze, inout half3 albedo)
         {
             if (_SE_BurnFront.z < .5 || charA <= .02h) return 0;
-            albedo = lerp(albedo, half3(.018h, .015h, .013h), saturate(charA * 1.4h - .2h) * .9h);
+            // charcoal keeping the bark's detail (a flat black read as a cut-out)
+            albedo = lerp(albedo, albedo * .3h + half3(.022h, .019h, .017h), saturate(charA * 1.4h - .2h) * .9h);
             half sp = (half)SE_FireLookNoise(wp * float3(140.0, 60.0, 140.0));
             half breathe = .5h + .5h * (half)sin(_Time.y * 2.3 + sp * 31.0);
             return blaze * saturate(charA * 2.0h) * smoothstep(.72h, .86h, sp) * (.35h + .65h * breathe);
@@ -508,7 +509,13 @@ Shader "SE/Foliage"
                     half ch = fireV.a;
                     half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
                     albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
-                    albedo = lerp(albedo, albedo * .22h + .004h, saturate(ch * 1.6h - .45h));
+                    // fb/firelook (the lead, from a burnt stand's photo): charcoal grey-black keeping the leaf and bark detail, ash
+                    // grey on the lit side, and some crowns scorched rust-brown rather than black; never a pure-black cut-out
+                    half lumC = dot(albedo, half3(.30h, .59h, .11h));
+                    half rustK = smoothstep(.55h, .75h, (half)SE_CloudNoise(i.positionWS.xz * .7 + 3.1)) * (leaf ? 1.0h : 0.0h);
+                    half3 charc = lerp(lumC * half3(.55h, .52h, .5h) + half3(.022h, .02h, .018h), half3(.09h, .035h, .012h) + lumC * half3(.4h, .25h, .15h), rustK);
+                    charc += saturate(n.y) * half3(.018h, .018h, .017h);   // ash on the lit, upper side
+                    albedo = lerp(albedo, charc, saturate(ch * 1.6h - .45h));
                     half flick = .5h + .5h * (half)sin(_Time.y * 7.0 + i.positionWS.x * 13.0 + i.positionWS.z * 9.0);
                     float3 sp = i.positionWS * 31.0;
                     half field = (half)(sin(sp.x + sin(sp.z * .83) * 2.1) * sin(sp.y * 1.17 + sin(sp.x * .71) * 2.3) * sin(sp.z * .93 + sp.y * .41));
