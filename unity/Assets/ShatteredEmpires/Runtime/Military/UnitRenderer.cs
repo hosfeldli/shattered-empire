@@ -1216,7 +1216,7 @@ namespace SE.Runtime.Military
                     if (nObs > 0 && trenchBlend < .5f && fileW <= 0f) { float ax = fx - x, az = fz - z; AvoidObstacles(ref ax, ref az, obs, nObs, seed); fx = x + ax; fz = z + az; }
                 }
                 // each man moves to that place on a spring of his own, on his own gait (UnitRenderer.Infantry.cs)
-                var gait = FollowFigure(slot, f, seed, known, x, z, ref fx, ref fz, fileW > 0f ? math.max(squadReach, (figures - 1) * fileGap + .05f) : squadReach, rigCycle, dt, time, out float rigStride, out float rigPhase);
+                var gait = FollowFigure(slot, f, seed, known, x, z, ref fx, ref fz, fileW > 0f ? math.max(squadReach, (figures - 1) * fileGap + .05f) : holeW > 0f ? math.lerp(squadReach, math.max(squadReach, DugReach), holeW) : squadReach, rigCycle, dt, time, out float rigStride, out float rigPhase);
                 // fb/unitexit: still behind the doorway (inside the building): not drawn yet
                 if (fileW > 0f && HexMath.DxWrap(exitDoorX, fx, view.Period, view.Wrap != 0) * exitDirX + (fz - exitDoorZ) * exitDirZ < -.004f) continue;
                 float fy = level == 2 || trench ? view.GroundHeight(fx, fz) : ground;

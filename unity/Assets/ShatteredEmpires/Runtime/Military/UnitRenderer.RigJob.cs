@@ -875,7 +875,8 @@ namespace SE.Runtime.Military
                             if (ex * ex + ez * ez > .16f) { relX[i] = lox; relZ[i] = loz; relVx[i] = relVz[i] = 0; }
                         }
                         float rx = relX[i], rz = relZ[i], r2 = rx * rx + rz * rz;
-                        if (r2 > squadReach * squadReach) { float k = squadReach / math.sqrt(r2); rx *= k; rz *= k; }
+                        float followReach = holeW > 0f ? math.lerp(squadReach, math.max(squadReach, DugReach), holeW) : squadReach;   // fb/infantryanim: out to his hole
+                        if (r2 > followReach * followReach) { float k = followReach / math.sqrt(r2); rx *= k; rz *= k; }
                         float intended = PlantFigure(ref figPx[i], ref figPz[i], ref figWalk[i], f >= known, x + rx, z + rz, vx, vz, relVx[i], relVz[i],
                             figLoco[i], dt, leg, out float gvx, out float gvz);
                         fx = figPx[i]; fz = figPz[i];

@@ -228,7 +228,7 @@ namespace SE.Runtime.App
             // close on one man of squad id (the one nearest the camera) for s seconds, his middle on the view's axis: the camera
             // follows him (eased) and his own moments are logged as events for the per-event clips and sheets: the squad's
             // posture changes, hits and dig level, his flinch starting (with the stance he is in), his setting off and pulling up
-            IEnumerator Man(string name, int id, float s, float want, float d = .3f, float pitch = 15f, float alt = float.NaN)
+            IEnumerator Man(string name, int id, float s, float want, float d = .2f, float pitch = 15f, float alt = float.NaN)
             {
                 if (units == null || !units.TryGetPosition(session.Units, id, out var c2)) { Debug.Log("FB-SHOTS infantry: no squad " + id + " for " + name); yield break; }
                 var centre = new Vector3(c2.x, 0, c2.y);
@@ -318,10 +318,10 @@ namespace SE.Runtime.App
             {
                 foreach (var (p, pname, held) in new[] { (UnitFlags.Posture.Cover, "kneel", 1.4f), (UnitFlags.Posture.Prone, "prone", 1.6f), (UnitFlags.Posture.Stand, "stand", 1.2f) })
                 {
-                    View(at, .5f, faceYaw + 35f, 20f);
+                    View(at, .42f, faceYaw + 35f, 20f);
                     yield return WhenPosture(id, p, held, 30f);
                     yield return Still(name + "_" + pname + "_front");
-                    View(at, .42f, faceYaw + 65f, 8f, faceYaw - 65f); yield return settle(.2f); yield return Still(name + "_" + pname + "_side");
+                    View(at, .3f, faceYaw + 65f, 8f, faceYaw - 65f); yield return settle(.2f); yield return Still(name + "_" + pname + "_side");
                 }
             }
             // the interface off for the recording (the HUD's own F10 hide, Hud.Navigation.cs)
@@ -370,7 +370,7 @@ namespace SE.Runtime.App
                 foreach (var (n, at, y) in new[] { ("q_stance", stanceAt, face + 35f), ("q_dig", digAt, face + 25f), ("q_walk", walkAt, face + 20f), ("q_slope", sp, sface + 35f), ("q_lane", laneAt, across + 25f) })
                 {
                     View(at, .5f, y, 20f); yield return settle(1.5f); yield return Still(n + "_close");
-                    View(at, .42f, y + 55f, 8f, y - 55f); yield return settle(.3f); yield return Still(n + "_side");
+                    View(at, .3f, y + 55f, 8f, y - 55f); yield return settle(.3f); yield return Still(n + "_side");
                     View(at, 1.2f, y, 34f); yield return settle(.3f); yield return Still(n + "_combat");
                 }
                 if (sand != null) { var sa = P(sand); View(sa, 1.2f, face + 25f, 34f); yield return settle(2f); yield return Still("q_sand_combat"); }
@@ -393,18 +393,18 @@ namespace SE.Runtime.App
             // one man of the stance squad through two rounds (stand, kneel, prone, kneel, stand, a dive; two hits in each stance,
             // about half the men flinching at each), front-side; then the whole squad, front-quarter and side
             yield return Man("man_stance", stance, 48.5f, face + 60f);
-            View(stanceAt, .55f, face + 35f, 18f); yield return settle(.3f);
+            View(stanceAt, .45f, face + 35f, 18f); yield return settle(.3f);
             yield return Hold("stance_front", 25f, stance);
-            View(stanceAt, .42f, face + 65f, 8f, face - 65f); yield return settle(.3f);
+            View(stanceAt, .3f, face + 65f, 8f, face - 65f); yield return settle(.3f);
             yield return Hold("stance_side", 25f, stance);
             // the same round on the slope (its squad takes the small hits: a few men flinch at each)
             if (slope != null)
             {
                 Debug.Log($"FB-SHOTS infantry slope rise {(float)slope["rise"]:0.000} a hex");
-                yield return Man("man_slope", slopeSquad, 25f, sface + 70f, .3f, 12f, sface - 70f);
-                View(sp, .42f, sface + 65f, 8f, sface - 65f); yield return settle(.3f);
+                yield return Man("man_slope", slopeSquad, 25f, sface + 70f, .2f, 12f, sface - 70f);
+                View(sp, .3f, sface + 65f, 8f, sface - 65f); yield return settle(.3f);
                 yield return Hold("slope_side", 25f, slopeSquad);
-                View(sp, .55f, sface + 35f, 18f); yield return settle(.3f);
+                View(sp, .45f, sface + 35f, 18f); yield return settle(.3f);
                 yield return Hold("slope_front", 25f, slopeSquad);
             }
 
@@ -446,10 +446,10 @@ namespace SE.Runtime.App
                 }
                 if (ground == "snow")
                 {
-                    yield return Man("man_stance_snow", stance, 25f, face + 75f, .3f, 12f, face - 75f);
-                    View(stanceAt, .42f, face + 65f, 8f, face - 65f); yield return settle(.3f);
+                    yield return Man("man_stance_snow", stance, 25f, face + 75f, .2f, 12f, face - 75f);
+                    View(stanceAt, .3f, face + 65f, 8f, face - 65f); yield return settle(.3f);
                     yield return Hold("stance_side_snow", 25f, stance);
-                    if (slope != null) { View(sp, .42f, sface + 65f, 8f, sface - 65f); yield return settle(.3f); yield return Hold("slope_side_snow", 25f, slopeSquad); }
+                    if (slope != null) { View(sp, .3f, sface + 65f, 8f, sface - 65f); yield return settle(.3f); yield return Hold("slope_side_snow", 25f, slopeSquad); }
                 }
             }
             Debug.Log("FB-SHOTS " + ShowcaseWeather("clear"));
@@ -461,7 +461,7 @@ namespace SE.Runtime.App
 
             // night
             atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
-            View(stanceAt, .55f, face + 35f, 18f); yield return settle(2f);
+            View(stanceAt, .45f, face + 35f, 18f); yield return settle(2f);
             yield return Hold("stance_night", 25f, stance);
             yield return WhenPosture(stance, UnitFlags.Posture.Cover, 1.4f, 30f);
             yield return Still("flat_kneel_front_night");
