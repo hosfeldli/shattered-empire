@@ -189,7 +189,9 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
     float3 root = float3(xz.x, A.x, xz.y);
     float d = distance(_Cam.xyz, root);
     float lam = max(log2(max(d * _Lod.x, 1e-6)), 0.0);
-    float w = p >= top ? 1.0 : saturate((float)p + 1.0 - lam);
+    // a level's blades leave one after another, each shrinking over the last quarter of its own stretch (fb/grassfix: all of
+    // them shrinking together kept up to four times the wanted blades alive, short and unseen, and overran the lists)
+    float w = p >= top ? 1.0 : saturate(((float)p + 1.0 - lam - SE_U01(h1 ^ 0x5BD1E995u) * .75) * 4.0);
     float vis = w * edge * (1.0 - smoothstep(_Fade.x, _Fade.y, lam)) * (1.0 - smoothstep(_Fade.z, _Fade.w, d - _Cam.w));
     if (vis <= .02) { SE_STAT(5); return; }
     // frustum: a sphere round the blade
@@ -477,6 +479,8 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         float meadow = _GroundNoise.SampleLevel(s_linear_repeat_sampler, xz * SE_PS(.031) + float2(.81, .23), 0).r;
         float seasonK = _Look.x > 1.5 && _Look.x < 2.5 ? 0.0 : _Look.x > .5 && _Look.x < 1.5 ? .35 : _Look.y == 2 ? .45 : 1.0;
         float chance = lush * (1.0 - dry * .7) * (1.0 - wood) * (1.0 - sparse) * (.03 + .22 * smoothstep(.55, .85, meadow)) * seasonK * (1.0 - snowW) * (1.0 - fringe) * (1.0 - rotK);
+        // fewer of them stand for the drift further out, and none where a blade is a single triangle (it has no room for a head)
+        chance *= lerp(1.0, .40, saturate(lam)) * (1.0 - smoothstep(_LodSplit.y - .6, _LodSplit.y - .05, lam));
         if (SE_U01(h5 ^ 0xC2B2AE35u) < chance)
         {
             kind = 1u;

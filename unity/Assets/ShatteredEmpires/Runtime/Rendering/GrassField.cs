@@ -37,7 +37,13 @@ namespace SE.Runtime.Rendering
         const int MaxTiles = 65535;
         const int MaxStamps = 2048;
         const int MaxLanes = 4096;
-        static readonly int[] Caps = { 524288, 655360, 393216 };
+        // a full list drops the blades of the tiles after it (a hard edge across the field), so the spacing opens up before
+        // that: Budget blades at most over a view full of grass (Begin), and Squeeze when a count still comes near its cap
+        static readonly int[] Caps = { 786432, 786432, 393216 };
+        const float Budget = 600000f;
+        float squeeze = 1f;
+        /// <summary>Blade spacing in pixels this frame, after the budget and the squeeze (diagnostics).</summary>
+        public float SpacingPx { get; private set; }
         static readonly int[] Segments = { 4, 2, 1 };
 
         [StructLayout(LayoutKind.Sequential)] public struct Tile { public int I, J, Level, Pad; }
@@ -277,6 +283,10 @@ namespace SE.Runtime.Rendering
             else { wrapCells = 0; step = BaseStep; }
             float fovTan = Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad) * 2f;
             float spacingPx = PixelSpacing / Mathf.Sqrt(Mathf.Clamp(Density, .25f, 1.5f));
+            // the ground lies at a slant to the view, so its blades stand closer than the spacing up the screen
+            float slant = Mathf.Clamp(-cam.transform.forward.y, .35f, 1f);
+            spacingPx = Mathf.Max(spacingPx, Mathf.Sqrt((float)cam.pixelWidth * cam.pixelHeight / (Budget * slant))) * squeeze;
+            SpacingPx = spacingPx;
             lodK = fovTan / Mathf.Max(64f, cam.pixelHeight) * spacingPx / step;
             GeometryUtility.CalculateFrustumPlanes(cam, planes);
             for (int i = 0; i < 6; i++) planeVectors[i] = new Vector4(planes[i].normal.x, planes[i].normal.y, planes[i].normal.z, planes[i].distance);
@@ -491,7 +501,10 @@ namespace SE.Runtime.Rendering
             if (r.hasError || !ready) return;
             var d = r.GetData<uint>();
             if (d.Length < 3) return;
-            for (int k = 0; k < 3; k++) Counts[k] = (int)d[k];
+            float full = 0f;
+            for (int k = 0; k < 3; k++) { Counts[k] = (int)d[k]; full = Mathf.Max(full, Counts[k] / (float)Caps[k]); }
+            if (full > .95f) squeeze = Mathf.Min(2f, squeeze * Mathf.Max(1.08f, Mathf.Sqrt(full)));
+            else if (full < .65f && squeeze > 1f) squeeze = Mathf.Max(1f, squeeze * .97f);
             if (Diag && d.Length >= 10) for (int k = 0; k < 7; k++) Stats[k] = (int)d[3 + k];
         }
 
