@@ -3036,14 +3036,14 @@ namespace SE.Runtime.App
                             // a server update of the site or the building (a fight near it, engineers) would put the real tier back:
                             // set the look again whenever that happened, until the picture is taken
                             var shown = hp > 0 ? session.Structures.Buildings[hq0.Id] : hq0;
-                            int resets = 0;
+                            int resets = 0; float lastReset = 0f;
                             void Hold()
                             {
                                 bool lost = !session.Objectives.TryGetValue(homeId, out var now) || now.Tier != s.Tier || now.Headquarters != s.Headquarters || now.RazedTier != s.RazedTier;
                                 bool has = session.Structures.Buildings.TryGetValue(hq0.Id, out var b1);
                                 if (hp > 0 ? !has || b1.Hp != shown.Hp || b1.Gun != shown.Gun : has) lost = true;
                                 if (!lost) return;
-                                resets++;
+                                resets++; lastReset = Time.realtimeSinceStartup;
                                 session.Objectives[homeId] = s;
                                 if (hp > 0) session.Structures.Buildings[hq0.Id] = shown; else session.Structures.Buildings.Remove(hq0.Id);
                                 city.DirtyAll();
@@ -3052,6 +3052,8 @@ namespace SE.Runtime.App
                             city.DirtyAll();
                             Cam(at, 4.6f, 25f, 46f);
                             for (float until = Time.realtimeSinceStartup + (hp == 100 ? 5f : 3f); Time.realtimeSinceStartup < until;) { Hold(); yield return null; }
+                            // every reset redraws the city: wait for 2 quiet seconds (30 s at most), or the picture shows the server's tier
+                            for (float give = Time.realtimeSinceStartup + 30f; resets > 0 && Time.realtimeSinceStartup < math.min(give, lastReset + 2f);) { Hold(); yield return null; }
                             Debug.Log($"FB-SHOTS hqlook t{tier}_{look}: set back by the server {resets} times");
                             yield return Shot($"hqlook_t{tier}_{look}");
                             if (hp == 100) { Cam(at, 11f, 25f); for (float until = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < until;) { Hold(); yield return null; } yield return Shot($"hqlook_t{tier}_tactical"); }

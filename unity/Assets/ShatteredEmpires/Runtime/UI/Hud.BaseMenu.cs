@@ -550,7 +550,7 @@ namespace SE.Runtime.UI
                 Caption = () => HqOf(siteId).Gun > 0 ? UpgradeRoman[Mathf.Clamp(HqOf(siteId).Gun, 0, 3)] : null,
                 Visible = () => HqOf(siteId).Gun < 3,
                 Cost = gun < 3 ? nextSpec?["cost"] : null, Seconds = gun < 3 ? ProtocolDecoder.Int(nextSpec?["time"]) : 0,
-                Detail = () => "The headquarters' own gun on its roof (provisional) · " + (gun < 3 ? ProtocolDecoder.Str(nextSpec?["desc"], "") : "High-explosive shells, airburst fuze, heavy gun"),
+                Detail = () => "The headquarters' own gun on its roof · " + (gun < 3 ? ProtocolDecoder.Str(nextSpec?["desc"], "") : "High-explosive shells, airburst fuze, heavy gun"),
                 Enabled = () => gun < 3 && session.Objectives.TryGetValue(siteId, out var s) && s.Tier >= next && HqOf(siteId).ResearchKind == null,
                 Reason = () =>
                 {

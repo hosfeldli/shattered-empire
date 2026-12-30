@@ -103,6 +103,7 @@ namespace SE.Runtime.UI
         public const float HubRadius = 70f, InnerRadius = HubRadius, OuterRadius = 158f, IconRadius = 114f, IconSize = 30f,
             ProgressRadius = 20f, ArcRadius = 196f, ArcButtonRadius = 20f, HotRadius = 226f;
         const float Half = 232f;        // the element is 464×464; its centre is the wheel centre
+        const int HubDetailChars = 40;   // about two lines of the centre circle
         const int NoHit = -1, HubHit = 1000, ArcHit = 2000;
         const float OpenSeconds = .16f, CloseSeconds = .12f, SampleSeconds = .1f;
         // hover highlights ease in and out over about HoverSeconds; progress rings ease to a new value over ProgressSeconds
@@ -297,7 +298,7 @@ namespace SE.Runtime.UI
             info.Add(infoGlyph);
             infoName = MakeLabel(info, "se-radial-info-name");
             infoName.style.whiteSpace = WhiteSpace.Normal; infoName.style.unityTextAlign = TextAnchor.MiddleCenter;
-            infoName.style.maxHeight = 36; infoName.style.overflow = Overflow.Hidden; infoName.style.flexShrink = 0;
+            infoName.style.maxHeight = 54; infoName.style.overflow = Overflow.Hidden; infoName.style.flexShrink = 0;
             infoDetail = MakeLabel(info, "se-radial-info-detail");
             infoDetail.style.whiteSpace = WhiteSpace.Normal; infoDetail.style.unityTextAlign = TextAnchor.UpperCenter;   // a long detail clips at its end, never its start
             infoDetail.style.maxHeight = 42; infoDetail.style.overflow = Overflow.Hidden; infoDetail.style.flexShrink = 1;
@@ -1107,7 +1108,8 @@ namespace SE.Runtime.UI
                 ShowCost(materials, energy, item.Seconds, keyText);
                 string detail = armed ? "Click again within 4 s to confirm" : item.Detail?.Invoke();
                 SetText(infoDetail, detail);
-                Show(infoDetail, !string.IsNullOrEmpty(detail));
+                // a wedge's full text stands in the side card: the hub repeats it only when it fits (never cut in mid-sentence)
+                Show(infoDetail, !string.IsNullOrEmpty(detail) && (armed || hover >= Segments || detail.Length <= HubDetailChars));
                 string reason = ReasonFor(item);
                 if (!flashShown) SetText(infoReason, reason);
                 Show(infoReason, !string.IsNullOrEmpty(reason) || flashShown);
