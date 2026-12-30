@@ -818,7 +818,7 @@ Shader "SE/Terrain"
                         half nightF = (half)saturate(_SE_TimeOfDay.y);
                         // its leading edge comes up over a second as the front passes (by the field's age), not with the distance alone:
                         // where the field is nearly level (a pocket or a bay burning out at once) a whole patch lit up in one frame
-                        half core = (half)(smoothstep(lerp(-.075, -.05, (float)nightF), lerp(-.02, -.013, (float)nightF), fdist) * (1 - smoothstep(.004, .035, fdist)) * smoothstep(-.3, .7, ffd.y));
+                        half core = (half)(smoothstep(lerp(-.075, -.05, (float)nightF), lerp(-.02, -.013, (float)nightF), fdist) * (1 - smoothstep(.004, .035, fdist)) * smoothstep(-.5, .35, ffd.y));
                         half flameM = SE_FrontFlame(wp);
                         core *= lerp(smoothstep(.56h, .8h, emb) * 1.3h * smoothstep(.02h, .15h, flameM), 1.0h, smoothstep(.35h, .75h, flameM));
                         half coals = (half)(1 - smoothstep(.5, 6, ageF)) * (half)step(fdist, 0) * smoothstep(.62h, .8h, emb);

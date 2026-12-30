@@ -359,6 +359,7 @@ namespace SE.Runtime.Effects
                 float show = BodyShow(b);
                 if (show < .02f) continue;
                 if (EasedBody(b.Kind)) { root += MapSpace.W(b.Ep - b.Pos); b.Height = b.Eh; b.Radius = b.Er; }
+                else if (b.Kind == BodyFront && b.Ends && b.StripOn) root += MapSpace.W(GlideFront(ref b));   // fb/firelook: a front marker's, as its strip glides (FireStrips.cs)
                 // sub-flames by distance: all five near the camera, three at middle range, the main one far out; blended, so a
                 // zoom or a pan grows and shrinks the edge flames rather than switching them (5 -> 3 at reach 6-8, 3 -> 1 at 18-22)
                 float reach = ViewDistance + .5f * math.sqrt(cx * cx + cz * cz);

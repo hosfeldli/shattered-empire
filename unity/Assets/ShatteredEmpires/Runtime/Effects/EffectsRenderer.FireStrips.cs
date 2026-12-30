@@ -152,21 +152,40 @@ namespace SE.Runtime.Effects
             if (!b.StripOn)
             {
                 b.StripOn = true; b.GR = b.Pos; b.GA = ta; b.GB = tb; b.CardH = cardH; b.Fps = fps; b.Phase = math.frac(b.Seed * .6180339f) * 64f;
+                b.Eh = b.Height; b.K = -1f;
                 return;
             }
             if (dt <= 0f) return;
             if (math.length(MapDelta(b.GA, tb)) + math.length(MapDelta(b.GB, ta)) < math.length(MapDelta(b.GA, ta)) + math.length(MapDelta(b.GB, tb))) { var sw = ta; ta = tb; tb = sw; }
             // the ends slower than the root: an end whose walk along the line turned back (a bay closing) drew its strip in within
             // a third of a second, squeezing its flames sideways
-            float tau = b.Quick ? .3f : .6f, most = b.Quick ? .6f : .25f;
-            b.GR = Glide(b.GR, b.Pos, dt, .3f, .6f); b.GA = Glide(b.GA, ta, dt, tau, most); b.GB = Glide(b.GB, tb, dt, tau, most);
+            // (from higher up the markers stand further apart, their strips as much longer: as much faster too)
+            float wide = b.Ends ? math.max(1f, fronts.Gap / .55f) : 1f;
+            float tau = b.Quick ? .3f : .6f, most = b.Quick ? .6f : .25f * wide;
+            b.GR = Glide(b.GR, b.Pos, dt, .3f, .6f * wide); b.GA = Glide(b.GA, ta, dt, tau, most); b.GB = Glide(b.GB, tb, dt, tau, most);
             b.CardH += math.clamp((cardH - b.CardH) * (1f - math.exp(-dt / .3f)), -.6f * dt, .6f * dt);
+            if (b.Ends) b.Eh += math.clamp((b.Height - b.Eh) * (1f - math.exp(-dt / .3f)), -.6f * dt, .6f * dt);   // its volume's (GlideFront)
             // a front catching, or dying where nothing is left to burn, takes about a second: from its heat alone (.02 to .3) a new
             // strip stood at full height within ten frames, a flash beside a line that had been dark
             float vis = math.smoothstep(.02f, .3f, b.Heat);
             b.Vis = b.Quick ? vis : b.Vis + math.clamp(vis - b.Vis, -1.4f * dt, .9f * dt);
             b.Fps += (fps - b.Fps) * (1f - math.exp(-dt));
             if (running) { b.Phase += dt * b.Fps; if (b.Phase >= 64f) b.Phase -= 64f * math.floor(b.Phase / 64f); }
+        }
+
+        /// <summary>A front marker's body as its VOLUME draws it (from the middle zoom out, FireBodies.cs DrawBodies): along its
+        /// strip's glided ends, at its eased height, its root moved by the returned offset (map). As the marker gave it this frame,
+        /// a volume swung square across the line and back from one frame to the next wherever the field is nearly level (its
+        /// gradient turns over there), a big flame flashing on and off (2026-12-30).</summary>
+        float3 GlideFront(ref FireBody b)
+        {
+            float2 ln = MapDelta(b.GA, b.GB).xz;
+            float l = math.length(ln);
+            b.Axis = math.normalizesafe(ln, new float2(1, 0));
+            b.Length = math.max(l * .5f / 1.2f, .05f);
+            b.Radius = math.clamp(b.Length * .55f, .05f, .35f);
+            b.Height = b.Eh;
+            return MapDelta(b.Pos, b.GR);
         }
 
         /// <summary>From one map point to another, the nearest way round a wrapping map.</summary>
@@ -207,16 +226,21 @@ namespace SE.Runtime.Effects
             float ux = math.abs(math.dot(e0, stripUp)) + math.abs(math.dot(e1, stripUp));
             float sl = math.length(new float2(math.dot(e0, stripRight), math.dot(e0, stripUp))) + math.length(new float2(math.dot(e1, stripRight), math.dot(e1, stripUp)));
             float steep = sl > 1e-4f ? ux / sl : 0f;   // the sine of its angle on the screen
-            // (eased over ~.3 s: a short strip whose ends turned, or a line turning end-on, crossfaded to its pieces in a frame)
-            b.K += (math.smoothstep(.42f, .74f, steep) - b.K) * (1f - math.exp(-stripDt / .3f));
-            float k = b.K;
-            if (k < .98f)
+            // and a strip bent hard, or folded back, whose one half is squeezed on the screen though the other lies flat
+            float r0 = math.dot(e0, stripRight), r1 = math.dot(e1, stripRight);
+            float flat = sl > 1e-4f && r0 * r1 > 0f ? math.min(math.abs(r0), math.abs(r1)) * 2f / sl : 0f;   // the cosine of a straight one's angle
+            float kt = math.max(math.smoothstep(.42f, .74f, steep), 1f - math.smoothstep(.3f, .6f, flat));
+            // (eased: a short strip whose ends turned, or a line turning end-on, crossfaded to its pieces in a frame; a new one starts
+            // as it is seen, and one nearly upright on the screen never shows whole, a thin streak)
+            b.K = b.K < 0f ? kt : b.K + (kt - b.K) * (1f - math.exp(-stripDt / .15f));
+            float k = b.K, whole = (1f - k) * (1f - math.smoothstep(.78f, .93f, steep));
+            if (whole > .02f)
             {
                 stripKey[stripCount] = b.Key; stripSub[stripCount] = 0; stripFps[stripCount] = fps; stripBody[stripCount] = body; stripDepth[stripCount] = math.dot(rt - stripCam, stripFwd);
                 stripGpu[stripCount++] = new StripGpu
                 {
                     A = new float4(a, b.Seed), B = new float4(c, b.Heat), M = new float4(rt, cardH),
-                    P = new float4(b.Phase, 0f, 0f, fade * (1f - k)),
+                    P = new float4(b.Phase, 0f, 0f, fade * whole),
                 };
             }
             if (k > .02f)
