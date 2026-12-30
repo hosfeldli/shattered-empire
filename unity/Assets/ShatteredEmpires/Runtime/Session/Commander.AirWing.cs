@@ -5,6 +5,7 @@ using SE.Runtime.Input;
 using SE.Runtime.Rendering;
 using Unity.Mathematics;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace SE.Runtime.Session
 {
@@ -25,7 +26,8 @@ namespace SE.Runtime.Session
     /// <item><b>Order feedback at altitude</b> (<see cref="DrawAirOrders"/>): for every selected own aircraft a fine line
     /// from where it flies down to what it is doing (its patrol area, the unit it escorts, its target, its base), the order's
     /// area as a dotted ring on the ground, and a small ground mark with a drop line under the aircraft, so its place over
-    /// the map reads at every zoom. Order colours: patrol sky blue, attack and strike red, escort green, return white.</item>
+    /// the map reads at every zoom. Order colours: patrol sky blue, attack and strike red, escort green, return white. A
+    /// bomber's planned run is drawn as gradient chevrons on the ground (fb/bombchevron, <see cref="BombRunMark"/>).</item>
     /// </list>
     /// Costs: the key and the chip scan the unit store once per use (the chip every quarter second); the overlay draws at
     /// most <see cref="MaxAirOrderLines"/> aircraft, a handful of instances each, into the commander's existing batches.
@@ -242,16 +244,217 @@ namespace SE.Runtime.Session
         // bombs .36 apart, each of radius .78) and the bomb's forward throw (releaseLead, about one map unit at the run's speed).
         const int StickBombs = 10; const float StickSpacing = .36f, StickRadius = .78f, StickLineUp = 7f, StickLead = 1f;
 
+        // fb/bombchevron (2026-12-29; the user: "change the bombing run line to something more resembling the gradient chevrons
+        // for the tide attack lanes", and no coloured washes on the ground): the run in the chevron language of the Black Tide's
+        // gate lanes (HordeTelegraphs.Gates / Chevrons): soft-edged chevrons with no wash between them, pointing down the run, faint where
+        // the bomber lines up and brightening toward the release point and the target, in the order's own colour.
+        /// <summary>Width of the approach and egress lanes (map units); the stick's band is a blast wide (2 x <see cref="StickRadius"/>).</summary>
+        const float RunLaneWidth = .8f;
+        /// <summary>A chevron tile's length per unit of its width: every chevron has the same shape (the stick's wider band has longer ones).</summary>
+        const float RunTileAspect = .75f;
+        /// <summary>The brightest chevron's opacity per unit of the order colour's alpha (subtle: the user dislikes coloured washes).</summary>
+        const float RunStrength = .75f;
+        /// <summary>How far a tile sits above the ground under it (the decal shader also pulls it toward the eye).</summary>
+        const float RunLift = .025f;
+        const int RunMaxTiles = 24;
+        /// <summary>The chevrons' colour at full night: the order colour lifted toward a pale salmon, as the lit decal darkens with the land.</summary>
+        static readonly float3 RunNightRgb = new float3(1f, .7f, .6f);
+        static readonly int RunUnitNightId = Shader.PropertyToID("_SE_UnitNight");   // Atmosphere: x is how much it is night
+        // per-stretch scratch (no allocation per frame): heights at each tile edge (centre, left and right edge of the band),
+        // and per tile the slope across it and how far the ground bulges over its chord
+        readonly float[] runC = new float[RunMaxTiles + 1], runL = new float[RunMaxTiles + 1], runR = new float[RunMaxTiles + 1];
+        readonly float[] runDy = new float[RunMaxTiles], runBulge = new float[RunMaxTiles];
+        InstanceBatch bombLanes;
+        Material bombLaneMat;
+        Texture2D bombLaneTex;
+        bool bombLaneTried;
+
+        /// <summary>A bomb run's frame on the map: the aim point, the heading (unit vector) and where the glint is along it.</summary>
+        struct RunFrame { public float X, Z, Fx, Fz, Glint; public float3 Rgb; }
+
         /// <summary>
-        /// The run line on the ground for an own bomber: a dashed approach from where it lines up, a release bar where the
-        /// first bomb leaves the bay, the stick's footprint (a band as wide as a bomb's blast, a dot at each bomb) along the
-        /// line over the target, and a short egress past it.
+        /// The run on the ground for an own bomber, as gradient chevrons pointing down the run (one instanced decal batch, the
+        /// same SE/GroundDecal path as the Tide's lanes): a narrow lane from where it lines up (faint) to the release point
+        /// (brighter), where the first bomb leaves the bay and the lane widens to a bomb's blast for the stick's footprint over
+        /// the target (brightest at the release point), then a narrow egress fading out past it. A slow glint runs down the run
+        /// every 2.4 s, lighting the chevrons in turn (up to 1.7 times as bright); the stick brightens while the bay is open. -perf-off bombchevron: the old
+        /// dashed lines.
         /// </summary>
-        void BombRunMark(int headingCode, int aimCode, float nearX, float4 color, float lineW)
+        void BombRunMark(int headingCode, int aimCode, float nearX, float4 color, float lineW, float time)
         {
-            var w = session.World; var g = w.Grid;
+            var g = session.World.Grid;
             int hv = -headingCode - 1, av = -aimCode - 2;
             if (hv < 0 || av < 0) return;
+            if (SE.Runtime.PerfFlags.OffBombChevron || BombLanes() == null) { BombRunDashes(hv, av, nearX, color, lineW); return; }
+            float h = (hv % 10000) / 1000f;
+            bool open = hv >= 10000;   // on the run with the bay open: the stick is falling
+            // at night the lit decal darkens with the land: lift the colour toward a pale salmon and a little stronger, so the run
+            // reads as well as the order lines over it (which units' moonlit lift brightens)
+            float night = Mathf.Clamp01(Shader.GetGlobalVector(RunUnitNightId).x);
+            var f = new RunFrame { X = g.NearX(av / 8192 / 10f, nearX), Z = (av % 8192) / 10f, Fx = Mathf.Sin(h), Fz = Mathf.Cos(h), Rgb = math.lerp(color.xyz, RunNightRgb, .55f * night) };
+            float first = -(StickBombs - 1) * .5f * StickSpacing, last = -first, release = first - StickLead;
+            // stronger from far out, where the run is small on screen (the texture's mips keep the strokes bold too), and there the
+            // faint ends (line-up, egress) come up so the whole run still reads as one line of chevrons beside a Tide lane
+            float far = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(14f, 45f, cam.Distance));
+            float a = color.w * RunStrength * (1f + .2f * night) * Mathf.Lerp(1f, 1.5f, far);
+            // the glint: a soft wave down the whole run, from short of the line-up point to past the egress
+            f.Glint = Mathf.Lerp(-StickLineUp - 1.5f, last + StickRadius + 4f, Mathf.Repeat(time / 2.4f, 1f));
+            // the approach: from where it lines up to the release point, chevrons evenly spaced (the first tile starts where a whole
+            // number of them ends exactly at the release point)
+            float tileA = RunLaneWidth * RunTileAspect;
+            int na = Mathf.Clamp(Mathf.RoundToInt((release + StickLineUp) / tileA), 1, RunMaxTiles);
+            RunTiles(f, release - na * tileA, tileA, na, RunLaneWidth, a * Mathf.Lerp(.06f, .3f, far), a * Mathf.Lerp(.7f, .85f, far), 1.8f);
+            // the stick: a blast wide, from the release point to the far edge of the last bomb's blast
+            float stickLen = last + StickRadius - release, wS = 2f * StickRadius, hot = open ? 1.2f : 1f;
+            int ns = Mathf.Clamp(Mathf.RoundToInt(stickLen / (wS * RunTileAspect)), 1, RunMaxTiles);
+            RunTiles(f, release, stickLen / ns, ns, wS, a * hot, a * .82f * hot, 1f);
+            // the egress: past the target, fading out
+            RunTiles(f, last + StickRadius, tileA, 4, RunLaneWidth, a * Mathf.Lerp(.5f, .65f, far), a * Mathf.Lerp(.04f, .2f, far), 1.3f);
+        }
+
+        /// <summary>
+        /// One stretch of a bomb run as chevron tiles: <paramref name="n"/> tiles of <paramref name="len"/> along the run from
+        /// <paramref name="s0"/> (map units from the aim point), <paramref name="width"/> wide, their opacity eased from
+        /// <paramref name="i0"/> to <paramref name="i1"/> (exponent <paramref name="ease"/>) and lifted where the glint is. Each
+        /// tile is an affine quad: its ends lie on the run's centre line on the ground, its cross axis follows the slope across
+        /// the run, and it is raised by as much as the ground bulges over it (a crest, a corner on a side slope); neighbours share
+        /// that raise at their common edge, so the band lies on the ground in one piece (no steps, gaps or tiles cut by a hill).
+        /// </summary>
+        void RunTiles(in RunFrame f, float s0, float len, int n, float width, float i0, float i1, float ease)
+        {
+            var w = session.World;
+            n = Mathf.Min(n, RunMaxTiles);
+            float hw = width * .5f, cx = f.Fz, cz = -f.Fx;   // across the run (map x, z)
+            for (int k = 0; k <= n; k++)
+            {
+                float s = s0 + k * len, px = f.X + f.Fx * s, pz = f.Z + f.Fz * s;
+                runC[k] = w.GroundHeight(px, pz);
+                runL[k] = w.GroundHeight(px - cx * hw, pz - cz * hw);
+                runR[k] = w.GroundHeight(px + cx * hw, pz + cz * hw);
+            }
+            for (int k = 0; k < n; k++)
+            {
+                float s = s0 + (k + .5f) * len, dy = (runR[k] - runL[k] + runR[k + 1] - runL[k + 1]) * .5f;
+                // how far the ground rises above the tile's plane: at its middle and at its four corners
+                float bulge = w.GroundHeight(f.X + f.Fx * s, f.Z + f.Fz * s) - (runC[k] + runC[k + 1]) * .5f;
+                bulge = math.max(bulge, math.max(runL[k] - runC[k] + dy * .5f, runR[k] - runC[k] - dy * .5f));
+                bulge = math.max(bulge, math.max(runL[k + 1] - runC[k + 1] + dy * .5f, runR[k + 1] - runC[k + 1] - dy * .5f));
+                runDy[k] = dy; runBulge[k] = math.max(0f, bulge);
+            }
+            for (int k = 0; k < n; k++)
+            {
+                float sa = s0 + k * len, sm = sa + len * .5f;
+                float liftA = RunLift + math.max(runBulge[k], k > 0 ? runBulge[k - 1] : 0f);
+                float liftB = RunLift + math.max(runBulge[k], k + 1 < n ? runBulge[k + 1] : 0f);
+                float ya = runC[k] + liftA, yb = runC[k + 1] + liftB;
+                float t = n > 1 ? k / (n - 1f) : 1f;
+                float gq = (sm - f.Glint) / 1.1f, glint = math.exp(-gq * gq);
+                float alpha = math.min(1f, math.lerp(i0, i1, math.pow(t, ease)) * (1f + .7f * glint));
+                // Unity space (map z is Unity -z): local x across (u), local z down the run (v), the quad's centre between its ends
+                float mx = f.X + f.Fx * sm, mz = f.Z + f.Fz * sm;
+                bombLanes.Add(new InstanceData
+                {
+                    Row0 = new float4(cx * width, 0f, f.Fx * len, mx),
+                    Row1 = new float4(runDy[k], 1f, yb - ya, (ya + yb) * .5f),
+                    Row2 = new float4(-cz * width, 0f, -f.Fz * len, -mz),
+                    Color = new float4(f.Rgb, alpha),
+                });
+            }
+        }
+
+        /// <summary>The bomb runs' decal batch (SE/GroundDecal, one chevron per tile), made on first use; null without the shader.</summary>
+        InstanceBatch BombLanes()
+        {
+            if (bombLaneTried) return bombLanes;
+            bombLaneTried = true;
+            var shader = Resources.Load<Shader>("Shaders/GroundDecal");
+            if (shader == null) return null;
+            bombLaneTex = RunLaneTexture();
+            // drawn right after the ground's own marks (worn tracks, craters, scorch: Geometry-4..-2) and before units, shrubs and
+            // trees (Geometry and AlphaTest), so they stand over the paint instead of being tinted where they are lower than the
+            // decal's lift (the Tide lanes' queue, 2460, paints low shrubs and hulls)
+            bombLaneMat = new Material(shader) { name = "SE bomb run chevrons", enableInstancing = true, renderQueue = (int)RenderQueue.Geometry - 1 };
+            bombLaneMat.SetTexture("_MainTex", bombLaneTex);
+            bombLanes = new InstanceBatch(SE.Runtime.Effects.FadingMarks.Quad("SE bomb run quad"), bombLaneMat, 48)
+            { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3, Shadows = ShadowCastingMode.Off, ReceiveShadows = false };   // as the Tide lanes
+            return bombLanes;
+        }
+
+        /// <summary>
+        /// One chevron per tile, pointing along +v (down the run), in the Tide lane texture's language (HordeTelegraphs.Texture(2))
+        /// with a gradient of its own: a crisp bright leading edge (the chevron's front, a rounded tip), fading softly to nothing
+        /// behind it, the arms fading out toward their ends at the lane's sides, and nothing between the chevrons (no coloured
+        /// wash on the ground). Distances are measured square to the edge in world proportions (a tile is 4/3 as wide as long),
+        /// so the arms' edge is as crisp as the tip's. The chevron lies wholly inside the tile, so tiles join without a seam.
+        /// White: the instance colour tints it. The mips keep the strokes' coverage (each level's alpha leans to the brightest of
+        /// the four texels under it), so the chevrons stay bold from far out instead of fading into the grass.
+        /// </summary>
+        static Texture2D RunLaneTexture()
+        {
+            const int S = 256;
+            // in tile lengths, square to the leading edge; Body is the opacity just behind the bright lip (blending is in linear
+            // light, where .45 already looks about two thirds as strong as the lip, so the fade behind it is eased in by a square)
+            const float Edge = .018f, Bright = .045f, Trail = .36f, Body = .45f;
+            var t = new Texture2D(S, S, TextureFormat.RGBA32, true)
+            { name = "SE bomb run chevron", wrapModeU = TextureWrapMode.Clamp, wrapModeV = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    float u = (x + .5f) / S - .5f, v = (y + .5f) / S, au = Mathf.Abs(u);
+                    // the leading edge: the tip forward at v .82 on the axis, the arms swept back to v .31 at the sides
+                    float r = Mathf.Sqrt(u * u + .0016f), lead = .86f - 1.1f * r;
+                    float slope = RunTileAspect * 1.1f * au / r;   // the edge's slope in world proportions (along per across)
+                    float behind = (lead - v) / Mathf.Sqrt(1f + slope * slope);   // tile lengths behind the edge, square to it
+                    float a;
+                    if (behind < 0f) a = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(1f + behind / Edge));   // ahead of the edge: crisp
+                    else
+                    {
+                        float fade = Mathf.Clamp01(1f - behind / Trail);
+                        a = Mathf.Lerp(1f, Body, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((behind - Bright * .35f) / Bright))) * fade * fade;   // the bright lip, then the soft fade behind it
+                    }
+                    a *= 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((au - .26f) / .24f));   // the arms fade toward their ends
+                    a *= Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(v / .05f));   // never cut by the tile's back edge
+                    px[y * S + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * Mathf.Clamp01(a)));
+                }
+            t.SetPixels32(px, 0);
+            for (int level = 1, n = S / 2; n >= 1; level++, n /= 2)
+            {
+                var mip = new Color32[n * n];
+                int row = 2 * n;   // the level above, one row
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        int q = 2 * y * row + 2 * x;
+                        int a0 = px[q].a, a1 = px[q + 1].a, a2 = px[q + row].a, a3 = px[q + row + 1].a;
+                        float mean = (a0 + a1 + a2 + a3) * .25f, max = Mathf.Max(Mathf.Max(a0, a1), Mathf.Max(a2, a3));
+                        mip[y * n + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(Mathf.Lerp(mean, max, .6f)));
+                    }
+                t.SetPixels32(mip, level);
+                px = mip;
+            }
+            t.Apply(false, true);
+            return t;
+        }
+
+        /// <summary>DrawActionOverlay, after <see cref="DrawAirOrders"/>: the bomb runs' chevrons.</summary>
+        void DrawBombLanes(WrapImages images) { if (bombLanes != null && bombLanes.Count > 0) bombLanes.DrawImages(images); }
+
+        void DisposeBombLanes()
+        {
+            bombLanes?.Dispose(); bombLanes = null;
+            if (bombLaneMat != null) UnityEngine.Object.Destroy(bombLaneMat);
+            if (bombLaneTex != null) UnityEngine.Object.Destroy(bombLaneTex);
+        }
+
+        /// <summary>
+        /// -perf-off bombchevron (the run before fb/bombchevron): a dashed approach from where it lines up, a release bar where
+        /// the first bomb leaves the bay, the stick's footprint (a band as wide as a bomb's blast, a dot at each bomb) along the
+        /// line over the target, and a short egress past it.
+        /// </summary>
+        void BombRunDashes(int hv, int av, float nearX, float4 color, float lineW)
+        {
+            var w = session.World; var g = w.Grid;
             float h = (hv % 10000) / 1000f;
             float ax = g.NearX(av / 8192 / 10f, nearX), az = (av % 8192) / 10f;
             float fx = Mathf.Sin(h), fz = Mathf.Cos(h);   // forward along the run (map x, z)
@@ -296,6 +499,7 @@ namespace SE.Runtime.Session
         /// </summary>
         void DrawAirOrders(float time)
         {
+            bombLanes?.Clear();   // fb/bombchevron: before any early return, so a run is never left drawn
             if (units.Selected.Count == 0 || session.Spectator || SE.Runtime.PerfFlags.OffAirCtl) return;
             var w = session.World; var g = w.Grid;
             airMarkDrawn.Clear();
@@ -329,7 +533,7 @@ namespace SE.Runtime.Session
                 AirLine(plane, new float3(tx, ty + .05f, tz), color, lineW);
                 long key = (long)m << 40 | (uint)(unitMark ? u.AirUnit : u.AirMissionTile + (1 << 30));
                 if (!airMarkDrawn.Add(key)) continue;
-                if (u.AirArea < 0 && u.AirUnit < -1) BombRunMark(u.AirArea, u.AirUnit, x, color, lineW);   // aircombat: a bomber's run
+                if (u.AirArea < 0 && u.AirUnit < -1) BombRunMark(u.AirArea, u.AirUnit, x, color, lineW, time);   // aircombat: a bomber's run
                 float area = u.AirArea / 10f;
                 if (area > 0f) AirAreaRing(tx, tz, area, new float4(color.xyz, color.w * .8f), time);
                 float pulse = .5f + .05f * Mathf.Sin(time * 5f);
