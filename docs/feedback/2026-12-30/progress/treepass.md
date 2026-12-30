@@ -28,19 +28,23 @@ What was wrong: a pushed tree was replaced by a generic one of another shape, tu
 - The very tree that stood there goes over (`EffectsRenderer.FallingTrees.cs`): same model, detail levels, turn, colour, snow or char, with its shadow. It turns about its foot, slow at first and then fast, rocks once, and comes to rest along the slope with the crown pressed on the ground side. It lies 22 s, then sinks away fully before it is removed.
 - A hull that drives over a felled tree presses it to the ground. Bushes under a hull go flat and stay flat, also after a rebuild (`TerrainRenderer.CrushShrubs`, 8 x 8 cells per hex), until the lane grows over.
 - Charred trunks can be pushed over like green ones.
+- The falling trees' models are dropped when the look changes (`UpdateFallingTrees`): a birch no longer falls as a broadleaf after a change of climate.
 
 ## Trees burn before they are black
 The user: "sometimes it doesn't look like the trees are catching on fire from the wildfire, they just become dead". Real: about two thirds of the trees never got a flame, a tree the front missed faded to black in silence after the hex burnt out, and the burning edge of a crown was nearly invisible.
 - Every plant has its own fire clock: it starts when the front passes its foot, or, for what the front never reached, at a second of its own within eight seconds after its hex burnt out (`ChunkMeshJob.Burnt` puts it in the instance alpha).
 - On that clock a glowing edge climbs the plant from foot to top (`Foliage.shader` `SE_BurnLine`): green ahead of it, scorched brown just before it, black only behind it. The same line runs on trunks, twigs, bushes and the far models. A wood no longer turns brown hex by hex ahead of the fire.
-- Tall trees torch, the tallest first (`EffectsRenderer.TreeFires.cs`, `TorchShare`): one crown-sized flame each, catching .8 to 5.3 s after the fire reaches them and burning 6 to 10 s. No limit per hex. Small trees and bushes get no flame, only the edge. The trees left in a burnt-out hex burn the same way (`LateCrowns`, `TerrainRenderer.LateTrees`).
+- Tall oaks and broadleaf trees torch, the tallest first (`EffectsRenderer.TreeFires.cs`, `TorchShare`): a flame seated inside the crown and no wider than its leaves (a broadleaf has two, one above the other), catching .8 to 5.3 s after the fire reaches them and burning 6 to 10 s. No limit per hex. The trees left in a burnt-out hex burn the same way (`LateCrowns`, `TerrainRenderer.LateTrees`).
+- Narrow crowns (fir, poplar, birch: height over 4.8 x crown radius) burn by the climbing glow alone up to zoom 6.5, and have a flame only further out, where flames are volumes. Tried and dropped: a strip on the trunk's axis (flames only in the gaps between the boughs) and one in front of the boughs. The bake is a row of eight tongues, and at a fir's width it reads as rows of small candles.
+- Small trees and bushes get no flame, only the edge.
+- The glow is a narrow deep-orange band: the lit leaf is darkened under it, so it stays orange in sunlight and does not wash out to cream at night (`SE_BurnGlow`).
 - `-perf-off treefire`: the line off and a third of the crowns torching, as before.
 
 ## Files
 - `tools/blender/leaf_sprays.py` (new): the leaf-spray rasterizer (numpy only). `tools/blender/build_trees4.py` (new): F4 models, FoliageAtlas3, FoliageLeafN.
 - `tools/blender/preview_trees.py` (new): a software preview of a model with today's and the new shading, and an overdraw count.
 - `Runtime/Rendering/FoliageSprays.cs` (new): loads the textures, builds the atlas mips, the `-treepass-dir=<folder>` look-development folder.
-- `Runtime/App/GameBootstrap.TreePassShots.cs` (new): capture groups `treepass` (the plants in a row), `treeseason` (a real wood edge: summer, night, autumn, winter, snow at four zooms, and the canopy cutout), `treefire` (a burning wood on the default staging; `-tf-lapse <s>` a picture every half second), `treefront` (`--scenario=flames`: the front through a mixed wood as a 30 fps clip, stills by day and night, and the count of plants that went black with no flame or glow; `-fx-clock 660` starts the fire's clock late in a match; `-tp-perfonly` its cost), `treeburn` (every kind through its burning, staged), `treefall` (every kind going over, clips), `treepush` (`--scenario=forest`: a tank through a wood, clips).
+- `Runtime/App/GameBootstrap.TreePassShots.cs` (new): capture groups `treepass` (the plants in a row), `treeseason` (a real wood edge: summer, night, autumn, winter, snow at four zooms, and the canopy cutout), `treefire` (a burning wood on the default staging; `-tf-lapse <s>` a picture every half second), `treefront` (`--scenario=flames`: the front through a mixed wood as a 30 fps clip, stills by day and night, and the count of plants that went black with no flame or glow; `-fx-clock 660` starts the fire's clock late in a match; `-tp-perfonly` its cost; pass `-fb-only treefront` among the player arguments, because the scenario adds its own `-fb-only flames` and the last one counts), `treeburn` (every kind through its burning, staged), `treefall` (every kind going over, clips), `treepush` (`--scenario=forest` with `-fb-only treepush`: a tank through a wood, clips; alone, or the column is through the wood before the later clips).
 - `Runtime/Effects/EffectsRenderer.TreeFires.cs` (new), `EffectsRenderer.FallingTrees.cs` (rewritten), `Terrain/ChunkMeshJob.ForestDrive.cs`, `Terrain/TerrainRenderer.ForestDrive.cs`, `App/GameBootstrap.ForestDrive.cs`.
 - `Runtime/Resources/Shaders/Foliage.shader`: blocks marked `fb/treepass`. `Editor/FoliageImport.cs`, `ModelLibrary.Get`, `RenderResources`, `PerfFlags` (at the end of each block), `TerrainRenderer.CaptureClearing`, three lines in `GameBootstrap.FeedbackShots.cs`.
 - `Runtime/Terrain/ChunkMeshJob.cs` (blocks `fb/treepass`: snow weight per plant, autumn colours per species, bare trees and bushes, no ferns or grass cards on snow), `TerrainRenderer.cs` (the job flags).
@@ -49,6 +53,16 @@ The user: "sometimes it doesn't look like the trees are catching on fire from th
 ## Off switch
 `-perf-off treepass`: today's F3 models, FoliageAtlas2 and shading.
 With `-perf-off treepass` the F3 files are loaded by the same names (`ModelLibrary.Get`), so nothing else changes.
+
+## Checks on the last build (build 12, 006dd4ce, 2026-12-30)
+- Build: 0 errors, no shader errors.
+- `treefront`, fire clock from 666 s, 167 s followed, 324 plants: 103 trees and 51 bushes went black, 11 of them after their hex burnt out, **0 without a flame or a glowing edge first**. Shortest burn 7.9 s, largest char step in a frame .009.
+- The clip (2250 frames in 72 s) searched for single-frame steps: none on a tree. Those left are on the ground and belong to fb/firelook (front strips re-forming, embers cutting out, the burnt ground's edge, the dark ring); its newer commits (from 71523ec8) are not in this branch.
+- Cost, GPU, three alternating pairs, 1920 x 1080 high (`-perf-off treefire` -> on): combat zoom 9.33 -> 9.23 ms, middle zoom 11.29 -> 11.56 ms. The fire grows during the run and "on" is always the second of a pair, so the middle figure is if anything too high.
+- The whole tree pass, no fire (`-perf-off treepass` -> on, two runs each, in separate launches): close 7.50 -> 7.07, middle 8.42 -> 7.19, far 6.85 -> 6.26 ms.
+- Falling and pushed trees were captured on build 10; only `EffectsRenderer.TreeFires.cs` changed after it. Seasons, cutout and burnt woods were captured on build 12.
+- Known: a small tree (crown radius under .125, mostly small firs) can still show a row of small flames at close and combat zoom: the radius is clamped to at least .1, so it does not count as narrow. `|| cr < .125f` beside the `h > cr * 4.8f` test closes it; it was built and looked right, but its only clip ran at 12 frames a second on a busy machine, so it is not in this branch.
+- Known: the crown of a tree felled on a sharp knoll and driven over pokes through the grass as dark specks, seen only at close zoom.
 
 ## Look development without a build
 - `bash D:/Projects/se_scratch/fb/treepass_work/b.sh b` builds the F4 models and textures to a folder (Blender's own python, numpy only, no Blender window) and previews them.
@@ -102,6 +116,6 @@ The new crowns are closed, so they cover more of the screen with fewer layers. O
 - Oaks and bushes are rebuilt: crowns of many small leaves on real boughs instead of a few huge leaves, bushes leafy to the ground, and shaded sides that stay green instead of turning black.
 - Broadleaf trees, poplars and birches each have their own shape, their own autumn colours, and bare winter crowns with fine twigs.
 - In snowy country trees and bushes carry snow on their upper sides, and no grass or ferns grow through the snow.
-- A forest fire visibly takes every tree: a glowing edge climbs it from the foot to the crown, most tall trees go up as torches one after another, and nothing turns black without burning first.
-- A wood that burns down keeps its trees as charred snags, each in its place, near and far. Before, they were swapped for a few thin stumps the moment the fire went out. Later most of them topple and scrub comes up.
+- A forest fire visibly takes every tree: a glowing edge climbs it from the foot to the top, the big oaks and broadleaf trees go up in flames one after another, and nothing turns black without burning first.
+- A wood that burns down keeps its trees as charred snags, each in its place, near and far, instead of turning into a few thin stumps when the fire goes out. Later most of them topple and scrub comes up.
 - A tree pushed over by a tank is the very tree that stood there: it falls from its foot with crown, snow and shadow and comes to rest on the ground. Bushes under the tracks go flat and stay flat.
