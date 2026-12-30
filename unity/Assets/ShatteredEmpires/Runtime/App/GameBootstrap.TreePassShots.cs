@@ -104,7 +104,7 @@ namespace SE.Runtime.App
                 {
                     var b = Batch(q.model, q.m);
                     if (b == null) continue;
-                    Put(b, at.x + rx * q.x, at.z + rz * q.x, .6f - yaw * Mathf.Deg2Rad * 0f, q.s, 1f, q.tree ? Oak(.5f) : Bush(.5f));
+                    Put(b, at.x + rx * q.x, at.z + rz * q.x, .6f, q.s, 1f, q.tree ? Oak(.5f) : Bush(.5f));
                     stage.Show.Add(b);
                 }
             }
@@ -139,6 +139,24 @@ namespace SE.Runtime.App
                     }
             }
             cam(at, 5.5f, 0f, -1f); yield return settle(3f);
+            // look development: -tp-tunes a,b shoots the row once per value file of the -treepass-dir folder (tune_a.txt, ...), nothing else
+            string tunes = opts.Get("tp-tunes", "");
+            if (tunes.Length > 0)
+            {
+                foreach (var t in tunes.Split(','))
+                {
+                    FoliageSprays.Tune(now, "tune_" + t + ".txt");
+                    foreach (var (light, off) in new[] { ("sun", 35f), ("shade", 165f) })
+                        foreach (var (zoom, d, pitch, lo) in new[] { zooms[0], zooms[1] })
+                        {
+                            float yaw = SunYaw() + off;
+                            RowFor(lo, yaw); cam(at, d, yaw, pitch); yield return settle(.6f); cam(at, d, yaw, pitch);
+                            yield return shot($"tp_{t}_{zoom}_{light}");
+                        }
+                }
+                Destroy(stage.gameObject); TerrainRenderer.CaptureClearing = null; rts.PitchOverride = -1f;
+                yield break;
+            }
             yield return Views("sun", SunYaw() + 35f, true);
             yield return Views("shade", SunYaw() + 165f, true);
 

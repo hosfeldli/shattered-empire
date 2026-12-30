@@ -137,7 +137,7 @@ Shader "SE/Foliage"
         {
             half back = saturate(-dot(nc, sunDir)), low = saturate(-dot(viewDir, sunDir));
             half through = (back * (half)_TPMisc.x + low * low * low * (half)_TPThru.w) * lerp(.35h, 1.0h, thin) * lerp(.5h, 1.0h, ao) * lerp(.45h, 1.0h, lit);
-            half scatter = (half)_TPLight.w * lerp(.45h, 1.0h, ao);
+            half scatter = (half)_TPLight.w * lerp(.45h, 1.0h, ao) * lerp(.6h, 1.0h, lit);
             half3 c = albedo * (half3)_TPThru.rgb * sunColor * (through + scatter);
             half rim = 1.0h - saturate(dot(n, viewDir));
             c += albedo * ambient * (rim * rim * rim * (half)_TPMisc.z);

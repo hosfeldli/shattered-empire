@@ -89,7 +89,6 @@ class Spray:
                 nn = up - side * (fold * np.sign(v)) * min(1, abs(v) * 3) + d * (2 * arch * u)
                 N[i, j] = nn / np.linalg.norm(nn)
         lt = np.array(tint, np.float32)
-        seen = np.zeros((self.n, self.n), bool) if False else None
 
         def sh(sy, sx, m, u, v, z, nn):
             h = outline(kind, u)
