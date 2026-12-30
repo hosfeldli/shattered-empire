@@ -361,15 +361,17 @@ namespace SE.Runtime.Effects
                 }
                 // (rework14c: the model left between two frames behind a thin haze) the fall engulfs the building at once in a
                 // dense cloud of smoke and dust over its whole height, thick while the model goes (its chunk redraws a moment
-                // after the fall) and thinning over ~6 s
+                // after the fall) and thinning over ~6 s: a ring just outside its walls and a cap over its roof (rework15: billows
+                // inside the footprint were hidden by the walls themselves)
                 if (!PerfFlags.OffExplosionFx)
                 {
-                    int veil = 9 + (int)(r * 8);
+                    int ring = 12 + (int)(r * 8), veil = ring + 4;
                     for (int k = 0; k < veil; k++)
                     {
-                        float a = (k + R() * .7f) / veil * 6.283f, d = r * (.15f + .6f * R());
+                        bool cap = k >= ring;
+                        float a = (k + R() * .7f) / (cap ? 4 : ring) * 6.283f, d = cap ? r * .45f * R() : r * (.95f + .35f * R());
                         var dir = new float3(math.cos(a), 0, math.sin(a));
-                        float s = .14f + R() * .07f, hgt = top * (.15f + .85f * math.frac(k * .618f));
+                        float s = .14f + R() * .07f, hgt = cap ? top * (1f + .25f * R()) : top * (.2f + .9f * math.frac(k * .618f));
                         EmitBlast(g + dir * d + new float3(0, hgt, 0), dir * (.04f + R() * .05f) + new float3(0, .03f + R() * .04f, 0) + Wind * .05f,
                             (.3f + R() * .12f) * (.6f + r), .22f * (.6f + r), 5f + R() * 2.5f, new float3(s, s * .9f, s * .8f), new float3(.42f, .38f, .33f), .95f, 0f,
                             1.2f, .02f, 24f + R() * 14f, false, .5f, b.Ground);
