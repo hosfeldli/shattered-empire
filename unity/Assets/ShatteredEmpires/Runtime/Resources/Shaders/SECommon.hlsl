@@ -46,11 +46,11 @@ float4 SE_Fire(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sam
 // char, 2026-12-19): borrowing sampler_SE_GroundTex there fails to compile, and the pass then draws nothing
 SAMPLER(sampler_SE_FireTex);
 float4 SE_FireOwn(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sampler_SE_FireTex, SE_MapUV(positionWS), 0); }
-// fb/firelook checkpoint 2b: the fire's ARRIVAL FIELD (EffectsRenderer.FireFront.cs, FireField.cs), a window of 1/8-unit cells
-// round the view in world xz (_SE_FrontRect: xy corner, z 1 / cell x, w 1 / cell z, 0 when not live; _SE_FrontInfo.xy its
-// cells): r f in seconds (ahead: until the front arrives; behind: minus the seconds since it passed), g the front's heat.
-// Returns x the signed distance to the front (units, < 0 burnt), y the seconds since it passed, z the heat, w how far the
-// window covers (0 outside it, fading over its last 2 units). Four loads, no sampler.
+// fb/firelook checkpoint 2b: the fire's ARRIVAL FIELD (EffectsRenderer.FireFront.cs, FireField.cs), a window of cells round
+// the view in world xz (_SE_FrontRect: xy corner, z 1 / texel x, w 1 / texel z, 0 when not live; _SE_FrontInfo.xy its texels,
+// z the cells per texel): r the seconds to the front clamped to +-5 (burnt negative), g the front's heat, b the seconds since
+// it passed (negative ahead). Returns x the signed distance to the front (units, < 0 burnt), y the seconds since it passed, z
+// the heat, w how far the window covers (0 outside it, fading over its last 16 texels). Four loads, no sampler.
 TEXTURE2D(_SE_FrontTex);
 float4 _SE_FrontRect;
 float4 _SE_FrontInfo;
@@ -61,12 +61,39 @@ float4 SE_FireField(float3 wp)
     float2 n = _SE_FrontInfo.xy - 2;
     if (any(q < 0) || any(q > n)) return float4(9, -8, 0, 0);
     int2 c = (int2)floor(q); float2 f = q - c;
-    float2 a = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c, 0).rg, b = LOAD_TEXTURE2D_LOD(_SE_FrontTex, int2(c.x + 1, c.y), 0).rg;
-    float2 d = LOAD_TEXTURE2D_LOD(_SE_FrontTex, int2(c.x, c.y + 1), 0).rg, e = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c + 1, 0).rg;
-    float2 v = lerp(lerp(a, b, f.x), lerp(d, e, f.x), f.y);
+    float4 a = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c, 0), b = LOAD_TEXTURE2D_LOD(_SE_FrontTex, int2(c.x + 1, c.y), 0);
+    float4 d = LOAD_TEXTURE2D_LOD(_SE_FrontTex, int2(c.x, c.y + 1), 0), e = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c + 1, 0);
+    float4 v = lerp(lerp(a, b, f.x), lerp(d, e, f.x), f.y);
     float2 g = float2(lerp(b.x - a.x, e.x - d.x, f.y) * _SE_FrontRect.z, lerp(d.x - a.x, e.x - b.x, f.x) * _SE_FrontRect.w);
     float edge = min(min(q.x, q.y), min(n.x - q.x, n.y - q.y));
-    return float4(v.x / max(length(g), 1e-3), -v.x, v.y, saturate(edge / 16));
+    return float4(v.x / max(length(g), 1e-3), v.z, v.y, saturate(edge / 16));
+}
+// the same, smoothed: a quadratic B-spline over 3x3 texels on the time itself (nine loads), so the burn's edge, its bays and its
+// islands are curves wherever the times say little (a front held for minutes, an island), never the cells' stair steps
+float4 SE_FireFieldSmooth(float3 wp)
+{
+    if (_SE_FrontRect.w <= 0) return float4(9, -8, 0, 0);
+    float2 q = (wp.xz - _SE_FrontRect.xy) * _SE_FrontRect.zw - .5;
+    float2 n = _SE_FrontInfo.xy - 2;
+    if (any(q < 1) || any(q > n - 1)) return SE_FireField(wp);
+    int2 c = (int2)round(q); float2 t = q - c;
+    float2 w0 = .5 * (.5 - t) * (.5 - t), w1 = .75 - t * t, w2 = .5 * (.5 + t) * (.5 + t);
+    float2 d0 = t - .5, d1 = -2 * t, d2 = t + .5;
+    float4 v = 0; float2 g = 0;
+    [unroll] for (int j = -1; j <= 1; j++)
+    {
+        float wy = j < 0 ? w0.y : (j == 0 ? w1.y : w2.y), dy = j < 0 ? d0.y : (j == 0 ? d1.y : d2.y);
+        [unroll] for (int i = -1; i <= 1; i++)
+        {
+            float wx = i < 0 ? w0.x : (i == 0 ? w1.x : w2.x), dx = i < 0 ? d0.x : (i == 0 ? d1.x : d2.x);
+            float4 s = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c + int2(i, j), 0);
+            v += s * (wx * wy);
+            g += s.x * float2(dx * wy, wx * dy);
+        }
+    }
+    g *= _SE_FrontRect.zw;
+    float edge = min(min(q.x, q.y), min(n.x - q.x, n.y - q.y));
+    return float4(v.x / max(length(g), 1e-3), v.z, v.y, saturate(edge / 16));
 }
 // a tree's char (the fire texture's a) where the field covers: green until the front reaches it, charred over the ~35 s after;
 // back to the hex's own value minutes later (the burnt hex's snags)

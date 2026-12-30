@@ -30,13 +30,13 @@ namespace SE.Runtime.Effects
         public const float Cell = .125f, FMax = 8f;
         const int CS = 32, CS2 = CS * CS;
         /// <summary>The front's base speed (map units a second; hex centres are 1.73 apart).</summary>
-        public static float V0 = .052f;
+        public static float V0 = .058f;
         const float HoldRate = .03f;
         const byte None = 0, Ahead = 1, Burnt = 2, Never = 3;
 
         sealed class Chunk
         {
-            public readonly float[] Sched = new float[CS2], Clock = new float[CS2], Burn = new float[CS2], Rate = new float[CS2], Heat = new float[CS2];
+            public readonly float[] Sched = new float[CS2], Clock = new float[CS2], Burn = new float[CS2], Rate = new float[CS2], Heat = new float[CS2], HeatT = new float[CS2];
             public readonly byte[] St = new byte[CS2];
         }
 
@@ -122,12 +122,16 @@ namespace SE.Runtime.Effects
             return c == null ? FMax : FOf(c, K(i, j), t);
         }
 
-        float HeatAt(int i, int j)
+        float HeatAt(int i, int j, float t)
         {
             i = WrapI(i);
             var c = Get(i, j, false);
-            return c == null ? 0f : c.Heat[K(i, j)];
+            return c == null ? 0f : HeatOf(c, K(i, j), t);
         }
+
+        /// <summary>A cell's heat: a front cell's own; a burnt cell's what the front beside it last gave it, fading over ~3 s once
+        /// no front is beside it (a burnt-out seam or the rim of an island has no flames).</summary>
+        static float HeatOf(Chunk c, int k, float t) => c.St[k] == Burnt ? c.Heat[k] * math.saturate(1f - (t - c.HeatT[k] - .5f) / 3f) : c.Heat[k];
 
         /// <summary>The field at a map point, bilinear over the four cells round it: f, its gradient (per map unit, pointing
         /// toward the ground still to burn), the front's heat there; false if no corner has been reached or scheduled.</summary>
@@ -139,7 +143,7 @@ namespace SE.Runtime.Effects
             float f00 = FAt(i, j, t), f10 = FAt(i + 1, j, t), f01 = FAt(i, j + 1, t), f11 = FAt(i + 1, j + 1, t);
             f = math.lerp(math.lerp(f00, f10, fu), math.lerp(f01, f11, fu), fv);
             grad = new float2(math.lerp(f10 - f00, f11 - f01, fv) / hx, math.lerp(f01 - f00, f11 - f10, fu) / hz);
-            heat = math.lerp(math.lerp(HeatAt(i, j), HeatAt(i + 1, j), fu), math.lerp(HeatAt(i, j + 1), HeatAt(i + 1, j + 1), fu), fv);
+            heat = math.lerp(math.lerp(HeatAt(i, j, t), HeatAt(i + 1, j, t), fu), math.lerp(HeatAt(i, j + 1, t), HeatAt(i + 1, j + 1, t), fu), fv);
             float lo = math.min(math.min(f00, f10), math.min(f01, f11)), hi = math.max(math.max(f00, f10), math.max(f01, f11));
             straddles = lo < 0f && hi > 0f;
             return lo < FMax;
@@ -160,17 +164,25 @@ namespace SE.Runtime.Effects
 
         float LitK(int tile, float t) => tile < 0 || litAt[tile] < 0f ? 0f : math.smoothstep(0f, 1.5f, t - litAt[tile]);
 
+        /// <summary>The warp of the hexes' edges where the front waits for the server (map units): strong, at three scales, so a
+        /// waiting front meanders across a hex side, fingers into the next hex in places and stops short in others; never a
+        /// straight side or a 60-degree corner.</summary>
+        static float2 Warp(float x, float z)
+        {
+            var p = new float2(x, z);
+            return new float2(noise.snoise(p * .55f + 3.1f), noise.snoise(p * .55f - 7.7f)) * .48f
+                 + new float2(noise.snoise(p * 1.4f + 1.3f), noise.snoise(p * 1.4f + 5.9f)) * .24f
+                 + new float2(noise.snoise(p * 3.3f - 2.6f), noise.snoise(p * 3.3f + 8.4f)) * .09f;
+        }
         static float Profile(float sigma) => 1f - (1f - HoldRate) * math.smoothstep(-.22f, .06f, sigma);
 
         /// <summary>The clock's rate at a point: 1 in lit ground, slowing to a crawl over the last ~.2 unit before ground the
         /// server has not lit (its hex edges warped by noise at two scales, so a waiting front is ragged, never a straight hex
-        /// side), up to 2.3 in a hex lit long ago that the front has not crossed yet. tile: the warped point's hex; lit how lit
+        /// side), up to 2.1 in a hex lit long ago that the front has not crossed yet. tile: the warped point's hex; lit how lit
         /// it is; heatHex the hex whose blaze feeds the front there.</summary>
         float Rate(float x, float z, float t, out int tile, out float lit, out int heatHex)
         {
-            var p = new float2(x, z);
-            float2 w = new float2(noise.snoise(p * .6f + 3.1f), noise.snoise(p * .6f - 7.7f)) * .3f
-                     + new float2(noise.snoise(p * 2.1f + 1.3f), noise.snoise(p * 2.1f + 5.9f)) * .1f;
+            float2 w = Warp(x, z);
             float xw = x + w.x, zw = z + w.y;
             tile = grid.TileAt(xw, zw);
             heatHex = tile; lit = 0f;
@@ -187,7 +199,7 @@ namespace SE.Runtime.Effects
                 else if (e < toUnlit) toUnlit = e;
             }
             float r = math.lerp(Profile(toLit), Profile(-toUnlit), lit);
-            if (lit > 0f) r *= 1f + 1.3f * lit * math.smoothstep(25f, 45f, t - litAt[tile]);
+            if (lit > 0f) r *= 1f + 1.1f * lit * math.smoothstep(10f, 30f, t - litAt[tile]);
             return r;
         }
 
@@ -326,9 +338,7 @@ namespace SE.Runtime.Effects
         /// <summary>How far a point lies inside lit ground from the nearest edge facing unlit ground (warped as the rate's).</summary>
         float DistToUnlit(float x, float z, float t)
         {
-            var p = new float2(x, z);
-            float2 w = new float2(noise.snoise(p * .6f + 3.1f), noise.snoise(p * .6f - 7.7f)) * .3f
-                     + new float2(noise.snoise(p * 2.1f + 1.3f), noise.snoise(p * 2.1f + 5.9f)) * .1f;
+            float2 w = Warp(x, z);
             float xw = x + w.x, zw = z + w.y;
             int tile = grid.TileAt(xw, zw);
             if (tile < 0) return 0f;
@@ -371,7 +381,7 @@ namespace SE.Runtime.Effects
                 float hk = c.Heat[k];
                 hk += (target - hk) * math.saturate(dt * (target > hk ? 1f : .3f));
                 c.Heat[k] = hk;
-                PushHeat(i + 1, j, hk); PushHeat(i - 1, j, hk); PushHeat(i, j + 1, hk); PushHeat(i, j - 1, hk);
+                PushHeat(i + 1, j, hk, t); PushHeat(i - 1, j, hk, t); PushHeat(i, j + 1, hk, t); PushHeat(i, j - 1, hk, t);
                 c = Get(i, j, false);
                 if (c.Clock[k] >= c.Sched[k])
                 {
@@ -389,13 +399,13 @@ namespace SE.Runtime.Effects
             front.RemoveAt(last);
         }
 
-        void PushHeat(int i, int j, float h)
+        void PushHeat(int i, int j, float h, float t)
         {
             i = WrapI(i);
             var c = Get(i, j, false);
             if (c == null) return;
             int k = K(i, j);
-            if (c.St[k] == Burnt) c.Heat[k] = h;
+            if (c.St[k] == Burnt) { c.Heat[k] = h; c.HeatT[k] = t; }
         }
 
         static readonly int[] DI = { 1, -1, 0, 0, 1, 1, -1, -1 }, DJ = { 0, 0, 1, -1, 1, -1, 1, -1 };
@@ -404,7 +414,7 @@ namespace SE.Runtime.Effects
         /// burnt corner and the rest has its other corners on the way).</summary>
         void BurnCell(int i, int j, Chunk c, int k, float tb)
         {
-            c.St[k] = Burnt; c.Burn[k] = tb;
+            c.St[k] = Burnt; c.Burn[k] = tb; c.HeatT[k] = tb;
             float clock = c.Clock[k], rate = c.Rate[k], heat = c.Heat[k];
             for (int n = 0; n < 8; n++)
             {
@@ -474,29 +484,39 @@ namespace SE.Runtime.Effects
         /// <summary>The front cells (packed j * Columns + i): for the strips' spawn points.</summary>
         public List<int> Front => front;
 
-        /// <summary>Fill a window of the field (cell columns i0.., rows j0.. counting down from jTop, w x h texels) as half
-        /// pairs (f, heat), row 0 the window's lowest world z (map z descends up the rows).</summary>
-        public void FillWindow(ushort[] px, int i0, int jTop, int w, int h, float t, ushort emptyF, ushort zeroH)
+        /// <summary>The contour channel's clamp (seconds either side of the front): near the front the time to it, either side (5 s: about .3 unit),
+        /// so the edge falls between the cells where the times say; farther off (a front held for minutes, an island, ground
+        /// never reached) both sides read the same +-5, which the shader's smoothing turns into a curve, never the cells' steps.</summary>
+        public const float ContourClamp = 5f;
+
+        /// <summary>Fill a window of the field as half quads (contour: seconds to the front clamped to +-ContourClamp, burnt
+        /// negative; heat; age: seconds since the front passed, negative ahead; 0): w x h texels, each <paramref name="step"/>
+        /// cells apart (wider from higher up), from column i0 and from row jTop downward, row 0 the window's lowest world z (map z
+        /// descends up the rows).</summary>
+        public void FillWindow(ushort[] px, int i0, int jTop, int w, int h, int step, float t)
         {
+            ushort aheadC = UnityEngine.Mathf.FloatToHalf(ContourClamp), aheadA = UnityEngine.Mathf.FloatToHalf(-FMax), zero = UnityEngine.Mathf.FloatToHalf(0f);
             for (int r = 0; r < h; r++)
             {
-                int j = jTop - r, row = r * w * 2;
+                int j = jTop - r * step, row = r * w * 4;
                 for (int col = 0; col < w; col++)
                 {
-                    int iw = WrapI(i0 + col);
+                    int iw = WrapI(i0 + col * step), o = row + col * 4;
                     var c = Get(iw, j, false);
                     if (c == null)
                     {
                         // the rest of this chunk's row (up to the window's edge) is empty
-                        int run = (iw >= 0 && iw < nx) ? math.min(CS - (iw % CS), w - col) : 1;
-                        for (int e = 0; e < run; e++) { px[row + (col + e) * 2] = emptyF; px[row + (col + e) * 2 + 1] = zeroH; }
+                        int run = step == 1 && iw >= 0 && iw < nx ? math.min(CS - (iw % CS), w - col) : 1;
+                        for (int e = 0; e < run; e++, o += 4) { px[o] = aheadC; px[o + 1] = zero; px[o + 2] = aheadA; px[o + 3] = zero; }
                         col += run - 1;
                         continue;
                     }
                     int k = K(iw, j);
                     float f = FOf(c, k, t);
-                    px[row + col * 2] = UnityEngine.Mathf.FloatToHalf(math.max(f, -4000f));
-                    px[row + col * 2 + 1] = UnityEngine.Mathf.FloatToHalf(c.Heat[k]);
+                    px[o] = UnityEngine.Mathf.FloatToHalf(math.clamp(f, -ContourClamp, ContourClamp));
+                    px[o + 1] = UnityEngine.Mathf.FloatToHalf(HeatOf(c, k, t));
+                    px[o + 2] = UnityEngine.Mathf.FloatToHalf(math.max(-f, -4000f));
+                    px[o + 3] = zero;
                 }
             }
         }

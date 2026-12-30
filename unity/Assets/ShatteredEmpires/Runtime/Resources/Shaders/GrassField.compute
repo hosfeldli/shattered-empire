@@ -137,12 +137,38 @@ float4 SE_FireField(float2 xz)
     float2 n = _SE_FrontInfo.xy - 2;
     if (any(q < 0) || any(q > n)) return float4(9, -8, 0, 0);
     int2 c = (int2)floor(q); float2 f = q - c;
-    float2 a = _SE_FrontTex.Load(int3(c, 0)).rg, b = _SE_FrontTex.Load(int3(c.x + 1, c.y, 0)).rg;
-    float2 d = _SE_FrontTex.Load(int3(c.x, c.y + 1, 0)).rg, e = _SE_FrontTex.Load(int3(c + 1, 0)).rg;
-    float2 v = lerp(lerp(a, b, f.x), lerp(d, e, f.x), f.y);
+    float4 a = _SE_FrontTex.Load(int3(c, 0)), b = _SE_FrontTex.Load(int3(c.x + 1, c.y, 0));
+    float4 d = _SE_FrontTex.Load(int3(c.x, c.y + 1, 0)), e = _SE_FrontTex.Load(int3(c + 1, 0));
+    float4 v = lerp(lerp(a, b, f.x), lerp(d, e, f.x), f.y);
     float2 g = float2(lerp(b.x - a.x, e.x - d.x, f.y) * _SE_FrontRect.z, lerp(d.x - a.x, e.x - b.x, f.x) * _SE_FrontRect.w);
     float edge = min(min(q.x, q.y), min(n.x - q.x, n.y - q.y));
-    return float4(v.x / max(length(g), 1e-3), -v.x, v.y, saturate(edge / 16));
+    return float4(v.x / max(length(g), 1e-3), v.z, v.y, saturate(edge / 16));
+}
+// smoothed as Terrain.shader's SE_FireFieldSmooth (a quadratic B-spline over 3x3 texels on the time): curves, not cell steps
+float4 SE_FireFieldSmooth(float2 xz)
+{
+    if (_SE_FrontRect.w <= 0) return float4(9, -8, 0, 0);
+    float2 q = (xz - _SE_FrontRect.xy) * _SE_FrontRect.zw - .5;
+    float2 n = _SE_FrontInfo.xy - 2;
+    if (any(q < 1) || any(q > n - 1)) return SE_FireField(xz);
+    int2 c = (int2)round(q); float2 t = q - c;
+    float2 w0 = .5 * (.5 - t) * (.5 - t), w1 = .75 - t * t, w2 = .5 * (.5 + t) * (.5 + t);
+    float2 d0 = t - .5, d1 = -2 * t, d2 = t + .5;
+    float4 v = 0; float2 g = 0;
+    [unroll] for (int j = -1; j <= 1; j++)
+    {
+        float wy = j < 0 ? w0.y : (j == 0 ? w1.y : w2.y), dy = j < 0 ? d0.y : (j == 0 ? d1.y : d2.y);
+        [unroll] for (int i = -1; i <= 1; i++)
+        {
+            float wx = i < 0 ? w0.x : (i == 0 ? w1.x : w2.x), dx = i < 0 ? d0.x : (i == 0 ? d1.x : d2.x);
+            float4 s = _SE_FrontTex.Load(int3(c + int2(i, j), 0));
+            v += s * (wx * wy);
+            g += s.x * float2(dx * wy, wx * dy);
+        }
+    }
+    g *= _SE_FrontRect.zw;
+    float edge = min(min(q.x, q.y), min(n.x - q.x, n.y - q.y));
+    return float4(v.x / max(length(g), 1e-3), v.z, v.y, saturate(edge / 16));
 }
 
 [numthreads(8, 1, 1)]
@@ -342,9 +368,12 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         fringe = smoothstep(.03, .13, fireG.r + edgeN) * (1.0 - burnt) * (1.0 - apron);
         // checkpoint 2b: where the field covers, no blade behind the front or in its flames' foot (a hair ahead of the contour),
         // singed just ahead; the blaze no longer clears a whole burning hex before the front reaches it
-        float fdist = ffd.x + (an - .5) * .035;
+        // (smoothed and warped a little, as the ground's: the same edge; the singed rim ahead uneven in width, .1 to .3)
+        if (ffd.w > 0) ffd = SE_FireFieldSmooth(xz + (float2(SE_N(xz * 6.3 + 2.1), SE_N(xz * 6.3 - 4.4)) - .5) * .07);
+        float fdist = ffd.x + (an - .5) * .035 + (SE_NR(xz * 23.0 + 1.9) - .5) * .02;
+        float rimW = .06 + .2 * smoothstep(.25, .75, SE_N(xz * 1.6 + 7.3));
         burnt = lerp(burnt, smoothstep(.05, -.01, fdist) * (1.0 - apron), ffd.w);
-        fringe = lerp(fringe, (1 - smoothstep(.05, .25, fdist)) * (1.0 - burnt) * (1.0 - apron), ffd.w);
+        fringe = lerp(fringe, (1 - smoothstep(.03, .03 + rimW, fdist)) * (1.0 - burnt) * (1.0 - apron), ffd.w);
         fireG.g *= 1.0 - ffd.w;
         float fresh = smoothstep(.62, .92, fireG.r);
         fresh = lerp(fresh, lerp(1.0, fresh, smoothstep(120.0, 300.0, max(ffd.y, 0))), ffd.w);   // no shoots for minutes after the front
@@ -496,7 +525,7 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
     bcol = lerp(bcol, lum * float3(1.12, 1.02, .70), saturate(lieSnow * 4.0 + snowW * .30) * .6);   // dry stalks through the snow, a little straw in the cold sward
     bcol = lerp(bcol, bcol * float3(1.04, 1.08, .76) * lerp(.8, 1.15, clump), bio.z * .6);          // reeds
     bcol = lerp(bcol, lum * float3(1.15, 1.02, .66), bio.x * .7);                                   // desert tufts, sun bleached
-    bcol = lerp(bcol, bcol * float3(.60, .48, .34), fringe * .85);                                  // singed at the fire's edge
+    bcol = lerp(bcol, lerp(bcol * float3(.60, .48, .34), float3(.21, .15, .065), .45), fringe * .85);   // singed at the fire's edge (fb/firelook: yellow-brown)
     bcol = lerp(bcol, bcol * float3(.85, 1.05, .75), sprout * burnt);
     bcol = lerp(bcol, float3(.055, .046, .036) * lerp(.8, 1.3, clod), scorch * .7);
     bcol = lerp(bcol, bcol * float3(.92, .88, .74), M.g * .6);                                      // trodden lanes

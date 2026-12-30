@@ -470,6 +470,8 @@ namespace SE.Runtime.Effects
             float k0 = front ? 1f : .65f;
             if (ViewDistance > FarFireDistance)
             {
+                // checkpoint 2b: far out too the front's markers carry the flames (FireFront.cs), never a flame per hex
+                if (FieldOn && field.Any) return 1;
                 float far = math.saturate((ViewDistance - FarFireDistance) / 60f);
                 KeepFlame(tile * 8 + 7, BodyGround, new float3(p.x + (front ? fireOut[i].x * .2f : 0f), p.y, p.z + (front ? fireOut[i].y * .2f : 0f)),
                     .5f, (front ? .55f : .3f) * (.6f + .4f * level) * (1f + .4f * far), math.saturate(level * k0 + .15f));

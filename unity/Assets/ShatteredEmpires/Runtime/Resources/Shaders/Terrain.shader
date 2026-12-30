@@ -687,6 +687,7 @@ Shader "SE/Terrain"
                 // and natural, blended in from the soft one so there is no seam where the branch starts
                 half4 fireG = (half4)((SE_Fire(wp + float3(.6, 0, .35)) + SE_Fire(wp + float3(-.6, 0, -.35)) + SE_Fire(wp + float3(-.35, 0, .6)) + SE_Fire(wp + float3(.35, 0, -.6))) * .25);
                 float4 ffd = SE_FireField(wp);   // fb/firelook checkpoint 2b: the arrival field (its window round the view)
+                half3 dbgBurn = 0;   // the debug overlay's (hex burn, field burn, cover)
                 UNITY_BRANCH if (fireG.r + fireG.g + fireG.b > .004h || (ffd.w > 0 && ffd.x < .4))
                 {
                     float2 fw = float2(SE_Noise(wp.xz * .9 + 1.7), SE_Noise(wp.xz * .9 - 3.1)) - .5;
@@ -702,16 +703,22 @@ Shader "SE/Terrain"
                     half fringe = smoothstep(.03h, .13h, fireG.r + edgeN) * (1.0h - burnt) * (1.0h - apron);
                     // fb/firelook checkpoint 2b: where the arrival field covers, the burn ends at the front's own contour (ragged a
                     // little by fine noise), singed just ahead of it; its age says how fresh the ash is
+                    // (the coordinator: "the burnt edge is blocky ... the field's texel grid showing"): smoothed on the time itself (a
+                    // B-spline, SECommon) and warped a little per pixel, so the edge, its bays and islands are natural curves
+                    UNITY_BRANCH if (ffd.w > 0) ffd = SE_FireFieldSmooth(wp + float3(SE_Noise(wp.xz * 6.3 + 2.1) - .5, 0, SE_Noise(wp.xz * 6.3 - 4.4) - .5) * .07);
                     half cover = (half)ffd.w;
-                    float fdist = ffd.x + (fine - .5h) * .025 + (an - .5h) * .035;
+                    float fdist = ffd.x + (fine - .5h) * .025 + (an - .5h) * .035 + ((half)SE_NoiseRound(wp.xz * 23.0 + 1.9) - .5h) * .02;
                     half ageF = (half)max(ffd.y, 0);
                     UNITY_BRANCH if (cover > .001h)
                     {
-                        half burntF = (half)smoothstep(.012, -.012, fdist) * (1.0h - apron);
-                        half fringeF = (half)(1 - smoothstep(0, .2, fdist)) * (1.0h - burntF) * (1.0h - apron) * .75h;
+                        // into the black over a short, uneven run (not a cut), and a narrow singed rim ahead, .06 to .26 wide
+                        half burntF = (half)smoothstep(.02, -.03 - .05 * an, fdist) * (1.0h - apron);
+                        half rimW = .06h + .2h * smoothstep(.25h, .75h, (half)SE_Noise(wp.xz * 1.6 + 7.3));
+                        half fringeF = (half)(1 - smoothstep(0, rimW, fdist)) * (1.0h - burntF) * (1.0h - apron) * .8h;
+                        dbgBurn = half3(burnt, burntF, cover);
                         burnt = lerp(burnt, burntF, cover); fringe = lerp(fringe, fringeF, cover);
                     }
-                    albedo = lerp(albedo, albedo * half3(.56h, .51h, .45h), fringe * .85h);   // fb/firelook: singed grey-brown, not orange
+                    albedo = lerp(albedo, lerp(albedo * half3(.56h, .51h, .45h), half3(.25h, .185h, .085h), .45h), fringe * .85h);   // fb/firelook: singed yellow-brown, not orange
                     // fresh: charcoal-black patches and grey-white ash drifts; cooling with age to a dull grey-brown, and in
                     // the scrub stage the first green shoots through it
                     half fresh = smoothstep(.62h, .92h, fireG.r);
@@ -731,6 +738,7 @@ Shader "SE/Terrain"
                     half sprout = (1.0h - fresh) * smoothstep(.56h, .74h, fine * .55h + (1.0h - an) * .45h);
                     ashCol = lerp(ashCol, albedo * half3(.85h, 1.05h, .75h), sprout * .65h);
                     albedo = lerp(albedo, ashCol * lerp(.8h, 1.2h, clod), burnt * .95h);
+                    albedo = lerp(albedo, half3(.13h, .09h, .045h), burnt * (1.0h - burnt) * 1.6h);   // the half-burnt rim: scorched brown, not grey-green
                     half litterK = smoothstep(.05h, .5h, fireG.b) * (1.0h - apron) * smoothstep(.42h, .7h, an);
                     albedo = lerp(albedo, earth * half3(.42h, .39h, .35h) * lerp(.7h, 1.2h, clod), litterK * .55h);   // fb/firelook: dark litter
                     // embers (g: the blaze only): dark fissures in the char and a few small coals under a live blaze
@@ -917,6 +925,7 @@ Shader "SE/Terrain"
                     float hn = max(abs(o.x), max(abs(o.x * .5 - o.y * .8660254), abs(o.x * .5 + o.y * .8660254)));
                     float lw = max(fwidth(hn) * 1.5, .006);
                     color = lerp(color, half3(.1h, .95h, 1.0h), (half)smoothstep(.866 - lw, .866, hn) * .85h);
+                    if (_SE_DebugHexGrid > 1.5) color = half3(dbgBurn.x, dbgBurn.y, dbgBurn.z * .5h) * .6h + (half)smoothstep(.866 - lw, .866, hn) * .3h;   // 2: red the hexes' burn, green the field's, blue its cover
                 }
                 // cloud shadows: applied to the sun inside SE_Shade (weather fix 2026-12-13), so decals, units and buildings share them
 

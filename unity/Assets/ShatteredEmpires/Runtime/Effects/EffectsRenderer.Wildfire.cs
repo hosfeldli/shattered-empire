@@ -268,6 +268,7 @@ namespace SE.Runtime.Effects
                 fireLightAt[at] = new float4(p.x, GroundOr(p), p.z, fireLevel[i]);
                 if (fireLightCount < FireLightCount) fireLightCount++;
             }
+            PlaceFireLightsOnFront();   // fb/firelook checkpoint 2b (FireFront.cs)
         }
 
         /// <summary>This frame's fire lights as candidates (EffectsRenderer.Lights.cs FlushLights): up among the flames so
