@@ -84,6 +84,10 @@ for (const biome of biomes) {
   // --scenario=tidewalls a ~70 s camera run of the Black Tide breaking on your reinforced wall (for a recording, no stills)
   // fb/forestdrive (2026-12-29; server devForestDriveScenario.js, client GameBootstrap.ForestDriveShots.cs): --scenario=forest a tank column through a wood, then the wood worn by a long match
   if (arg('scenario', '') === 'forest') args.push('-battle', 'fbforest');
+  // fb/infantryanim (2026-12-29; server devInfantryScenario.js, client GameBootstrap.InfantryShots.cs): --scenario=infantry squads flinching,
+  // kneeling, going prone and digging in close up, the foot-marks lane (a squad, the repair drone team, an IFV) on grass, mud and snow, day
+  // and night (~4 min); add --perf-off=infantryanim,footmarks for the before frames
+  if (arg('scenario', '') === 'infantry') args.push('-battle', 'fbinfantry');
   // fb/groundfix (2026-12-29; server devGroundFixScenario.js, client GameBootstrap.GroundFixShots.cs): --scenario=crater tanks in shell craters
   // by the base walls (court, yard, gate, approach road, open ground) close and tactical; add --perf-off=groundfix for the before frames
   if (arg('scenario', '') === 'crater') args.push('-battle', 'fbcrater');
@@ -131,6 +135,10 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'aircombat') args.push('-battle', 'fbaircombat', '-fb-only', 'aircombat');
   // --scenario=airflight (airflight, 2026-12-29): dogfights, a fighter jet on helicopters, the Warthog's gun run, SAM detonations and shoot-downs ('fbairflight'; -fb-tour <s> per follow)
   if (arg('scenario', '') === 'airflight') args.push('-battle', 'fbairflight', '-fb-only', 'airflight');
+  // --scenario=bombrun (fb/bombchevron, 2026-12-29): two bombers' planned runs beside the Black Tide's gate lane (flat ground, a slope) at
+  // close / combat / middle / far zoom, by night, real-speed clips and FPS lines ('fbbombrun' on Hollow Vale; --map-id=citadel_hill for a
+  // second place, any Blight lane map works). Before: --perf-off=bombchevron
+  if (arg('scenario', '') === 'bombrun') args.push('-battle', 'fbbombrun', '-objective', 'horde', '-map-id', arg('map-id', 'hollow_vale'), '-fb-only', 'bombrun');
   if (arg('scenario', '') === 'arty') args.push('-battle', 'fbarty', '-fb-only', 'arty');
   // --scenario=upgrades (fb/upgrade1, 2026-12-28): upgraded units under fire ('fbupgrades'): the line's kit, reactive tiles and
   // active protection, smoke screens, a star shell, the headquarters' and the barracks' wheels (group 'upgrades', about 1.5 minutes)

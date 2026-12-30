@@ -307,6 +307,14 @@ namespace SE.Runtime
         /// <summary>fb/grassgpu (2026-12-29), -perf-off grassgpu: the old instanced tuft cards instead of the GPU blade field
         /// (Rendering/GrassField.cs); grasstrample: the blade field without its trample buffer (troops and vehicles no longer flatten it).</summary>
         public static bool OffGrassGpu, OffGrassTrample;
+        /// <summary>fb/bombchevron (2026-12-29), -perf-off bombchevron: a selected bomber's planned run drawn the old way (thin dashed lines,
+        /// a dashed footprint box and a dot per bomb) instead of the Tide lanes' gradient chevrons (Commander.AirWing.cs BombRunMark).</summary>
+        public static bool OffBombChevron;
+        /// <summary>fb/infantryanim (2026-12-29), -perf-off infantryanim: the old infantry motion (a squad-wide flinch on any hit, the
+        /// old stance transitions, kneeling men upright on slopes, the simple figures sunk into the ground to kneel) and the old
+        /// dig-in marks; foxholes: only the dig-in marks go back (flat pit decals and a thin scrape line at a hashed heading, the
+        /// men not in their holes); footmarks: squads trample a line of ground marks again and the IFVs leave none (the old rule).</summary>
+        public static bool OffInfantryAnim, OffFoxholes, OffFootMarks;
 
         public static void ParseOff(string list)
         {
@@ -468,6 +476,10 @@ namespace SE.Runtime
                 if (k == "broadleaf") OffBroadleaf = true;
                 if (k == "grassgpu") OffGrassGpu = true;
                 if (k == "grassgpu" || k == "grasstrample") OffGrassTrample = true;
+                if (k == "bombchevron") OffBombChevron = true;
+                if (k == "infantryanim") OffInfantryAnim = true;
+                if (k == "infantryanim" || k == "foxholes") OffFoxholes = true;
+                if (k == "footmarks") OffFootMarks = true;
             }
         }
 
@@ -479,7 +491,7 @@ namespace SE.Runtime
             + (OffFireGrade ? "firegrade," : "") + (OffFlameFlow ? "flameflow," : "") + (OffFireSmoke6 ? "firesmoke6," : "") + (OffBurnFront ? "burnfront," : "") + (OffCrownBurn ? "crownburn," : "") + (OffFireLightMap ? "firelightmap," : "") + (OffBurnStages ? "burnstages," : "") + (OffFireFar ? "firefar," : "") + (OffBurnDeath ? "burndeath," : "") + (OffFlameSpread ? "flamespread," : "") + (OffFlameProc ? "flameproc," : "") + (OffFlameTongue ? "flametongue," : "") + (OffFireVolume ? "firevolume," : "") + (OffFireBody ? "firebody," : "") + (OffFireSheet ? "firesheet," : "") + (OffFireShape ? "fireshape," : "") + (OffFireStrip ? "firestrip," : "") + (OffFireField ? "firefield," : "")
             + (OffBldSeats ? "bldseats," : "") + (OffBldSurface ? "bldsurface," : "") + (OffVehFire2 ? "vehfire2," : "")
             + (OffBldInterior ? "bldinterior," : "") + (OffCollapse2 ? "collapse2," : "") + (OffFlameJet2 ? "flamejet2," : "") + (OffNapalm2 ? "napalm2," : "") + (OffBldLight ? "bldlight," : "") +
-            (OffImpostors ? "impostors," : "") + (OffTreeFade ? "treefade," : "") + (OffCanopyShade ? "canopyshade," : "") + (OffTreeShape ? "treeshape," : "") + (OffTreePush ? "treepush," : "") + (OffXray ? "xray," : "") + (OffCanopyCut ? "canopycut," : "") + (OffWornTracks ? "worntracks," : "") + (OffTreeFell ? "treefell," : "") + (OffTideCrowd ? "tidecrowd," : "") + (OffTideDust ? "tidedust," : "") + (OffTideCollide ? "tidecollide," : "") + (OffTideGpu ? "tidegpu," : "") + (OffTideFlock ? "tideflock," : "") + (OffStrainRing ? "strainring," : "") + (OffGroundFix ? "groundfix," : "") + (OffTrackLine ? "trackline," : "") + (OffJetFlight ? "jetflight," : "") + (OffGunNose ? "gunnose," : "") + (OffAirBlast ? "airblast," : "") + (OffBroadleaf ? "broadleaf," : "") + (OffGrassGpu ? "grassgpu," : "") + (OffGrassTrample ? "grasstrample," : "");
+            (OffImpostors ? "impostors," : "") + (OffTreeFade ? "treefade," : "") + (OffCanopyShade ? "canopyshade," : "") + (OffTreeShape ? "treeshape," : "") + (OffTreePush ? "treepush," : "") + (OffXray ? "xray," : "") + (OffCanopyCut ? "canopycut," : "") + (OffWornTracks ? "worntracks," : "") + (OffTreeFell ? "treefell," : "") + (OffTideCrowd ? "tidecrowd," : "") + (OffTideDust ? "tidedust," : "") + (OffTideCollide ? "tidecollide," : "") + (OffTideGpu ? "tidegpu," : "") + (OffTideFlock ? "tideflock," : "") + (OffStrainRing ? "strainring," : "") + (OffGroundFix ? "groundfix," : "") + (OffTrackLine ? "trackline," : "") + (OffJetFlight ? "jetflight," : "") + (OffGunNose ? "gunnose," : "") + (OffAirBlast ? "airblast," : "") + (OffBroadleaf ? "broadleaf," : "") + (OffGrassGpu ? "grassgpu," : "") + (OffGrassTrample ? "grasstrample," : "") + (OffBombChevron ? "bombchevron," : "") + (OffInfantryAnim ? "infantryanim," : "") + (OffFoxholes ? "foxholes," : "") + (OffFootMarks ? "footmarks," : "");
 
         public static void Parse(string list)
         {

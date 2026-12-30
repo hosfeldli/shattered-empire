@@ -118,6 +118,12 @@ PORT = ((-.06, -.02, -.07), (-.25, .2, .62))       # running: muzzle up, across 
 AIM = (Z3, Z3)
 SLUNG = ((-.09, -.07, -.22), (-1.1, .1, .3))       # weapon hanging low (throwing, cowering hands free)
 KNEEL_L, KNEEL_R, TOE_DOWN = (0, .14, 0), (0, -.22, .05), (-1.15, 0, 0)
+# fb/infantryanim (2026-12-29, user: the kneel 'looks so horrible'): a real one-knee kneel, solved on this rig (hip joint .462,
+# thigh .205, shin .201, ankle-to-toe .121). The hips sit low and a little back, the weight on the rear leg; the rear knee is ON
+# the ground (joint ~.025, the kneecap touching), its shin runs back and up to the heel, the boot stood on its toes at ~70 deg;
+# the front shin stands upright over a flat front foot, its thigh rising a little to the knee. (The old kneel's rear knee
+# floated ~.05 above the ground and its front foot sat behind the front knee.) The deaths keep KNEEL_L / KNEEL_R.
+KNEEL_HIPS, KNEEL_FL, KNEEL_FR, KNEEL_TOE = (0, -.235, .06), (0, .14, 0), (0, -.2, .066), (-.9, 0, 0)
 ANIMATED = ('root', 'hips', 'chest', 'head', 'weapon', 'foot_ik.L', 'foot_ik.R', 'grip.L', 'grip.R')
 PRONE_TILT = -1.45                                   # root pitch lying face down (rest is upright)
 
@@ -152,7 +158,7 @@ def sin(t): return math.sin(t * math.tau)
 STAND = P(chest=(-.03, 0, 0), fl=((-.012, .015, 0), Z3), fr=((.012, -.02, 0), Z3))
 # cheek on the stock: the head pitched down over the sight (2026-12-12; it stood upright above a chest-high rifle)
 AIMP = P(hips=((0, -.025, 0), Z3), chest=(-.05, 0, 0), head=(.38, -.06, 0), weapon=AIM, fl=((-.03, .1, 0), Z3), fr=((.02, -.09, 0), Z3))
-KNEELP = P(hips=((0, -.19, 0), Z3), chest=(-.08, 0, 0), head=(.38, -.06, 0), weapon=AIM, fl=(KNEEL_L, Z3), fr=(KNEEL_R, TOE_DOWN))
+KNEELP = P(hips=(KNEEL_HIPS, Z3), chest=(-.11, 0, 0), head=(.4, -.04, 0), weapon=AIM, fl=(KNEEL_FL, Z3), fr=(KNEEL_FR, KNEEL_TOE))
 # face down, centred on the figure's place, chest propped on the elbows and the rifle levelled (weapon pitch cancels the body's)
 PRONEP = P(root=((0, -.45, .09), (PRONE_TILT, 0, 0)), chest=(.5, 0, 0), head=(.42, 0, 0), weapon=((0, .02, -.02), (.93, 0, 0)),
            fl=((-.045, 0, 0), (.35, 0, -.2)), fr=((.06, 0, .03), (.35, 0, .25)))
@@ -274,7 +280,12 @@ def animate(arm):
     clip('aim', 40, True, stance_loop(AIMP, 40))
     clip('fire', 8, False, fire(AIMP))
     clip('reload', 66, False, reload(AIMP, 66, STAND_LOWER))
-    clip('kneel', 40, True, stance_loop(KNEELP, 40, .8))
+    # fb/infantryanim: the kneel breathes and shifts its weight a little (the feet stay planted: their targets are on the root)
+    def kneel_loop(t):
+        p = add(KNEELP, weapon=((sin(t) * .005, 0, math.sin(t * 2 * math.tau) * .0035), (sin(t) * .008, 0, math.cos(t * math.tau) * .01)),
+                chest=(Z3, (math.sin(t * 2 * math.tau) * .008, sin(t) * .01, 0)))
+        return add(p, hips=((sin(t) * .003, -.003 * (1 - math.cos(t * 2 * math.tau)), 0), (0, 0, sin(t) * .01)))
+    clip('kneel', 40, True, keyed(40, kneel_loop, 5))
     clip('kneel_fire', 8, False, fire(KNEELP))
     clip('kneel_reload', 66, False, reload(KNEELP, 66, STAND_LOWER))
     clip('prone', 60, True, stance_loop(PRONEP, 60, .5))
@@ -287,13 +298,28 @@ def animate(arm):
             p = mix(a, b, ease(t))
             return extra(p, t) if extra else p
         return keyed(frames, fn, 2)
-    # anticipation: the hips drop first, the knee lands, then the shoulders settle
-    clip('to_kneel', 12, False, transition(AIMP, KNEELP, 12, lambda p, t: add(p, hips=((0, -.03 * math.sin(t * math.pi), 0), Z3))))
-    clip('from_kneel', 12, False, transition(KNEELP, AIMP, 12, lambda p, t: add(p, chest=(Z3, (-.08 * math.sin(t * math.pi), 0, 0)))))
+    # fb/infantryanim (2026-12-29, user: 'there is no transition animation between stances'): stepped transitions, not a
+    # straight mix (whose feet slid). Down: the front foot steps forward, the weight goes onto it, the rear foot reaches back
+    # onto its toes, the knee lands with a little give and the shoulders settle; the rifle stays up, dipping as the knee lands.
+    # Up: lean in, drive up off the front leg, the rear foot pivots on its toes and steps through, the front foot draws back.
+    def stand_feet(p, fl, fr, rr=Z3, rl=Z3): return put(p, fl=(fl, rl), fr=(fr, rr))
+    clip('to_kneel', 20, False, sequence([(0, AIMP),
+        (4, stand_feet(add(AIMP, hips=((0, -.03, .012), Z3), chest=(Z3, (-.03, 0, 0))), (-.015, .125, .03), (.014, -.11, .008), (-.2, 0, 0))),
+        (7, stand_feet(add(AIMP, hips=((0, -.08, .03), Z3), chest=(Z3, (-.05, 0, 0))), KNEEL_FL, (.008, -.16, .04), (-.55, 0, 0))),
+        (11, add(KNEELP, hips=((0, .07, -.012), Z3), chest=(Z3, (.03, 0, 0)), weapon=(Z3, (-.03, 0, 0)))),
+        (14, add(KNEELP, hips=((0, -.006, .002), Z3), chest=(Z3, (-.045, 0, 0)), weapon=((0, 0, -.006), (-.05, 0, 0)))),
+        (17, add(KNEELP, hips=((0, .004, 0), Z3), chest=(Z3, (.012, 0, 0)))), (20, KNEELP)]))
+    clip('from_kneel', 18, False, sequence([(0, KNEELP),
+        (3, add(KNEELP, hips=((0, .01, -.012), Z3), chest=(Z3, (-.1, 0, 0)), weapon=(Z3, (-.03, 0, 0)))),
+        (7, put(add(KNEELP, hips=((0, .1, -.035), Z3), chest=(Z3, (-.06, 0, 0))), fr=((0, -.19, .055), (-.75, 0, 0)))),
+        (10, stand_feet(add(AIMP, hips=((0, -.05, .015), Z3), chest=(Z3, (-.04, 0, 0))), KNEEL_FL, (.012, -.14, .035), (-.3, 0, 0))),
+        (13, stand_feet(add(AIMP, hips=((0, -.012, .004), Z3)), (-.015, .12, .025), (.02, -.09, 0))),
+        (15, add(AIMP, hips=((0, .004, 0), Z3))), (18, AIMP)]))
     HANDS_DOWN = add(KNEELP, chest=(Z3, (-.55, 0, 0)), head=(Z3, (.35, 0, 0)), weapon=((0, .05, -.1), (-.3, 0, 0)))
     clip('to_prone', 20, False, sequence([(0, AIMP), (4, mix(AIMP, KNEELP, .6)), (8, HANDS_DOWN),
                                           (13, mix(HANDS_DOWN, PRONEP, .6)), (17, add(PRONEP, root=((0, 0, .015), Z3))), (20, PRONEP)]))
-    PUSH_UP = P(root=((0, -.3, .2), (-1.0, 0, 0)), hips=((0, -.05, 0), Z3), chest=(.6, 0, 0), head=(.3, 0, 0), weapon=((0, .03, -.05), (.4, 0, 0)),
+    # fb/infantryanim: on the ground (it hovered ~.1 above it: no point of the body touched down)
+    PUSH_UP = P(root=((0, -.3, .095), (-1.0, 0, 0)), hips=((0, -.05, 0), Z3), chest=(.6, 0, 0), head=(.3, 0, 0), weapon=((0, .03, -.05), (.4, 0, 0)),
                 fl=((-.04, .05, 0), (.4, 0, 0)), fr=((.06, -.02, .12), (.2, 0, 0)))
     clip('from_prone', 24, False, sequence([(0, PRONEP), (6, PUSH_UP), (12, mix(PUSH_UP, KNEELP, .7)), (17, KNEELP), (24, AIMP)]))
     # hit the dirt: a step and lunge forward, the body airborne for an instant, landing on the elbows in the prone pose
@@ -341,8 +367,8 @@ def animate(arm):
     clip('hop', 16, False, hop)
     def deploy(t):
         w = math.sin(t * math.tau)
-        return P(hips=((0, -.2, 0), Z3), chest=(-.5 + w * .05, 0, 0), head=(.32 + w * .04, .05, 0),
-                 weapon=((-.03, -.04 + w * .01, -.12 + w * .025), (.9 + w * .12, 0, .22)), fl=(KNEEL_L, Z3), fr=(KNEEL_R, TOE_DOWN))
+        return P(hips=(KNEEL_HIPS, Z3), chest=(-.5 + w * .05, 0, 0), head=(.32 + w * .04, .05, 0),
+                 weapon=((-.03, -.04 + w * .01, -.12 + w * .025), (.9 + w * .12, 0, .22)), fl=(KNEEL_FL, Z3), fr=(KNEEL_FR, KNEEL_TOE))
     clip('deploy', 48, True, keyed(48, deploy, 6))
 
     # --- deaths (each ends lying still and holds; the renderer keeps the last frame)
@@ -377,7 +403,7 @@ def animate(arm):
     KSLUMP = P(root=((.12, 0, .07), (0, 1.35, .3)), hips=((0, -.15, 0), Z3), chest=(-.35, .1, .1), head=(-.3, .2, .4),
                weapon=((.05, .04, -.12), (-.6, .5, 1.1)), fl=(KNEEL_L, Z3), fr=(KNEEL_R, TOE_DOWN))
     clip('die_kneel', 36, False, sequence([(0, KNEELP), (3, add(KNEELP, chest=(Z3, (.2, .1, 0)), head=(Z3, (.25, 0, 0)))),
-                                           (12, P(hips=((0, -.24, 0), Z3), chest=(-.6, .1, .15), head=(-.45, .1, .2), weapon=((-.04, -.04, -.18), (-.9, .1, .5)), fl=(KNEEL_L, Z3), fr=(KNEEL_R, TOE_DOWN))),
+                                           (12, P(hips=((0, -.245, .05), Z3), chest=(-.6, .1, .15), head=(-.45, .1, .2), weapon=((-.04, -.04, -.18), (-.9, .1, .5)), fl=(KNEEL_FL, Z3), fr=(KNEEL_FR, KNEEL_TOE))),
                                            (22, add(KSLUMP, root=((0, 0, .02), Z3))), (28, KSLUMP), (36, KSLUMP)]))
     PDEAD = add(PRONEP, chest=(Z3, (-.45, .1, 0)), head=(Z3, (-.6, .7, 0)), weapon=((.02, .04, -.03), (-.6, .3, .6)), gl=(-.03, -.04, -.04))
     clip('die_prone', 30, False, sequence([(0, PRONEP), (2, add(PRONEP, root=((0, 0, .025), Z3), chest=(Z3, (.15, 0, 0)), head=(Z3, (.2, 0, 0)))),
@@ -482,6 +508,30 @@ def animate(arm):
                  weapon=((UP[0][0], UP[0][1] * w, UP[0][2] * w - .05), (UP[1][0] * w, .08 * sin(t), UP[1][2])),
                  fl=((-.012, .02, .01 * hop), Z3), fr=((.012, -.02, .01 * hop), Z3))
     clip('cheer', 48, True, keyed(48, cheer, 2))
+
+    # fb/infantryanim (2026-12-29): appended after the cheer, so every earlier clip keeps its frames.
+    # kneel <-> prone without standing up (to_prone starts and from_prone ends standing: a pop up from a kneel)
+    clip('kneel_to_prone', 22, False, sequence([(0, KNEELP), (5, add(KNEELP, chest=(Z3, (-.25, 0, 0)), head=(Z3, (.12, 0, 0)), weapon=((0, .02, -.04), (-.12, 0, 0)))),
+        (9, HANDS_DOWN), (14, mix(HANDS_DOWN, PRONEP, .6)), (18, add(PRONEP, root=((0, 0, .014), Z3))), (22, PRONEP)]))
+    clip('prone_to_kneel', 22, False, sequence([(0, PRONEP), (6, PUSH_UP), (12, mix(PUSH_UP, KNEELP, .7)),
+        (17, add(KNEELP, hips=((0, -.012, .004), Z3), chest=(Z3, (-.04, 0, 0)))), (22, KNEELP)]))
+    # hit and survives (user: 'the damage flinch looks so horrible'): upper-body layers built on the stance each is played over,
+    # so the torso never jumps to another stance's height (the old flinch stood up from a kneel or from prone). A short jolt
+    # away from the hit, the head and rifle knocked off line, recovery with a small overshoot; the runtime picks one per
+    # man, delays and weights it by the damage. a / b: aiming, twisted to the right / left; low: at ease or walking (low ready).
+    def jolt(base, back, twist, roll, head, muzzle, k=1.):
+        return sequence([(0, base),
+            (2, add(base, chest=(Z3, (back * k, twist * k, roll * k)), head=(Z3, (head * k, twist * 1.2 * k, 0)), weapon=((0, -.012 * k, .012 * k), (muzzle * k, twist * .5 * k, -roll * k)))),
+            (5, add(base, chest=(Z3, (back * .45 * k, twist * .5 * k, roll * .4 * k)), head=(Z3, (head * .4 * k, twist * .6 * k, 0)), weapon=(Z3, (muzzle * .4 * k, twist * .2 * k, 0)))),
+            (9, add(base, chest=(Z3, (-back * .12 * k, -twist * .1 * k, 0)), head=(Z3, (-head * .1 * k, 0, 0)))), (15, base)])
+    clip('flinch_a', 15, False, jolt(AIMP, .17, .13, -.05, .2, .2))
+    clip('flinch_b', 15, False, jolt(AIMP, .14, -.15, .06, .16, .16))
+    clip('flinch_low', 15, False, jolt(STAND, .16, .11, -.05, .22, .12))
+    clip('flinch_kneel', 15, False, jolt(KNEELP, .13, .1, -.04, .16, .16))
+    clip('flinch_prone', 15, False, sequence([(0, PRONEP),
+        (2, add(PRONEP, chest=(Z3, (-.12, .07, 0)), head=(Z3, (-.2, .12, 0)), weapon=((0, 0, -.006), (-.14, .04, 0)))),
+        (5, add(PRONEP, chest=(Z3, (-.05, .03, 0)), head=(Z3, (-.08, .05, 0)), weapon=(Z3, (-.05, 0, 0)))),
+        (9, add(PRONEP, chest=(Z3, (.015, 0, 0)))), (15, PRONEP)]))
 
     for fc in action_fcurves(arm):
         for kp in fc.keyframe_points:
