@@ -34,17 +34,23 @@ centres' heights; removed before commit): the same opaque glowing orange slabs, 
 
 ### 2–5. The new run (Session/Commander.AirWing.cs BombRunMark / RunTiles / BombLanes / RunLaneTexture)
 - One instanced batch on **SE/GroundDecal** (the Tide lanes' shader: lit like the ground, soft alpha, pulled toward the eye,
-  no shadows cast or received, as the Tide's lanes), its own small chevron texture (128², generated once): one soft-edged
-  chevron with a rounded tip, pointing down the run, its arms fading out at the lane's sides, and **nothing between the
-  chevrons** — no tinted band (a first version had a faint band under the chevrons; even at 4 % opacity the orange over
+  no shadows cast), its own chevron texture (256², generated once), one chevron per tile, each with **its own gradient**: a
+  crisp bright leading edge (the front, a rounded tip pointing down the run) fading softly to nothing behind it, the arms
+  fading toward their ends at the lane's sides (distances measured square to the edge in world proportions, so the arms'
+  edge is as crisp as the tip's), and **nothing between the chevrons** — no tinted band (a first version had a faint band under the chevrons; even at 4 % opacity the orange over
   green grass read as a brown strip, so it went). The texture's mips are built to keep the strokes' coverage (each level
   leans to the brightest of the four texels under it), so from far out the chevrons stay bold strokes instead of averaging
   away into the grass.
 - **One chevron per tile**, tiles evenly spaced in world units: approach lane .8 wide with chevrons .6 apart, ending exactly
   at the release point; the stick's footprint a blast wide (1.56, the server's bomb radius .78 × 2) from the release point to
   the far edge of the last bomb's blast; then 4 egress chevrons fading out.
-- **Gradient**: the approach brightens from 6 % to 70 % toward the release point (eased), the stick is brightest at the
-  release point and stays strong over the target, the egress fades from 50 % to 4 %. Peak opacity is .6 × the order
+- **Drawn under shrubs, trees and hulls**: the batch's queue is Geometry-1, right after the ground's own marks (worn tracks,
+  craters, scorch) and before units (Geometry) and vegetation (AlphaTest), so whatever stands on the run is drawn over the
+  paint. At the Tide lanes' queue (2460, the first version) the decal, lifted .025 and pulled toward the eye, tinted every
+  shrub or hull lower than that lift. The Tide's gate lanes still do (one flat quad at the centre's height + .02, queue
+  2460: low shrubs in a lane are painted amber, and on a slope the quad floats or sinks) — not changed here.
+- **Gradient along the run**: the approach brightens from 6 % to 70 % toward the release point (eased), the stick is brightest at the
+  release point and stays strong over the target, the egress fades from 50 % to 4 %. Peak opacity is .75 × the order
   colour's alpha (up to 1.35 × that from far out, zoom 14 → 45, where the run is small on screen), in the player's own
   air-order (strike) colour, not Tide amber/red.
 - **Follows the ground with no steps or gaps**: each tile is an affine quad (InstanceData rows) whose two ends lie on the
