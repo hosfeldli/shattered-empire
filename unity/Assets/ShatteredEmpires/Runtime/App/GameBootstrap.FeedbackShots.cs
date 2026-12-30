@@ -1822,6 +1822,7 @@ namespace SE.Runtime.App
                         if (!Standing(Id(role))) continue;
                         var bp = At(role);
                         Cam(bp, 2.2f, 200f, 30f); yield return Settle(1.5f); Cam(bp, 2.2f, 200f, 30f); yield return Shot("bf_" + role + "_close_" + tod);
+                        Cam(bp, 3.5f, 200f, -1f); yield return Settle(1f); yield return Shot("bf_" + role + "_combat_" + tod);   // (the combat zoom)
                         Cam(bp, 5.5f, 200f, -1f); yield return Settle(1f); yield return Shot("bf_" + role + "_mid_" + tod);
                     }
                     var b3 = At("band3");

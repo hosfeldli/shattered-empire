@@ -56,6 +56,13 @@ beside a burning hull, hull flames leaning flat, buildings evenly black at night
 | R13 | Hulls and wrecks: a wreck burns from its own heading and type (`WarzoneRenderer.BurningWreckYaws/Types`; a guessed heading hung a flame beside the truck), narrower tongues, no ray-marched volume over the grille (its box cut the tongue with a straight side), a billowing black column lit only low (lit all its life it read as an orange beam), one spilt-fuel flamelet by a wreck | done | `EffectsRenderer.VehFx.cs`, `EffectsRenderer.Plumes.cs`, `WarzoneRenderer.cs`, `GameBootstrap.cs` (one loop) |
 | R14 | Night: a burning building's light on its walls and the street stronger and wider at night (the flames' emission unchanged), the roof round a breach lit less (it went a pale cream) | done | `EffectsRenderer.BurnSurface.cs`, `EffectsRenderer.BuildingFire.cs` |
 | R15 | Flamethrower: the stream's front and its torn pieces end in rounded, frayed tufts (a straight cut left a hard rectangle when a volley ended); napalm pools fuller (5 edge flames and 5 tongues near, was 4 and 3) | done | `Billboard.shader` (the flow mode, flag 8), `EffectsRenderer.FlameJet2.cs`, `EffectsRenderer.FlameGround.cs` |
+| R16 | Roof holes, round 2 (rework8 read them as smooth black blots with big tan blobs inside, peach at night): the edge torn at two scales, the debris inside uneven, only small sparse embers between the fallen boards, the rim a few short glowing ends, the margin charred unevenly, the light on the tiles a narrow broken flicker that is faint by day; radius at most .18 | done | `InstancedLit.shader`, `EffectsRenderer.BuildingFire.cs` |
+| R17 | Hulls: hotter tongues (taller, a yellow core) so they read from the play camera instead of small flat-orange flecks behind the deck stowage; a burning car's windows show uneven fire and smoke behind the glass instead of flat orange panes (firelook's spatial-burn glass term) | done | `EffectsRenderer.VehFx.cs`, `InstancedLit.shader` |
+| R18 | Night: the light of a building's burning windows and roof holes 3.2x at full dark (was 2.1x) and reaching 1.45x as far, so the walls and the street round it read lit | done | `EffectsRenderer.BurnSurface.cs` |
+| R19 | Flamethrower: deeper orange toward the stream's end and at night (the night grade desaturates and cools the frame, and the end went a pale peach), the end thinner and more torn (the overlapping segments piled into one soft bright ball), twice the black smoke shed off it | done | `EffectsRenderer.FlameJet2.cs` |
+
+Merged `feature/unity-client` (the grass fix, `d583a2ec`) as `ef9f14a1` before the final captures (conflicts only in
+`PerfFlags.cs` and `GameBootstrap.FeedbackShots.cs`: both sides kept).
 
 New switches: `bldinterior` (rooms and char speckle), `collapse2`, `flamejet2`, `napalm2`, `bldlight` (all under
 `buildingfire` too).
@@ -110,7 +117,8 @@ condition line and the `SE_Shade` line), `PerfFlags.cs` (the `DescribeOff` end),
 ### Visuals
 * Burning buildings burn room by room: some windows only glow and pour smoke, some throw flames that hug the wall and lick above the window head, some are burnt out and dark with embers inside. Flames move at a real fire's slow pace.
 * A gutted building's roof breaks open into a ragged field of flames with bursts every few seconds, its edge lined with fire downwind, under a heavy dark column. Through the windows you see the rooms burning inside.
-* Burnt buildings char from where the fire started, with ash, glowing cracks and soot streaks over the windows that stay after the fire. A collapse throws up one big gout of flame, then the rubble burns down to a smoulder.
+* Burnt buildings char unevenly from where the fire started, with pale ash, soot over the windows and ragged holes burned through the roof that stay after the fire. A collapse throws up one big gout of flame, then the rubble burns down to a smoulder.
 * Burning vehicles and wrecks burn from their engine deck, hatches, windows and wheel arches, the fire spreading from one compartment to the next under black smoke.
 * Flamethrowers throw a torn stream of burning fuel that leaves a short fire line and small flames where it lands, with no orange haze or glow on the ground. Napalm burns as a low, very sooty pool that smoulders after.
-* At night burning windows and roofs light the walls and the street around them.
+* At night burning windows and roofs light the walls and the street around them, and fire keeps its orange instead of turning pale.
+* A burning car's windows show the fire and smoke moving inside, and burning tanks throw a bright tongue of flame from the engine deck under a leaning black column.
