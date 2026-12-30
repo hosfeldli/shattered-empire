@@ -293,21 +293,23 @@ namespace SE.Runtime.Session
             float night = Mathf.Clamp01(Shader.GetGlobalVector(RunUnitNightId).x);
             var f = new RunFrame { X = g.NearX(av / 8192 / 10f, nearX), Z = (av % 8192) / 10f, Fx = Mathf.Sin(h), Fz = Mathf.Cos(h), Rgb = math.lerp(color.xyz, RunNightRgb, .55f * night) };
             float first = -(StickBombs - 1) * .5f * StickSpacing, last = -first, release = first - StickLead;
-            // a little stronger from far out, where the run is small on screen (the texture's mips keep the strokes bold too)
-            float a = color.w * RunStrength * (1f + .2f * night) * Mathf.Lerp(1f, 1.5f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(14f, 45f, cam.Distance)));
+            // stronger from far out, where the run is small on screen (the texture's mips keep the strokes bold too), and there the
+            // faint ends (line-up, egress) come up so the whole run still reads as one line of chevrons beside a Tide lane
+            float far = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(14f, 45f, cam.Distance));
+            float a = color.w * RunStrength * (1f + .2f * night) * Mathf.Lerp(1f, 1.5f, far);
             // the glint: a soft wave down the whole run, from short of the line-up point to past the egress
             f.Glint = Mathf.Lerp(-StickLineUp - 1.5f, last + StickRadius + 4f, Mathf.Repeat(time / 2.4f, 1f));
             // the approach: from where it lines up to the release point, chevrons evenly spaced (the first tile starts where a whole
             // number of them ends exactly at the release point)
             float tileA = RunLaneWidth * RunTileAspect;
             int na = Mathf.Clamp(Mathf.RoundToInt((release + StickLineUp) / tileA), 1, RunMaxTiles);
-            RunTiles(f, release - na * tileA, tileA, na, RunLaneWidth, a * .06f, a * .7f, 1.8f);
+            RunTiles(f, release - na * tileA, tileA, na, RunLaneWidth, a * Mathf.Lerp(.06f, .3f, far), a * Mathf.Lerp(.7f, .85f, far), 1.8f);
             // the stick: a blast wide, from the release point to the far edge of the last bomb's blast
             float stickLen = last + StickRadius - release, wS = 2f * StickRadius, hot = open ? 1.2f : 1f;
             int ns = Mathf.Clamp(Mathf.RoundToInt(stickLen / (wS * RunTileAspect)), 1, RunMaxTiles);
             RunTiles(f, release, stickLen / ns, ns, wS, a * hot, a * .82f * hot, 1f);
             // the egress: past the target, fading out
-            RunTiles(f, last + StickRadius, tileA, 4, RunLaneWidth, a * .5f, a * .04f, 1.3f);
+            RunTiles(f, last + StickRadius, tileA, 4, RunLaneWidth, a * Mathf.Lerp(.5f, .65f, far), a * Mathf.Lerp(.04f, .2f, far), 1.3f);
         }
 
         /// <summary>
