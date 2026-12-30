@@ -11,7 +11,7 @@ namespace SE.Runtime.Effects
     ///     splash line, a pool's downwind edge); normal: the way it faces, width: its length along the line;
     ///   * a flamelet (<see cref="ElFlamelet"/>): one flame of a low field (a roof breach, burning rubble, a napalm pool).
     /// The placement code never knows what draws an element: everything goes through <see cref="PutFlame"/>. Today every element
-    /// is a persistent FireBody (firelook's KeepFlame) and a sheet is two or three narrow bodies along its line, rooted on it;
+    /// is a persistent FireBody (firelook's KeepFlame) and a sheet is one to three bodies along its line, rooted on it;
     /// when firelook's KeepSheet lands a sheet becomes that one call, and if the A/B goes to baked elements tongues and flamelets
     /// switch here, with nothing in the building, vehicle or ground code changing. Each element's tempo follows its own drawn
     /// width (the shader's puffing law), so the spread of widths below gives neighbouring elements their own rates.
@@ -30,11 +30,13 @@ namespace SE.Runtime.Effects
             if (level <= .01f || height <= .005f) return;
             if (shape == ElSheet)
             {
-                // (until KeepSheet: narrow bodies side by side along the line, hugging it, their heights uneven so the top is
-                // ragged, never a row of equal columns)
+                // (until KeepSheet: one body across a window, two or three side by side along a longer line, hugging it, their
+                // heights uneven so the top is ragged, never a row of equal columns. As wide as the line: the body's puff rate
+                // follows its width (firelook's 1.5 / sqrt(D)), so a window flame keeps the window's ~1.2 Hz instead of the
+                // ~2 Hz of a narrow strip)
                 var t = math.normalizesafe(new float3(normal.z, 0, -normal.x), new float3(1, 0, 0));
-                int n = math.clamp((int)math.round(width / math.max(height * .55f, .06f)), 1, 3);
-                float r = math.clamp(width / (2f * n) * 1.15f, .012f, .04f);
+                int n = math.clamp((int)math.round(width / math.max(height * .9f, .12f)), 1, 3);
+                float r = math.clamp(width / (2f * n) * 1.1f, .02f, .1f);
                 for (int j = 0; j < n; j++)
                 {
                     float hj = Hash01(key, 40 + j), along = n == 1 ? 0f : ((j + .5f) / n - .5f) * width + (hj - .5f) * width * .12f / n;
