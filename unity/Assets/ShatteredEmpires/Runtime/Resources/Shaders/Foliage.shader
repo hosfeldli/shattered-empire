@@ -267,6 +267,30 @@ Shader "SE/Foliage"
             return o;
         }
         // ---------------------------------------------------------------- end fb/forestdrive pushers
+        // ---------------------------------------------------------------- fb/treepass: burnt out, going over, pressed flat
+        // a plant's char 0..1: what burnt out stays black when the fire's own fields have faded (instance alpha past 50, ChunkMeshJob.Burnt)
+        half SE_PlantChar(float3 rootWS, half hexChar, float a) { return _TreePass > .5 && abs(a) > 50 ? 1.0h : SE_FieldChar(rootWS, hexChar); }
+        // the same for the depth and shadow passes: read only while something burns or this one burnt out
+        float SE_DepthChar(float3 rootWS, float a)
+        {
+            if (_TreePass < .5 || _Rock > .5 || _Wind > 1.5) return 0;
+            if (abs(a) > 50) return 1;
+            return _SE_FrontRect.w > 0 ? SE_FieldChar(rootWS, (half)SE_FireOwn(rootWS).a) : 0;
+        }
+        // a bush right under a hull (0..1): pressed flat by the time the hull's middle is over it, when CrushShrubs flattens it for good
+        float SE_PushPress(float2 rootXZ)
+        {
+            float o = 0;
+            int n = (int)min(_SE_PusherCount, 16.0);
+            for (int k = 0; k < n; k++)
+            {
+                float4 q = _SE_Pushers[k];
+                float hull = q.z - .38;
+                o = max(o, q.w * (1.0 - smoothstep(hull * .95 + .02, hull + .28, length(rootXZ - q.xy))));
+            }
+            return o;
+        }
+        // ---------------------------------------------------------------- end fb/treepass
 
         // The instance transform and the wind (InstancedLit's bend, unchanged, so grass, shrubs and trees still bow
         // together in a gust front), plus a leaf flutter on the cards of trees and shrubs.
@@ -280,6 +304,7 @@ Shader "SE/Foliage"
             scale = float3(length(float3(inst.row0.x, inst.row1.x, inst.row2.x)),
                 length(float3(inst.row0.y, inst.row1.y, inst.row2.y)), length(float3(inst.row0.z, inst.row1.z, inst.row2.z)));
             positionWS = mul(m, float4(positionOS, 1.0)) + float3(_SE_ImageOffset.x, 0, 0);
+            float upright = _TreePass > .5 ? saturate(inst.row1.y / max(scale.y, 1e-4)) : 1.0;   // fb/treepass: a tree that lies no longer sways or leans
             if (_Wind > 0.5 && _Rock < .5)
             {
                 float h = max(0.0, positionOS.y);
@@ -291,6 +316,7 @@ Shader "SE/Foliage"
                 float gust = (.5 + .45 * sin(_Time.y * .63 + phase * .37)) * .55 + front * lerp(.35, 1.25, saturate(_SE_Wind.w));
                 float sway = sin(_Time.y * 1.8 + phase) * .7 + sin(_Time.y * 3.7 + phase * 1.43) * .3;
                 float weight = _Wind > 1.5 ? h * .9 : h * h;
+                weight *= upright;   // fb/treepass
                 float bend = weight * (.006 + min(_SE_Wind.z, 3) * .012) * (gust + sway * .36);
                 positionWS.xz += bend * wind;
                 if (leaf && _Wind < 1.5 && _Foliage2 > .5)
@@ -302,7 +328,7 @@ Shader "SE/Foliage"
                     float cph = dot(cl, float3(1.7, 3.1, 2.3)) + phase;
                     float bs = sin(_Time.y * (1.5 + frac(cph * .13) * .9) + cph);
                     float bs2 = sin(_Time.y * (2.6 + frac(cph * .29) * .8) + cph * 1.7);
-                    float bamp = (.010 + min(_SE_Wind.z, 3) * .009) * rr * scale.y * (.5 + .5 * gust);
+                    float bamp = (.010 + min(_SE_Wind.z, 3) * .009) * rr * scale.y * (.5 + .5 * gust) * upright;
                     positionWS.xz += (wind * (bs * .6 + .3) + float2(-wind.y, wind.x) * bs2 * .35) * bamp;
                     positionWS.y += bs2 * bamp * .25;
                 }
@@ -311,7 +337,7 @@ Shader "SE/Foliage"
                     // leaf flutter: each card corner on its own phase, a few centimetres, stronger in a gust and up the crown
                     float ph = dot(positionOS, float3(37.1, 23.7, 29.3)) + phase;
                     float t = _Time.y * (4.2 + min(_SE_Wind.z, 3) * .9);
-                    float amp = (.0012 + min(_SE_Wind.z, 3) * .0011) * (.45 + .55 * gust) * saturate(h * 1.4 + .2) * scale.y;
+                    float amp = (.0012 + min(_SE_Wind.z, 3) * .0011) * (.45 + .55 * gust) * saturate(h * 1.4 + .2) * scale.y * lerp(.35, 1.0, upright);
                     positionWS += float3(sin(t + ph) + wind.x * .6, sin(t * 1.31 + ph * 1.7) * .5, cos(t * .87 + ph * .6) + wind.y * .6) * amp;
                 }
                 // fb/treelook: blasts and pushing vehicles lean the tree (SETreeLook.hlsl)
@@ -324,9 +350,12 @@ Shader "SE/Foliage"
             {
                 // fb/forestdrive: leaned away from a hull pushing past (up to about 30 degrees at the crown), shortened to keep its length
                 float2 po = SE_PushOffset(rootWS.xz - float2(_SE_ImageOffset.x, 0));
-                float hh = saturate(positionOS.y), lean = hh * hh * .55 * scale.y;
+                float hh = saturate(positionOS.y), lean = hh * hh * .55 * scale.y * upright;
+                float press = 0;   // fb/treepass: a bush goes down under the hull
+                UNITY_BRANCH if (_SE_ImpParams.w > .5) { if (scale.y > .4 * scale.x) press = SE_PushPress(rootWS.xz - float2(_SE_ImageOffset.x, 0)); lean *= scale.y > .4 * scale.x ? 1.0 - press : 0.0; }
                 positionWS.xz += po * lean;
                 positionWS.y -= dot(po, po) * lean * hh * .35;
+                positionWS = rootWS + (positionWS - rootWS) * lerp(float3(1, 1, 1), float3(1.2, .2, 1.2), press);
             }
             float3x3 m3 = (float3x3)m;
             float3x3 cof = float3x3(cross(m3[1], m3[2]), cross(m3[2], m3[0]), cross(m3[0], m3[1]));
@@ -490,7 +519,7 @@ Shader "SE/Foliage"
                     o.positionWS = p; o.rootWS = root;
                     o.normalWS = (half3)normalize(_WorldSpaceCameraPos - p);
                     o.fireI = (half4)SE_FireOwn(root); o.fireI.r = (half)SE_CorruptionOwn(root);
-                    o.fireI.a = SE_FieldChar(root, o.fireI.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex
+                    o.fireI.a = SE_PlantChar(root, o.fireI.a, c.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex
                     o.color = half4((half3)c.rgb, 1);
                     o.vary = half4((half)SE_NHash(root.xz * 3.17), (half)SE_NHash(root.zx * 5.31 + 1.7), (half)s.y, (half)c.a);
                     o.positionCS = TransformWorldToHClip(p);
@@ -524,7 +553,7 @@ Shader "SE/Foliage"
                 o.fireI = _Rock < .5 ? (half4)SE_FireOwn(root) : 0;
                 // blightatmo (as InstancedLit): r, the fire's ash (unused here), carries the Mire's corruption at the root
                 if (_Rock < .5) o.fireI.r = (half)SE_CorruptionOwn(root);
-                if (_Rock < .5) o.fireI.a = SE_FieldChar(root, o.fireI.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex
+                if (_Rock < .5) o.fireI.a = SE_PlantChar(root, o.fireI.a, c.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex
                 // bark keeps its own warm albedo rather than inheriting a green canopy tint (as InstancedLit)
                 bool bark = _Rock < .5 && (surface == 13u || surface != 12u && v.vcolor.r > v.vcolor.g * 1.15);   // 13: bark (build_trees.py)
                 half3 tint = bark ? half3(1, 1, 1) : surface == 17u ? SE_TwigColor(v.uv) : (half3)c.rgb;
@@ -537,6 +566,7 @@ Shader "SE/Foliage"
                 o.positionCS = TransformWorldToHClip(p);
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 o.objectPos = v.positionOS * s;
+                o.impUV = float4(v.positionOS * s.y + root, 0);   // fb/treepass: where the crown burn reads its noise: held to the plant, so holes do not swim in the wind or as it falls
                 o.surface = surface;
                 o.uv = v.uv;
                 return o;
@@ -584,8 +614,22 @@ Shader "SE/Foliage"
                 {
                     half ch = fireV.a;
                     half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
+                    if (_TreePass > .5)
+                    {
+                        // fb/treepass: the mesh's own charcoal (frag below), so a burnt wood keeps its colour from near to far, and its thinned crown
+                        albedo = lerp(albedo, scorched, saturate(max(ch * 2.2h, fireV.g * (_SE_BurnFront.z > .5 ? 1.1h : 0.0h))));
+                        half lumC = dot(albedo, half3(.30h, .59h, .11h));
+                        half rustK = smoothstep(.55h, .75h, (half)SE_CloudNoise(i.positionWS.xz * .7 + 3.1)) * leafK;
+                        half3 charc = lerp(lumC * half3(.55h, .52h, .5h) + half3(.022h, .02h, .018h), half3(.09h, .035h, .012h) + lumC * half3(.4h, .25h, .15h), rustK);
+                        charc = lerp(charc * .3h + half3(.022h, .019h, .017h), charc + saturate(n.y) * half3(.018h, .018h, .017h), leafK);
+                        albedo = lerp(albedo, charc, saturate(ch * 2.0h - .6h));
+                        if (_SE_BurnFront.z > .5) cov *= 1.0h - leafK * (.08h * ch + .50h * saturate((ch - .66h) * 3.0h));
+                    }
+                    else
+                    {
                     albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
                     albedo = lerp(albedo, albedo * .22h + .004h, saturate(ch * 1.6h - .45h));
+                    }
                 }
                 UNITY_BRANCH if (fireV.r > .01h)
                 {
@@ -685,7 +729,7 @@ Shader "SE/Foliage"
                     if (spray) cut += SE_SprayEdge(cardPlane, i.positionWS);   // fb/treepass
                     half a = (tex.a - cut) / alphaWidth + .5h;
                     clip(a - .02h);
-                    clip(-SE_CrownBurn(i.positionWS, (half)(i.objectPos.y / max(i.vary.z, .05)), fireV.a, crownRim));   // fb/firelook: burnt away
+                    clip(-SE_CrownBurn(_TreePass > .5 ? i.impUV.xyz : i.positionWS, (half)(i.objectPos.y / max(i.vary.z, .05)), fireV.a, crownRim));   // fb/firelook: burnt away
                     coverage = saturate(a);
                     if (!spray && SE_BroadleafCard(i.uv) && _Wind < 1.5) SE_EdgeOnClip(cardPlane, i.positionWS, i.positionCS.xy);   // fb/broadleaf
                     // the painted leaf light and shade, eased a quarter toward flat: at the tactical zoom a full-contrast card
@@ -906,20 +950,23 @@ Shader "SE/Foliage"
             #pragma fragment frag
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 surface : TEXCOORD1; };
-            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; nointerpolation float4 rootS : TEXCOORD2; };   // rootS: groundfix (canopy cut)
+            struct DepthVaryings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation uint surface : TEXCOORD1; nointerpolation float4 rootS : TEXCOORD2; float4 burn : TEXCOORD3; };   // rootS: groundfix (canopy cut); burn: fb/treepass, crown burn (noise place, char)
             DepthVaryings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 float3 p, n, root, s; float4 c;
                 DepthVaryings o;
-                o.rootS = 0;
+                o.rootS = 0; o.burn = 0;
                 if ((uint)v.surface.x == 16u || SE_FadeIncoming(instanceID)) { o.positionCS = float4(2, 2, 2, 1); o.uv = 0; o.surface = 0; return o; }   // fb/treelook
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, (uint)v.surface.x == 12u, p, n, c, root, s);
                 if (_TreePass > .5 && _Rock < .5 && _Wind < 1.5 && (uint)v.surface.x == 13u) n = 0;   // fb/treepass: no normal bias on trunk and limbs (it is wider than a twig, turned them inside out and gave a bare crown a solid shadow)
-                o.positionCS = SE_ShadowPositionCS(p, n); o.uv = v.uv; o.surface = (uint)v.surface.x; o.rootS = float4(root, s.y); return o;
+                o.positionCS = SE_ShadowPositionCS(p, n); o.uv = v.uv; o.surface = (uint)v.surface.x; o.rootS = float4(root, s.y);
+                if (o.surface == 12u) o.burn = float4(v.positionOS * s.y + root, SE_DepthChar(root, c.a));   // fb/treepass
+                return o;
             }
             half4 frag(DepthVaryings i) : SV_Target
             {
                 if (i.surface == 12u) clip(SE_LeafAlpha(i.uv) - (half)_Cutoff);
+                UNITY_BRANCH if (i.burn.w > .66) { half rim; clip(-SE_CrownBurn(i.burn.xyz, (half)((i.burn.y - i.rootS.y) / max(i.rootS.w, .05)), (half)i.burn.w, rim)); }   // fb/treepass: burnt-away leaves cast no shadow
                 // groundfix: a crown thinned over a selected unit casts the thinned shadow (SETreeLook.hlsl SE_CanopyCut)
                 if (_Wind > .5 && _Wind < 1.5 && _Rock < .5) SE_CanopyCut(i.rootS.xyz, i.rootS.w, i.surface != 13u, i.positionCS.xy);
                 return 0;
@@ -957,7 +1004,9 @@ Shader "SE/Foliage"
                     o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = 14u; o.cell = g.cell; o.positionWS = p; return o;
                 }
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, (uint)v.surface.x == 12u, p, n, c, root, s);
-                o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.cell = 0; o.positionWS = p; o.rootS = float4(root, s.y); return o;
+                o.positionCS = TransformWorldToHClip(p); o.uv = v.uv; o.surface = (uint)v.surface.x; o.cell = 0; o.positionWS = p; o.rootS = float4(root, s.y);
+                if (o.surface == 12u) o.impUV = float4(v.positionOS * s.y + root, SE_DepthChar(root, c.a));   // fb/treepass: crown burn (noise place, char)
+                return o;
             }
             half4 frag(DepthVaryings i) : SV_Target
             {
@@ -972,6 +1021,7 @@ Shader "SE/Foliage"
                     bool spray = _Wind < 1.5 && SE_SprayCard(i.uv);   // fb/treepass
                     clip(SE_LeafAlpha(i.uv) - (half)_Cutoff - (spray ? SE_SprayEdge(cardPlane, i.positionWS) : 0));
                     if (!spray && SE_BroadleafCard(i.uv) && _Wind < 1.5) SE_EdgeOnClip(cardPlane, i.positionWS, i.positionCS.xy);   // fb/broadleaf (as the forward pass)
+                    UNITY_BRANCH if (i.impUV.w > .66) { half rim; clip(-SE_CrownBurn(i.impUV.xyz, (half)((i.impUV.y - i.rootS.y) / max(i.rootS.w, .05)), (half)i.impUV.w, rim)); }   // fb/treepass
                 }
                 return 0;
             }

@@ -64,8 +64,8 @@ namespace SE.Runtime.App
         {
             var world = session.World;
             if (tile < 0 || tile >= world.Terrain.Length) return false;
-            if (world.Terrain[tile] == 4) return true;
-            for (int d = 0; d < 6; d++) { int n = world.Grid.Neighbor(tile, d); if (n >= 0 && world.Terrain[n] == 4) return true; }
+            if (world.Terrain[tile] == 4 || terrain.BurntStanding(tile)) return true;   // fb/treepass: and among charred trunks
+            for (int d = 0; d < 6; d++) { int n = world.Grid.Neighbor(tile, d); if (n >= 0 && (world.Terrain[n] == 4 || terrain.BurntStanding(n))) return true; }
             return false;
         }
 
@@ -74,7 +74,8 @@ namespace SE.Runtime.App
         {
             var world = session.World;
             if (!world.Ready || terrain == null) return;
-            if (terrain.OnFall == null && fx != null) terrain.OnFall = (p, angle, scale, conifer, color) => fx.FallTree(p, angle, 0f, scale, conifer, color);
+            if (terrain.OnFall == null && fx != null) terrain.OnFall = (inst, species, p, angle) => fx.FallTree(inst, species, p, angle, 0f, 22f);
+            if (fx != null && fx.TreeModel == null) fx.TreeModel = terrain.TreeModel;   // fb/treepass: the falling trees are the models that stood there
             if (tracksRev != session.BattlefieldRevision) { tracksRev = session.BattlefieldRevision; terrain.SetTracks(session.Battlefield?.Tracks); }
             var store = session.Units;
             bool close = rts.Distance < 90f;
@@ -110,6 +111,8 @@ namespace SE.Runtime.App
                 pushBuilt.TryGetValue(id, out float built);
                 if (fell && speed > .04f && Near(new float3(xz.x, 0, xz.y), FellReach))
                 {
+                    terrain.CrushShrubs(at.x + dir.x * r * .35f, at.y + dir.y * r * .35f, r * .95f);   // fb/treepass: bushes under it stay flat
+                    fx?.CrushFallen(at.x, at.y, r * .9f, dt);   // and the trees it felled
                     built += dt * strengthByType[u.TypeIndex];
                     if (built >= PushNeed)
                     {
@@ -159,6 +162,7 @@ namespace SE.Runtime.App
                 var w = SE.Runtime.Rendering.MapSpace.W(new float3(q.P.x, 0, q.P.y));
                 pusherVectors[n++] = new Vector4(w.x, w.z, q.R, q.S);
             }
+            if (capturePush is Vector4 cp && n < MaxPushers) pusherVectors[n++] = new Vector4(cp.x, -cp.y, cp.z, cp.w);   // fb/treepass: a capture's own hull (TreePassShots.cs)
             for (int k = n; k < MaxPushers; k++) pusherVectors[k] = Vector4.zero;
             Shader.SetGlobalVectorArray(PushersId, pusherVectors);
             Shader.SetGlobalFloat(PusherCountId, n);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using SE.Runtime.Rendering;
 using SE.Runtime.Landscape;
 using Unity.Mathematics;
@@ -90,16 +91,24 @@ namespace SE.Runtime.App
                     atmosphere.TimeOfDay = 3; atmosphere.GameplayMood(); yield return settle(1.5f);
                     yield return Zooms("night");
                     atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                    yield return Cutouts();
+                }
+            }
+            if (only.Contains(",cut,")) yield return Cutouts();
+            IEnumerator Cutouts()
+            {
+                {
                     if (fbStage?["forestEdge"] is Newtonsoft.Json.Linq.JObject fe && fbStage?["edgeUnits"] is Newtonsoft.Json.Linq.JArray us && us.Count > 0)
                     {
                         var fp = new Vector3((float)fe["x"], 0, (float)fe["z"]); var op = new Vector3((float)fe["ox"], 0, (float)fe["oz"]);
                         float into = Mathf.Atan2(g.DxWrap(op.x, fp.x), op.z - fp.z) * Mathf.Rad2Deg;
-                        units.Selected.Clear(); foreach (var id in us) units.Selected.Add((int)id);
                         for (int k = 0; k < 6; k++)
                         {
-                            // from the wood's side: some of these look at the squad through broadleaf crowns
-                            cam(Vector3.Lerp(fp, op, .1f), 3.2f, into + 30f + k * 60f, 34f); yield return settle(2f);
-                            yield return shot("ts_cutout" + k);
+                            // from the wood's side: some of these look at the squad through broadleaf crowns; not selected (silhouettes), then selected (cutout)
+                            cam(Vector3.Lerp(fp, op, .1f), 3.2f, into + 30f + k * 60f, 34f);
+                            units.Selected.Clear(); yield return settle(1.5f); yield return shot("ts_xray" + k);
+                            foreach (var id in us) units.Selected.Add((int)id);
+                            yield return settle(1.5f); yield return shot("ts_cutout" + k);
                         }
                         units.Selected.Clear();
                     }
@@ -110,12 +119,230 @@ namespace SE.Runtime.App
             rts.PitchOverride = -1f;
         }
 
-        /// <summary>--only=treefire on the default staging: one burning wood, close and at combat zoom, as the front reaches its trees, torches crowns, chars them and burns out.</summary>
-        IEnumerator TreeFireShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle)
+        /// <summary>One clip: `seconds` of game time at 30 frames a second into dir/clip_name (f_000.jpg ..). lockstep: the client's clock waits for each
+        /// frame (client-side things only); otherwise frames are taken as they come, on the server's clock (the log gives the real rate).</summary>
+        IEnumerator TreeClip(string dir, string name, float seconds, bool lockstep, Action<float> eachFrame = null)
+        {
+            string cd = Path.Combine(dir, "clip_" + name);
+            Directory.CreateDirectory(cd);
+            const int Rate = 30, W = 1280, H = 720;
+            int keep = Time.captureFramerate, n = Mathf.RoundToInt(seconds * Rate);
+            if (lockstep) Time.captureFramerate = Rate;
+            yield return null; yield return null;
+            float t0 = Time.realtimeSinceStartup, g0 = Time.time;
+            int k = 0;
+            for (; k < n && (lockstep || Time.realtimeSinceStartup - t0 < seconds); k++)
+            {
+                eachFrame?.Invoke(Time.time - g0);
+                var px = RenderShot(W, H);
+                string path = Path.Combine(cd, $"f_{k:000}.jpg");
+                System.Threading.Tasks.Task.Run(() => { try { File.WriteAllBytes(path, ImageConversion.EncodeArrayToJPG(px, UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB, W, H, 0, 90)); } catch (Exception e) { Debug.Log("FB-SHOTS clip frame: " + e.Message); } });
+                yield return null;
+            }
+            Debug.Log($"FB-SHOTS tree clip {name}: {k} frames in {Time.realtimeSinceStartup - t0:0.00} s");
+            Time.captureFramerate = keep;
+            yield return null;
+        }
+
+        /// <summary>
+        /// --only=treefall (reference staging): one tree of every kind felled where it stands, from the side, as a hull's push fells it
+        /// (TerrainRenderer.Fell), at 30 frames a second: clip_fall_&lt;kind&gt;; a charred one, one seen from the middle band (the Lo model), one
+        /// from behind the vehicle, and bushes going under.
+        /// </summary>
+        IEnumerator TreeFallShots(Action<Vector3, float, float, float> cam, Func<float, IEnumerator> settle, string dir)
+        {
+            var home = fbStage?["home"] is Newtonsoft.Json.Linq.JObject o ? new Vector3((float)o["x"], 0, (float)o["z"]) : Vector3.zero;
+            string only = "," + opts.Get("tf-only", "") + ",";
+            int keepSeason = terrain.Season, keepLook = terrain.Look;
+            var kept = session.Battlefield;
+            var runs = new (string name, int species, bool boreal, bool burnt, float d, float side, float pitch, bool bushes)[]
+            {
+                ("oak", 2, false, false, 1.5f, 90f, 14f, false), ("broadleaf", 0, false, false, 1.5f, 90f, 14f, false), ("poplar", 3, false, false, 1.6f, 90f, 14f, false),
+                ("pine", 1, false, false, 1.5f, 90f, 14f, false), ("oak_combat", 2, false, false, 5.5f, 50f, -1f, false), ("oak_middle", 2, false, false, 15f, 90f, -1f, false),
+                ("bushes", 0, false, false, 1.5f, 60f, 26f, true), ("burnt", 2, false, true, 1.5f, 90f, 14f, false), ("burnt2", 0, false, true, 1.6f, 90f, 14f, false), ("birch", 0, true, false, 1.5f, 90f, 14f, false),
+            };
+            var g = session.World.Grid;
+            foreach (var r in runs)
+            {
+                if (only != ",," && !only.Contains("," + r.name + ",")) continue;
+                if (r.boreal && terrain.Look != BiomeLook.Boreal) { terrain.SetMapStyle(0, terrain.TreeHeight, BiomeLook.Boreal); atmosphere.Biome = BiomeLook.Boreal; atmosphere.GameplayMood(); cam(home, 45f, 150f, -1f); yield return settle(4f); }
+                float away = terrain.TreeNear(r.species, home.x, home.z, .42f, 3, out var tree);
+                if (away < 0f) { Debug.Log("FB-SHOTS treefall: no " + r.name); continue; }
+                var at = new Vector3(tree.Row0.w, 0, -tree.Row2.w);
+                if (r.burnt)
+                {
+                    int t = g.TileAt(at.x, at.z);
+                    var rows = new List<SE.Core.Protocol.BurntRecord> { new SE.Core.Protocol.BurntRecord { Tile = t, Stage = 1, Dir = -1, Burnt = true } };
+                    for (int d = 0; d < 6; d++) { int n = g.Neighbor(t, d); if (n >= 0) rows.Add(new SE.Core.Protocol.BurntRecord { Tile = n, Stage = 1, Dir = -1, Burnt = true }); }
+                    session.Battlefield = new SE.Core.Protocol.BattlefieldState { Burnt = rows.ToArray() }; session.BattlefieldRevision++;
+                }
+                // it falls toward the open side: away from the nearest other trees
+                float angle = 0f, score = float.MinValue;
+                for (int k = 0; k < 12; k++)
+                {
+                    float a = k * Mathf.PI / 6f, s = 0f;
+                    for (int q = 1; q <= 2; q++) { float px = at.x + Mathf.Cos(a) * .3f * q, pz = at.z + Mathf.Sin(a) * .3f * q; float near = float.MaxValue; for (int sp = 0; sp < 4; sp++) { float dn = terrain.TreeNear(sp, px, pz, .2f, 1, out var other); if (dn >= 0f && (Mathf.Abs(other.Row0.w - tree.Row0.w) > 1e-3f || Mathf.Abs(other.Row2.w - tree.Row2.w) > 1e-3f)) near = Mathf.Min(near, dn); } s += Mathf.Min(near, .6f); }
+                    if (s > score) { score = s; angle = a; }
+                }
+                var mid = at + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * .22f;
+                float yaw = Mathf.Atan2(Mathf.Cos(angle), -Mathf.Sin(angle)) * Mathf.Rad2Deg + r.side;
+                cam(mid, r.d, yaw, r.pitch); yield return settle(2.5f); cam(mid, r.d, yaw, r.pitch);
+                Debug.Log($"FB-SHOTS treefall {r.name}: at {at.x:0.00},{at.z:0.00} height scale {tree.Row1.y:0.00} angle {angle * Mathf.Rad2Deg:0}");
+                bool felled = false;
+                yield return TreeClip(dir, "fall_" + r.name, 5f, true, age =>
+                {
+                    if (r.bushes)
+                    {
+                        // a hull rolling along the wood's edge for the clip: the pusher bends and presses, the crushed cells stay flat
+                        var p = mid + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (age * .5f - 1.2f);
+                        capturePush = new Vector4(p.x, p.z, .22f + .38f, 1f);
+                        terrain.CrushShrubs(p.x, p.z, .21f);
+                    }
+                    else if (!felled && age > .5f) { felled = true; terrain.Fell(at.x, at.z, .05f, angle); }
+                });
+                capturePush = null;
+                if (r.burnt) { session.Battlefield = kept; session.BattlefieldRevision++; yield return settle(1f); }
+            }
+            terrain.SetMapStyle(keepSeason, terrain.TreeHeight, keepLook);
+            atmosphere.Biome = keepLook; atmosphere.GameplayMood();
+            rts.PitchOverride = -1f;
+        }
+        /// <summary>Captures only: one more pusher (map x, z, reach, strength), GameBootstrap.ForestDrive.UploadPushers.</summary>
+        Vector4? capturePush;
+
+        /// <summary>--only=treepush --scenario=forest: the lead tank of a column pushing through a wood, followed from the side, from behind and from the combat zoom (clips on the server's clock).</summary>
+        IEnumerator TreePushShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle, string dir)
+        {
+            Vector3 P(Newtonsoft.Json.Linq.JToken t) => t is Newtonsoft.Json.Linq.JObject o ? new Vector3((float)o["x"], 0, (float)o["z"]) : Vector3.zero;
+            var start = P(fbStage?["start"]); var end = P(fbStage?["end"]); var along = (end - start).normalized;
+            float yaw = Mathf.Atan2(along.x, -along.z) * Mathf.Rad2Deg;
+            int Lead()
+            {
+                int id = -1; float best = float.MinValue; var store = session.Units;
+                for (int slot = 0; slot < store.SlotCount; slot++)
+                {
+                    ref var u = ref store.Records[slot];
+                    if (!u.InUse || !HeavyType(u.TypeIndex, out _) || !units.TryGetPosition(store, u.Id, out var xz)) continue;
+                    float dx = session.World.Grid.DxWrap(start.x, xz.x), dz = xz.y - start.z, a = dx * along.x + dz * along.z, off = Mathf.Abs(dx * along.z - dz * along.x);
+                    if (off < 3f && a > best) { best = a; id = u.Id; }
+                }
+                return id;
+            }
+            cam(start, 3f, yaw + 70f, 26f); yield return settle(1f);
+            float t0 = Time.realtimeSinceStartup;
+            int lead = Lead();
+            while (Time.realtimeSinceStartup - t0 < 25f && terrain.TreesFelled < 1) { if (units.TryGetPosition(session.Units, lead, out var q)) cam(new Vector3(q.x, 0, q.y), 3f, yaw + 70f, 26f); yield return null; }
+            Debug.Log($"FB-SHOTS treepush lead {lead}, first tree down after {Time.realtimeSinceStartup - t0:0.0} s, felled {terrain.TreesFelled}");
+            foreach (var (name, d, off, pitch) in new[] { ("push_side", 2.0f, 75f, 20f), ("push_behind", 2.2f, 180f, 24f), ("push_combat", 5.5f, 60f, -1f) })
+            {
+                var at = start;
+                yield return TreeClip(dir, name, 10f, false, age =>
+                {
+                    if (units.TryGetPosition(session.Units, lead, out var q)) at = new Vector3(q.x, 0, q.y) + along * .25f;
+                    cam(at, d, yaw + off, pitch);
+                });
+                Debug.Log($"FB-SHOTS treepush {name}: felled {terrain.TreesFelled}, lying {fx.FallenTrees}");
+            }
+            // the lane behind it: what lies there, on the ground
+            for (int k = 0; k < 3; k++) if (units.TryGetPosition(session.Units, lead, out var q)) { cam(new Vector3(q.x, 0, q.y) - along * (.7f + .6f * k), 1.3f, yaw + 60f + k * 90f, 18f); yield return settle(.4f); yield return shot("tp_lying" + k); }
+            rts.PitchOverride = -1f;
+        }
+
+        /// <summary>
+        /// --only=treeburn (reference staging, the fire staged on the client): seven hexes of wood round a tree of every kind burn at once
+        /// and burn out. tb_&lt;kind&gt;_&lt;t&gt;: close, seconds after the start; then burnt out at close, combat, far (18) and high (45), by day and one night.
+        /// </summary>
+        IEnumerator TreeBurnShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle)
+        {
+            var home = fbStage?["home"] is Newtonsoft.Json.Linq.JObject o ? new Vector3((float)o["x"], 0, (float)o["z"]) : Vector3.zero;
+            var g = session.World.Grid; var w = session.World;
+            var kept = session.Battlefield;
+            SE.Core.Protocol.BattlefieldState now = null;
+            void Stage(SE.Core.Protocol.BattlefieldState s) { now = s; session.Battlefield = s; session.BattlefieldRevision++; }
+            void Keep() { if (now != null && session.Battlefield != now) { session.Battlefield = now; session.BattlefieldRevision++; } }
+            IEnumerator Hold(float s) { float until = Time.realtimeSinceStartup + s; while (Time.realtimeSinceStartup < until || terrain.DirtyCount > 0) { Keep(); yield return null; } }
+            string only = "," + opts.Get("tb-only", "") + ",";
+            int keepSeason = terrain.Season, keepLook = terrain.Look, keepTod = atmosphere.TimeOfDay;
+            foreach (var look in new[] { BiomeLook.Temperate, BiomeLook.Boreal })
+            {
+                bool boreal = look == BiomeLook.Boreal;
+                if (only != ",," && !only.Contains(boreal ? ",birch," : ",temperate,")) continue;
+                if (boreal) { terrain.SetMapStyle(0, terrain.TreeHeight, look); atmosphere.Biome = look; atmosphere.GameplayMood(); }
+                cam(home, 45f, 150f, -1f); yield return settle(4f);
+                var spots = new List<(string name, Vector3 at)>();
+                var lit = new HashSet<int>();
+                foreach (var (name, species) in boreal ? new[] { ("birch", 0) } : new[] { ("oak", 2), ("broadleaf", 0), ("poplar", 3), ("pine", 1) })
+                {
+                    float away = terrain.TreeNear(species, home.x, home.z, .40f, 6, out var tree);
+                    if (away < 0f) { Debug.Log("FB-SHOTS treeburn: no " + name); continue; }
+                    var at = new Vector3(tree.Row0.w, 0, -tree.Row2.w);
+                    int t = g.TileAt(at.x, at.z);
+                    lit.Add(t); for (int d = 0; d < 6; d++) { int n = g.Neighbor(t, d); if (n >= 0 && w.Known[n] != 0) lit.Add(n); }
+                    spots.Add((name, at));
+                    Debug.Log($"FB-SHOTS treeburn {name}: hex {t} at {at.x:0.0},{at.z:0.0}");
+                }
+                foreach (var s in spots) { cam(s.at, 1.9f, 150f, 22f); yield return settle(1.2f); yield return shot("tb_" + s.name + "_000"); }
+                var burning = new List<SE.Core.Protocol.TileValue>(); var burnt = new List<SE.Core.Protocol.BurntRecord>();
+                foreach (int t in lit) { burning.Add(new SE.Core.Protocol.TileValue { Tile = t, Value = 3 }); burnt.Add(new SE.Core.Protocol.BurntRecord { Tile = t, Stage = 1, Dir = -1, Burnt = true }); }
+                Stage(new SE.Core.Protocol.BattlefieldState { Burning = burning.ToArray() });
+                float t0 = Time.realtimeSinceStartup;
+                foreach (int due in new[] { 6, 18, 30, 44, 60 })
+                {
+                    while (Time.realtimeSinceStartup - t0 < due) { Keep(); yield return null; }
+                    foreach (var s in spots) { cam(s.at, 1.9f, 150f, 22f); yield return Hold(.7f); yield return shot($"tb_{s.name}_{due:000}"); }
+                    if (due == 30 && spots.Count > 0) { cam(spots[0].at, 18f, 150f, -1f); yield return Hold(1f); yield return shot("tb_far_030"); cam(spots[0].at, 45f, 150f, -1f); yield return Hold(1f); yield return shot("tb_high_030"); }
+                }
+                // the moment it is burnt out: the frame before, and the frames after
+                if (spots.Count > 0)
+                {
+                    cam(spots[0].at, 4.5f, 150f, -1f); yield return Hold(1f); yield return shot("tb_out_before" + (boreal ? "_birch" : ""));
+                    Stage(new SE.Core.Protocol.BattlefieldState { Burnt = burnt.ToArray() }); yield return Hold(.3f); yield return shot("tb_out_after" + (boreal ? "_birch" : ""));
+                    yield return Hold(6f);
+                }
+                foreach (var s in spots) foreach (var (zoom, d, pitch) in new[] { ("close", 1.9f, 22f), ("combat", 5.5f, -1f), ("far", 18f, -1f), ("high", 45f, -1f) })
+                {
+                    if (d > 6f && s.name != spots[0].name) continue;
+                    cam(s.at, d, 150f, pitch); yield return Hold(1f); yield return shot($"tb_{s.name}_burnt_{zoom}");
+                }
+                if (!boreal)
+                {
+                    atmosphere.TimeOfDay = 3; atmosphere.GameplayMood(); yield return Hold(1.5f);
+                    foreach (var (zoom, d, pitch) in new[] { ("close", 1.9f, 22f), ("combat", 5.5f, -1f), ("far", 18f, -1f) }) { cam(spots[0].at, d, 150f, pitch); yield return Hold(1f); yield return shot($"tb_{spots[0].name}_burnt_{zoom}_night"); }
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                }
+                Stage(kept); now = null; yield return settle(1f);
+            }
+            terrain.SetMapStyle(keepSeason, terrain.TreeHeight, keepLook);
+            atmosphere.Biome = keepLook; atmosphere.GameplayMood();
+            rts.PitchOverride = -1f;
+        }
+
+        /// <summary>--only=treefire on the default staging: one burning wood on the server's clock, close and at combat zoom, as the front reaches its
+        /// trees, torches crowns, chars them and burns out; then clip_burnout, a picture every half second at the combat zoom (-tf-lapse seconds), with the
+        /// moments its hexes burn out in the log.</summary>
+        IEnumerator TreeFireShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle, string dir)
         {
             if (!(fbStage?["fire"] is Newtonsoft.Json.Linq.JObject f)) { Debug.Log("FB-SHOTS treefire: no fire staged"); yield break; }
             var at = new Vector3((float)f["x"], 0, (float)f["z"]);
             float t0 = Time.realtimeSinceStartup;
+            float lapse = opts.Float("tf-lapse", 0f);
+            if (lapse > 0f)
+            {
+                string cd = Path.Combine(dir, "clip_burnout"); Directory.CreateDirectory(cd);
+                cam(at, 4.5f, 20f, -1f); yield return settle(1f);
+                var grid = session.World.Grid; var was = new HashSet<int>();
+                for (int k = 0; Time.realtimeSinceStartup - t0 < lapse; k++)
+                {
+                    cam(at, 4.5f, 20f, -1f);
+                    var px = RenderShot(1280, 720); string path = Path.Combine(cd, $"f_{k:000}.jpg");
+                    System.Threading.Tasks.Task.Run(() => File.WriteAllBytes(path, ImageConversion.EncodeArrayToJPG(px, UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB, 1280, 720, 0, 90)));
+                    if (session.Battlefield != null)
+                        foreach (var b in session.Battlefield.Burnt)
+                            if (was.Add(b.Tile)) { float dx = grid.DxWrap(at.x, grid.CenterX(b.Tile)), dz = grid.CenterZ(b.Tile) - at.z; if (dx * dx + dz * dz < 9f) Debug.Log($"FB-SHOTS treefire burnt out hex {b.Tile} stage {b.Stage} at frame {k}, {dx:0.0},{dz:0.0} from the middle, standing {terrain.BurntStanding(b.Tile)}"); }
+                    float next = Time.realtimeSinceStartup + .5f; while (Time.realtimeSinceStartup < next) yield return null;
+                }
+                yield break;
+            }
             for (int k = 0; k < 6; k++)
             {
                 cam(at, 1.8f, 20f, 26f); yield return settle(1.5f); yield return shot("tf_close_" + k);

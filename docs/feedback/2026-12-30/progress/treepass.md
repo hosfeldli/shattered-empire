@@ -1,23 +1,28 @@
 # treepass (branch fb/treepass, from 53757277): trees and bushes, full pass
 
-Stage 1 (this hand-over): one oak and one bush. The other species, seasons, snow, falling and burning trees, ferns, ShrubDry,
-the pine's tip card and the placement report follow only after the oak and the bush are accepted.
+Stage 1 (one oak, one bush) was accepted from the r4 pictures; stage 2 brings the same recipe to every broadleaf and bush, the seasons and the far views.
 
 ## Items
 | # | Brief | State |
 |---|---|---|
-| 1 | Giant leaves | done for oak and bush: a card is a branchlet of 300 to 450 small leaves (leaf_sprays.py) |
-| 2 | Black shaded sides by day | done for oak and bush: one occlusion term, scatter, ground bounce |
-| 3 | Lollipop trees | oak only: slimmer leaning trunk, low boughs, a crown built from masses |
-| 4 | Bushes | one kind (hazel): a leafy dome to the ground with young shoots |
-| 5-10 | Snow, dot noise, pines, colour, ground contact, placement | dot noise done for oak and bush; the rest not started |
+| 1 | Giant leaves | done: a card is a branchlet of 300 to 450 small leaves (leaf_sprays.py), own leaf shapes for oak, broadleaf, birch and hazel |
+| 2 | Black shaded sides by day | done: one occlusion term, scatter, ground bounce; crowns lie darker than the meadow at combat and far zoom |
+| 3 | Lollipop trees | done: broadleaf (oval crown on a clear trunk), poplar (a column of upright sprays), birch (light crown, hanging twigs, pale marked bark), oak; per-tree bend, value and hue |
+| 4 | Bushes | done: hazel dome and dry scrub, leafy to the ground, with Lo and far models; blossom, heather and red-leaved variants as before; at wood edges and in the understory |
+| 5 | Snow | done: a white cover on the up-facing leaves and limbs, only where the ground under the plant carries lying snow (the same field as the terrain). No grass cards, no ferns there. The white-spotted ShrubSnow model is no longer used |
+| 6 | Dot noise | done: the sprays do not use the edge-on dither |
+| 7 | Pines | unchanged, as asked (the upright card at the tip is still there) |
+| 8 | Colour | done: hue and value per tree and per species, autumn by species (birch and poplar gold, oak brown and rust, broadleaf gold to red), bare winter crowns with fine twigs |
+| 9 | Ground contact | bushes stand .045 into the ground; trunks cast their own shadow again; ferns are today's model |
+| 10 | Placement | a real rule gap, not staging, NOT changed: `CityRenderer.IsBlocked(tile)` (CityRenderer.cs, about line 127) keeps trees off buildings, roads and urban ground but not off `Ruins`, so a wood grows through a ruined building. `\|\| Ruins.ContainsKey(tile)` there would close it |
 
 ## Files
 - `tools/blender/leaf_sprays.py` (new): the leaf-spray rasterizer (numpy only). `tools/blender/build_trees4.py` (new): F4 models, FoliageAtlas3, FoliageLeafN.
 - `tools/blender/preview_trees.py` (new): a software preview of a model with today's and the new shading, and an overdraw count.
 - `Runtime/Rendering/FoliageSprays.cs` (new): loads the textures, builds the atlas mips, the `-treepass-dir=<folder>` look-development folder.
-- `Runtime/App/GameBootstrap.TreePassShots.cs` (new): capture group `treepass`.
-- `Runtime/Resources/Shaders/Foliage.shader`: blocks marked `fb/treepass`. `Editor/FoliageImport.cs`, `ModelLibrary.Get`, `RenderResources`, `PerfFlags` (at the end of each block), `TerrainRenderer.CaptureClearing`, one line in `GameBootstrap.FeedbackShots.cs`.
+- `Runtime/App/GameBootstrap.TreePassShots.cs` (new): capture groups `treepass` (the plants in a row), `treeseason` (a real wood edge: summer, night, autumn, winter, snow at four zooms, and the canopy cutout), `treefire` (a burning wood over two minutes, default staging).
+- `Runtime/Resources/Shaders/Foliage.shader`: blocks marked `fb/treepass`. `Editor/FoliageImport.cs`, `ModelLibrary.Get`, `RenderResources`, `PerfFlags` (at the end of each block), `TerrainRenderer.CaptureClearing`, three lines in `GameBootstrap.FeedbackShots.cs`.
+- `Runtime/Terrain/ChunkMeshJob.cs` (blocks `fb/treepass`: snow weight per plant, autumn colours per species, bare trees and bushes, no ferns or grass cards on snow), `TerrainRenderer.cs` (the job flags).
 - Assets: `Resources/Models/F4_*.bytes`, `Resources/Textures/FoliageAtlas3.png`, `FoliageLeafN.png`.
 
 ## Off switch
@@ -30,9 +35,13 @@ With `-perf-off treepass` the F3 files are loaded by the same names (`ModelLibra
 - `node tools/fb-shots.mjs --scenario=ref --biomes=temperate --only=treepass --vsync=0`: the comparison pictures (`tp_row_*`, `tp_today_*`, `tp_new_*`) and the "FB-SHOTS perf treepass" lines.
 
 ## Merge notes
+- Merged with local main ba3a03c1 (the finished forest fire): conflicts only in `PerfFlags.cs` (both entries kept) and one line of `Foliage.shader` (the fire's leaf cut and the spray's edge, both kept).
+- **Instance alpha of trees and shrubs** has a new meaning: a leafy plant carries its shrub variant (0, .2, .4, .6, .8) plus k, a bare one -1 - k, where k (0 to 16) is the lying-snow weight in sixteenths. Read it with `SE_PlantVariant` / `SE_PlantSnow` (Foliage.shader) and test "bare" with `a < -.5`.
+- Bare trees show their leaf cards as winter twigs (surface 17, a second row of cells in FoliageAtlas3); in the depth and shadow passes the cards still collapse. `FoliageSprays.BuildMips` keeps the twigs' coverage down the mips.
+- Trunks and limbs cast shadows without the normal bias (it is wider than a twig, so thin limbs were turned inside out and a bare crown threw a solid shadow).
 - `Foliage.shader`: every change sits in a block marked `fb/treepass`; the fire hooks of the fire lanes are not touched. New properties are at the end of the property block and of the CBUFFER.
 - `PerfFlags`: `treepass` is the last entry of each block. `FoliageImport.cs`: FoliageAtlas3 and FoliageLeafN import like FoliageAtlas2.
-- Model names are unchanged for the callers (`TreeOak`, `TreeOakLo`, `Shrub`, `ShrubLo`): crown flames, toppling and the impostor bake read the new meshes by the old names. The oak's height and half width stay within 5 % of today's.
+- Model names are unchanged for the callers (`TreeOak`, `TreeBroadleaf`, `TreePoplar`, `TreeBirch`, `Shrub`, `ShrubDry` and their Lo and far models): crown flames, toppling and the impostor bake read the new meshes by the old names. Heights and half widths stay close to today's.
 - `RenderResources.FoliageLeafMean4` and `SE_SPRAY_MEAN` in the shader must stay equal to the "LEAF_MEAN4" line that `build_trees4.py` prints.
 
 ## Sources and licences
@@ -48,15 +57,20 @@ Photographs used only to judge against (not committed), all from Wikimedia Commo
 | Bush combat (55 px, pitch 50) | 3057 -> 4250 | 5.56 -> 3.90 | 3.72 -> 2.28 | 17.0k -> 16.6k | 11.4k -> 9.7k |
 | Oak Lo model (135 px, pitch 50) | 10148 -> 14279 | 4.93 -> 3.26 | 3.82 -> 2.24 | 50k -> 47k | 39k -> 32k |
 | Bush Lo model (55 px, pitch 50) | 1667 -> 4932 | 3.56 -> 3.24 | 3.22 -> 1.95 | 5.9k -> 16.0k | 5.4k -> 9.6k |
+| Broadleaf close (330 px, pitch 32) | 24223 -> 27583 | 6.76 -> 3.75 | 3.96 -> 2.50 | | |
+| Poplar close | 12589 -> 14366 | 9.22 -> 3.48 | 4.72 -> 2.18 | | |
+| Birch close | 14403 -> 16003 | 8.08 -> 3.63 | 5.34 -> 2.43 | | |
 
 The new crowns are closed, so they cover more of the screen with fewer layers. Only the Lo bush costs more in total: today's is a few loose leaves.
 
-| Model | Vertices | Triangles |
+| Model | Triangles today -> new | Lo model |
 |---|---|---|
-| TreeOak | 2338 -> 2018 | 1546 -> 1972 |
-| TreeOakLo | 644 -> 330 | 382 -> 222 |
-| Shrub | 552 -> 1064 | 318 -> 940 |
-| ShrubLo | 116 -> 240 | 58 -> 144 |
+| TreeOak | 1546 -> 1972 | 382 -> 222 |
+| TreeBroadleaf | 1398 -> 1640 | 328 -> 185 |
+| TreePoplar | 1158 -> 1380 | 298 -> 167 |
+| TreeBirch | 1184 -> 1116 | 274 -> 134 |
+| Shrub | 318 -> 940 | 58 -> 144, past 26 units 6 -> 39 |
+| ShrubDry | 172 -> 770 | 32 -> 114, past 26 units 33 |
 
 ## Release-note lines (draft, for the whole pass)
 - Oaks and bushes are rebuilt: crowns of many small leaves on real boughs instead of a few huge leaves, bushes leafy to the ground, and shaded sides that stay green instead of turning black.

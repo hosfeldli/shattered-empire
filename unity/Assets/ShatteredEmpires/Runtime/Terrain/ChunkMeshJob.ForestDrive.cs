@@ -1,4 +1,5 @@
 using SE.Core.World;
+using SE.Runtime.Rendering;
 using Unity.Collections;
 using Unity.Mathematics;
 
@@ -11,7 +12,7 @@ namespace SE.Runtime.Landscape
     ///   at level 2 and up the grass along it is trodden away. A lane that wears away regrows (TerrainRenderer.SetTracks).
     /// - Fells: discs just ahead of each heavy hull near the view (GameBootstrap.ForestDrive, TerrainRenderer.Fell): the trees
     ///   inside go down for good (sticky TreeScars), toppling away from the hull.
-    /// Trees a fresh lane or a fell takes are written to FallA / FallB, and the main thread stands a falling proxy for each
+    /// Trees a fresh lane or a fell takes are written to FallA / FallInst, and the main thread stands a falling proxy for each
     /// (EffectsRenderer.FallTree). Off: -perf-off treefell (LaneTrees 0).
     /// </summary>
     public unsafe partial struct ChunkMeshJob
@@ -20,7 +21,11 @@ namespace SE.Runtime.Landscape
         [ReadOnly] public NativeArray<byte> TrackFresh;    // chunk-local: 1 where a lane was just worn (its trees fall, not vanish)
         [ReadOnly] public NativeArray<float4> Fells;       // discs: map x, z, radius, fall angle (map radians, +x toward +z)
         public int FellCount, LaneTrees;
-        public NativeArray<float4> FallA, FallB;           // out: x, y, z, fall angle; r, g, b, scale (negative: conifer)
+        public NativeArray<float4> FallA;                  // out: x, y, z, fall angle (fb/treepass: the tree itself in FallInst)
+        public NativeArray<InstanceData> FallInst;         // out, fb/treepass: the instance that stood there
+        public NativeArray<int> FallSpecies;               // out, fb/treepass: its batch (0 broadleaf or birch, 1 conifer, 2 oak, 3 poplar)
+        [ReadOnly] public NativeArray<byte> WoodMem;       // fb/treepass, map-wide (length 1: nothing burnt): bit 0 a wood stood here before the fire, bit 1 a dense one
+        [ReadOnly] public NativeArray<ulong> Crushed;      // fb/treepass, chunk-local: the 8 x 8 cells of a hex a heavy hull drove over (CrushBit)
         public NativeArray<int> FallCount;                 // out: [0] proxies written
 
         static float LaneHalf(int l) => l >= 3 ? .42f : l == 2 ? .32f : .24f;   // a felled lane: about a hull wide
@@ -102,13 +107,35 @@ namespace SE.Runtime.Landscape
             return 1;
         }
 
-        void EmitFall(float x, float y, float z, float angle, float scale, bool conifer, float4 color)
+        // ---------------------------------------------------------------- fb/treepass: bushes under a hull
+        /// <summary>The bit of the 8 x 8 grid over a hex (.25 units a cell) at an offset from its centre.</summary>
+        public static ulong CrushBit(float dx, float dz) => 1ul << (math.clamp((int)((dz + 1f) * 4f), 0, 7) * 8 + math.clamp((int)((dx + 1f) * 4f), 0, 7));
+
+        /// <summary>A bush a heavy hull drove over, or on a worn lane: pressed flat.</summary>
+        bool ShrubDown(int i, int local, float x, float z, float cx, float cz)
+        {
+            if (Crushed.IsCreated && Crushed[local] != 0 && (Crushed[local] & CrushBit(HexMath.DxWrap(cx, x, Period, WrapFlag != 0), z - cz)) != 0) return true;
+            return OnLane(i, local, x, z, cx, cz, 1f, 1, out _);
+        }
+
+        /// <summary>Press a bush's instance flat (once): a fifth as tall, a little wider, its broken leaves browner.</summary>
+        public static bool Flatten(ref InstanceData d)
+        {
+            float w = d.Row0.x * d.Row0.x + d.Row2.x * d.Row2.x;
+            if (d.Row1.y * d.Row1.y < .16f * w) return false;
+            d.Row0.y *= .2f; d.Row1.y *= .2f; d.Row2.y *= .2f;
+            d.Row0.xz *= 1.2f; d.Row1.xz *= 1.2f; d.Row2.xz *= 1.2f;
+            d.Color.xyz *= new float3(.94f, .88f, .74f);
+            return true;
+        }
+
+        void EmitFall(in InstanceData inst, int species, float x, float y, float z, float angle)
         {
             if (!FallCount.IsCreated) return;
             int n = FallCount[0];
             if (n >= FallA.Length) return;
             FallA[n] = new float4(x, y, z, angle);
-            FallB[n] = new float4(color.xyz, conifer ? -scale : scale);
+            FallInst[n] = inst; FallSpecies[n] = species;
             FallCount[0] = n + 1;
         }
     }

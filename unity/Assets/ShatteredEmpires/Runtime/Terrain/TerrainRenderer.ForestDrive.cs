@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using SE.Core.Protocol;
+using SE.Runtime.Rendering;
 using Unity.Collections;
 using Unity.Mathematics;
+using UnityEngine;
 
 namespace SE.Runtime.Landscape
 {
@@ -10,9 +12,12 @@ namespace SE.Runtime.Landscape
     {
         public NativeArray<ushort> Tracks;
         public NativeArray<byte> Fresh;
-        public NativeArray<float4> Fells, FallA, FallB;
-        public NativeArray<int> FallCount;
-        public void Dispose() { Tracks.Dispose(); Fresh.Dispose(); Fells.Dispose(); FallA.Dispose(); FallB.Dispose(); FallCount.Dispose(); }
+        public NativeArray<float4> Fells, FallA;
+        public NativeArray<InstanceData> FallInst;   // fb/treepass
+        public NativeArray<int> FallCount, FallSpecies;
+        public NativeArray<byte> WoodMem;
+        public NativeArray<ulong> Crushed;
+        public void Dispose() { Tracks.Dispose(); Fresh.Dispose(); Fells.Dispose(); FallA.Dispose(); FallInst.Dispose(); FallCount.Dispose(); FallSpecies.Dispose(); WoodMem.Dispose(); Crushed.Dispose(); }
     }
 
     /// <summary>
@@ -34,8 +39,8 @@ namespace SE.Runtime.Landscape
         readonly List<float4> fellDiscs = new List<float4>();
         readonly List<int> fellTiles = new List<int>();
         readonly List<float4> fellScratch = new List<float4>();
-        /// <summary>A tree fell (map point at its foot, fall angle from +x toward +z, scale, conifer, colour).</summary>
-        public System.Action<float3, float, float, bool, float4> OnFall;
+        /// <summary>A tree fell: the instance that stood there, its batch (0 broadleaf or birch, 1 conifer, 2 oak, 3 poplar), the map point at its foot, the fall angle from +x toward +z.</summary>
+        public System.Action<InstanceData, int, float3, float> OnFall;
         /// <summary>Diagnostics: lanes worn on the map (tiles), trees toppled so far.</summary>
         public int TrackTiles, TreesFelled;
 
@@ -44,6 +49,7 @@ namespace SE.Runtime.Landscape
             int n = world.Grid.N;
             if (Tracks.Length == n && tracksEpoch == world.Epoch) return;
             Tracks = new ushort[n]; trackFresh = new byte[n];
+            crushed = new ulong[n]; woodMem = new byte[n]; woodSeeded = false; woodKept = 0;   // fb/treepass
             tracksSeeded = false; tracksEpoch = world.Epoch;
             fellDiscs.Clear(); fellTiles.Clear();
         }
@@ -71,6 +77,7 @@ namespace SE.Runtime.Landscape
                 if (gained && tracksSeeded) trackFresh[t] = 1;
                 // worn away: the lane grows back over, the trees a hull felled there too
                 if (now == 0 && t < TreeScars.Length) TreeScars[t] = 0;
+                if (now == 0) crushed[t] = 0;   // fb/treepass: and the bushes
                 chunks[world.ChunkOf(t)].Dirty = true;
             }
             TrackTiles = count;
@@ -102,6 +109,132 @@ namespace SE.Runtime.Landscape
             }
         }
 
+        // ---------------------------------------------------------------- fb/treepass (2026-12-30): burnt woods, crushed bushes, falling trees
+        // woodMem: bit 0 the hex is (or was, before the fire that took it) a wood, bit 1 a dense one, bit 2 it burnt at the last snapshot
+        byte[] woodMem = new byte[0];
+        ulong[] crushed = new ulong[0];
+        bool woodSeeded;
+        int woodKept;
+
+        /// <summary>The hex is no forest any more on the map but its trees still stand, charred (the job keeps drawing them).</summary>
+        bool WoodBurnt(int t)
+        {
+            if ((woodMem[t] & 1) == 0) return false;
+            int g = Growth[t];
+            return (g & 3) == 1 || (g & 3) == 2 || g == 0 && world.Terrain[t] != 4;
+        }
+        /// <summary>A wood that burnt down this moment: its forest is gone from the map, its burnt-ground row not here yet.</summary>
+        bool JustBurnt(int t) => t < woodMem.Length && (woodMem[t] & 5) == 5 && world.Terrain[t] != 4;
+        /// <summary>A hex of charred trees still standing (GameBootstrap.ForestDrive: a hull fells them as it does green ones).</summary>
+        public bool BurntStanding(int t) => t >= 0 && t < Growth.Length && t < woodMem.Length && (woodMem[t] & 1) != 0 && (Growth[t] == 5 || Growth[t] == 6);
+
+        /// <summary>Note which hexes are woods before a fire takes them (from SetGrowth: growthNext is the new state, Growth the old).</summary>
+        void RememberWoods(TileValue[] burning)
+        {
+            EnsureTracks();
+            int n = woodMem.Length;
+            if (growthNext == null || growthNext.Length != n) return;
+            for (int t = 0; t < n; t++)
+            {
+                int stage = growthNext[t] & 3, m = woodMem[t];
+                if (world.Terrain[t] == 4) m = 1 | (t < world.Dense.Length && world.Dense[t] != 0 ? 2 : stage == 0 ? 0 : m & 2);
+                else if (stage == 0 && (m & 1) != 0)
+                {
+                    // cleared, not burnt (or the ground has recovered); a hex that burnt at the last snapshot keeps its trees one more
+                    if ((m & 4) != 0) m &= ~4; else { m = 0; chunks[world.ChunkOf(t)].Dirty = true; }
+                }
+                else if (stage != 0 && !woodSeeded && (growthNext[t] & 4) != 0) m |= 1;   // joined after the fire: taken for a wood
+                woodMem[t] = (byte)m;
+            }
+            if (burning != null) foreach (var b in burning) if (b.Tile >= 0 && b.Tile < n && (woodMem[b.Tile] & 1) != 0) woodMem[b.Tile] |= 4;
+            woodSeeded = true;
+            woodKept = 0;
+            for (int t = 0; t < n; t++) if ((woodMem[t] & 1) != 0 && world.Terrain[t] != 4) woodKept++;
+        }
+
+        /// <summary>
+        /// A heavy hull at map (x, z) drives over what grows there: the bushes within r are pressed flat for good, at once in the
+        /// built batches and in every rebuild after (the crushed cells). Cheap when nothing new is under it.
+        /// </summary>
+        public void CrushShrubs(float x, float z, float r)
+        {
+            if (!world.Ready || !FoliageSprays.On || PerfFlags.OffTreeFell) return;
+            EnsureLayout();
+            EnsureTracks();
+            var g = world.Grid;
+            int t = g.TileAt(x, z);
+            if (t < 0 || t >= g.N) return;
+            bool fresh = false;
+            float reach = r + .09f;   // a cell counts by its centre
+            for (int k = -1; k < 6; k++)
+            {
+                int h = k < 0 ? t : g.Neighbor(t, k);
+                if (h < 0) continue;
+                float dx = g.DxWrap(g.CenterX(h), x), dz = z - g.CenterZ(h);
+                if (math.abs(dx) > 1f + reach || math.abs(dz) > 1f + reach) continue;
+                ulong bits = 0;
+                for (int c = 0; c < 64; c++)
+                {
+                    float ex = ((c & 7) + .5f) * .25f - 1f - dx, ez = ((c >> 3) + .5f) * .25f - 1f - dz;
+                    if (ex * ex + ez * ez < reach * reach) bits |= 1ul << c;
+                }
+                if ((crushed[h] | bits) != crushed[h]) { crushed[h] |= bits; fresh = true; }
+            }
+            if (!fresh) return;
+            foreach (var ch in chunks)
+            {
+                var b = ch?.Understory;
+                if (b == null || b.Count == 0 || !ch.HasMesh) continue;
+                float cdx = math.abs(g.DxWrap(x, ch.Bounds.center.x)) - ch.Bounds.extents.x, cdz = math.abs(-z - ch.Bounds.center.z) - ch.Bounds.extents.z;
+                if (cdx > r || cdz > r) continue;
+                var data = b.Data;
+                bool any = false;
+                for (int i = 0; i < b.Count; i++)
+                {
+                    var d = data[i];
+                    float dx = g.DxWrap(x, d.Row0.w), dz = -d.Row2.w - z;
+                    if (dx * dx + dz * dz > r * r || !ChunkMeshJob.Flatten(ref d)) continue;
+                    data[i] = d; any = true;
+                }
+                if (any) b.MarkDirty();
+            }
+        }
+
+        /// <summary>The models of a tree batch (0 broadleaf, or birch on a boreal map, 1 conifer, 2 oak, 3 poplar), for the falling trees.</summary>
+        public void TreeModel(int species, out Mesh hi, out Mesh lo)
+        {
+            SpeciesMask();
+            bool north = Look == BiomeLook.Boreal && birch != null;
+            hi = species == 1 ? MeshKit.Conifer : species == 2 && oak != null ? oak : species == 3 && poplar != null ? poplar : north ? birch : MeshKit.Deciduous;
+            lo = species == 1 ? MeshKit.ConiferLo : species == 2 && oak != null ? oakLo : species == 3 && poplar != null ? poplarLo : north ? birchLo : MeshKit.DeciduousLo;
+        }
+
+        /// <summary>Diagnostics (captures): the standing tree of a batch nearest map (x, z) with at least `near` trees of any kind within 1.2 of it and
+        /// taller than `tall`; -1 distance when there is none. bushes: count the bushes round it too.</summary>
+        public float TreeNear(int species, float x, float z, float tall, int near, out InstanceData found)
+        {
+            found = default;
+            float best = float.MaxValue;
+            var g = world.Grid;
+            foreach (var ch in chunks)
+            {
+                var b = ch == null || !ch.HasMesh ? null : species == 0 ? ch.TreesA : species == 1 ? ch.TreesB : species == 2 ? ch.TreesC : ch.TreesD;
+                if (b == null) continue;
+                for (int i = 0; i < b.Count; i++)
+                {
+                    var d = b.Data[i];
+                    float dx = g.DxWrap(x, d.Row0.w), dz = -d.Row2.w - z, dd = dx * dx + dz * dz;
+                    if (dd >= best || d.Row1.y < tall || math.abs(d.Color.w) > 50f) continue;
+                    int c = 0;
+                    foreach (var o in new[] { ch.TreesA, ch.TreesB, ch.TreesC, ch.TreesD })
+                        for (int k = 0; o != null && k < o.Count; k++) { float ex = o.Data[k].Row0.w - d.Row0.w, ez = o.Data[k].Row2.w - d.Row2.w; if (ex * ex + ez * ez < 1.44f) c++; }
+                    if (c < near) continue;
+                    best = dd; found = d;
+                }
+            }
+            return best < float.MaxValue ? math.sqrt(best) : -1f;
+        }
+
         void ForestDriveSchedule(Pending p, ref ChunkMeshJob job, int cx, int cy, int cs)
         {
             EnsureTracks();
@@ -110,9 +243,14 @@ namespace SE.Runtime.Landscape
                 Tracks = new NativeArray<ushort>(cs * cs, Allocator.Persistent),
                 Fresh = new NativeArray<byte>(cs * cs, Allocator.Persistent),
                 FallA = new NativeArray<float4>(MaxFallsPerJob, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
-                FallB = new NativeArray<float4>(MaxFallsPerJob, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                FallInst = new NativeArray<InstanceData>(MaxFallsPerJob, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
+                FallSpecies = new NativeArray<int>(MaxFallsPerJob, Allocator.Persistent, NativeArrayOptions.UninitializedMemory),
                 FallCount = new NativeArray<int>(1, Allocator.Persistent),
+                // fb/treepass: the woods a fire took (a copy of the whole map, a few KB, only while there are any), the crushed cells
+                WoodMem = woodKept > 0 ? new NativeArray<byte>(woodMem, Allocator.Persistent) : new NativeArray<byte>(1, Allocator.Persistent),
+                Crushed = new NativeArray<ulong>(cs * cs, Allocator.Persistent),
             };
+            if (woodKept > 0) for (int t = 0; t < woodMem.Length; t++) if (!WoodBurnt(t)) a.WoodMem[t] = 0;
             for (int lr = 0; lr < cs; lr++)
                 for (int lq = 0; lq < cs; lq++)
                 {
@@ -123,6 +261,7 @@ namespace SE.Runtime.Landscape
                     a.Tracks[lr * cs + lq] = Tracks[t];
                     a.Fresh[lr * cs + lq] = trackFresh[t];
                     trackFresh[t] = 0;   // a lane topples once
+                    a.Crushed[lr * cs + lq] = crushed[t];
                 }
             // this chunk's fell discs move into the job (each disc is listed once per hex it reaches)
             var mine = fellScratch; mine.Clear();
@@ -137,7 +276,8 @@ namespace SE.Runtime.Landscape
             for (int k = 0; k < mine.Count; k++) a.Fells[k] = mine[k];
             p.ForestDrive = a;
             job.Tracks = a.Tracks; job.TrackFresh = a.Fresh; job.Fells = a.Fells; job.FellCount = mine.Count;
-            job.FallA = a.FallA; job.FallB = a.FallB; job.FallCount = a.FallCount;
+            job.FallA = a.FallA; job.FallInst = a.FallInst; job.FallSpecies = a.FallSpecies; job.FallCount = a.FallCount;
+            job.WoodMem = a.WoodMem; job.Crushed = a.Crushed;
             job.LaneTrees = SE.Runtime.PerfFlags.OffTreeFell ? 0 : 1;
         }
 
@@ -150,8 +290,8 @@ namespace SE.Runtime.Landscape
                 int n = math.min(a.FallCount[0], a.FallA.Length);
                 for (int k = 0; k < n; k++)
                 {
-                    float4 fa = a.FallA[k], fb = a.FallB[k];
-                    OnFall(fa.xyz, fa.w, math.abs(fb.w), fb.w < 0, new float4(fb.xyz, 0));
+                    float4 fa = a.FallA[k];
+                    OnFall(a.FallInst[k], a.FallSpecies[k], fa.xyz, fa.w);
                 }
                 TreesFelled += n;
             }

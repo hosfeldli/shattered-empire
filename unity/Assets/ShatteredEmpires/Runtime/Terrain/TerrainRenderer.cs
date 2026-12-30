@@ -313,7 +313,7 @@ namespace SE.Runtime.Landscape
         public ushort[] Growth = new ushort[0];
 
         /// <summary>Apply the burnt / felled ground of a battlefield snapshot; rebuilds only the chunks whose tiles changed.</summary>
-        public void SetGrowth(SE.Core.Protocol.BurntRecord[] burnt)
+        public void SetGrowth(SE.Core.Protocol.BurntRecord[] burnt, SE.Core.Protocol.TileValue[] burning = null)
         {
             EnsureLayout();
             int n = Growth.Length;
@@ -323,13 +323,14 @@ namespace SE.Runtime.Landscape
             foreach (var b in burnt)
                 if (b.Tile >= 0 && b.Tile < n && b.Stage > 0)
                     growthNext[b.Tile] = (ushort)(System.Math.Min(3, b.Stage) | (b.Burnt ? 4 : 0) | ((b.Dir >= 0 && b.Dir < 36 ? b.Dir + 1 : 0) << 3));
+            RememberWoods(burning);   // fb/treepass (TerrainRenderer.ForestDrive.cs)
             for (int t = 0; t < n; t++)
             {
                 ushort was = Growth[t], now = growthNext[t];
                 if (was == now) continue;
                 Growth[t] = now;
                 // the forest coming back: slots a shell or blast destroyed grow again
-                if ((now & 3) == 3 && (was & 3) != 3 && t < TreeScars.Length) TreeScars[t] = 0;
+                if ((now & 3) == 3 && (was & 3) != 3 && t < TreeScars.Length) { TreeScars[t] = 0; if (t < crushed.Length) crushed[t] = 0; }
                 chunks[world.ChunkOf(t)].Dirty = true;
             }
         }
@@ -461,7 +462,7 @@ namespace SE.Runtime.Landscape
                     {
                         int t = r * world.Grid.W + q;
                         p.Blocked[lr * cs + lq] = Blocked[t];
-                        p.Growth[lr * cs + lq] = t < Growth.Length ? Growth[t] : (ushort)0;
+                        p.Growth[lr * cs + lq] = t < Growth.Length ? Growth[t] == 0 && JustBurnt(t) ? (ushort)5 : Growth[t] : (ushort)0;   // fb/treepass: burnt down, its row still on the way
                         p.TreeScars[lr * cs + lq] = TreeScars[t];
                         p.GrassScars[lr * cs + lq] = GrassScars[t];
                     }
@@ -551,7 +552,7 @@ namespace SE.Runtime.Landscape
                     ch.ShrubKind = shrubKind;
                     var hiShrub = shrubHi[shrubKind] ?? shrubHi[0];
                     ch.Understory = hiShrub != null
-                        ? new InstanceBatch(hiShrub, RenderResources.TreeFoliage, 128) { GpuCull = true, Lods = new[] { shrubLo[shrubKind] ?? shrubLo[0], shrubFar[shrubKind] ?? shrubFar[0] }, LodDistances = shrubLodDistances, MaxDistance = ShrubDistance }
+                        ? new InstanceBatch(hiShrub, RenderResources.TreeFoliage, 128) { GpuCull = true, Lods = new[] { shrubLo[shrubKind] ?? shrubLo[0], shrubFar[shrubKind] ?? shrubFar[0] }, LodDistances = shrubLodDistances, MaxDistance = ShrubDistance, ExtraId = TreeImpostors.ParamsId, Extra = new Vector4(0, 0, 0, 1) }   // fb/treepass: Extra.w 1: a bush, pressed down under a hull (SE/Foliage)
                         : new InstanceBatch(MeshKit.Understory, RenderResources.Foliage, 128);
                 }
                 if (ch.Floor == null)
