@@ -53,8 +53,8 @@ Shader "SE/Foliage"
         _LeafNTex ("Leaf spray normal xy, thinness (FoliageLeafN)", 2D) = "bump" {}
         _TPLeaf ("Sprays: crown normal, leaf normal, leaf detail, edge-on erosion", Vector) = (1, .85, .85, .72)
         _TPLight ("Sprays: wrap, sun left in the heart, shadow lift (tree heights), scatter", Vector) = (.30, .22, .14, .045)
-        _TPAmbLow ("Sprays: sky light in the heart", Vector) = (.62, .66, .52, 0)
-        _TPAmbHigh ("Sprays: sky light on the shell", Vector) = (1.05, 1.08, .96, 0)
+        _TPAmbLow ("Sprays: sky light in the heart, w tone far away", Vector) = (.62, .66, .52, .84)
+        _TPAmbHigh ("Sprays: sky light on the shell, w tone close by", Vector) = (1.05, 1.08, .96, .95)
         _TPThru ("Sprays: colour of light through a leaf, w toward a low sun", Vector) = (1.10, 1.06, .42, .45)
         _TPMisc ("Sprays: light from behind, ground bounce, rim, sheen", Vector) = (.40, .26, .25, .02)
     }
@@ -126,6 +126,12 @@ Shader "SE/Foliage"
             return (half)_TPLeaf.w * (1.0h - smoothstep(.10h, .46h, facing));
         }
         bool SE_SpraySet(float set) { return abs(set - 2.0) < .5; }   // the impostor sets baked from F4 models (TreeImpostors: 2 oak)
+        // woods lie darker than the meadow they stand in, the more so from afar, where the gaps between the leaves are no longer drawn
+        half SE_SprayTone(float3 positionWS, half ao)
+        {
+            half far = (half)smoothstep(2.5, 20.0, distance(_WorldSpaceCameraPos, positionWS));
+            return lerp((half)_TPAmbHigh.w, (half)_TPAmbLow.w, far) * lerp(lerp(.85h, .50h, far), 1.0h, ao);
+        }
         half SE_SprayDiffuse(half nl, half ao) { return saturate((nl + (half)_TPLight.x) / (1.0h + (half)_TPLight.x)) * lerp((half)_TPLight.y, 1.0h, ao); }
         // sky light on a leaf, and the sunlit ground's light on the undersides (nc: the crown's own normal)
         half3 SE_SprayAmbient(half3 ambient, half3 nc, half ao, half3 sunColor, half sunY)
@@ -494,7 +500,7 @@ Shader "SE/Foliage"
                 half3 albedo = SRGBToLinear(saturate(baked * lerp(half3(1, 1, 1), i.color.rgb, leafK)));
                 half value = .84h + i.vary.x * .28h;
                 half3 hue = lerp(half3(1.09h, 1.03h, .82h), half3(.91h, 1.0h, 1.09h), saturate(i.vary.y * 1.1h + .07h));
-                if (_TreePass > .5 && SE_SpraySet(i.impW.w)) hue = lerp(half3(1.04h, 1.01h, .88h), half3(.90h, 1.0h, .99h), i.vary.y);   // fb/treepass
+                if (_TreePass > .5 && SE_SpraySet(i.impW.w)) hue = lerp(half3(1.04h, 1.01h, .88h), half3(.90h, 1.0h, .99h), i.vary.y) * SE_SprayTone(i.positionWS, ao);   // fb/treepass
                 else if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
                 albedo *= lerp(half3(1, 1, 1), value * hue, leafK);
                 half4 fireV = i.fireI;
@@ -617,7 +623,7 @@ Shader "SE/Foliage"
                         // foliage round 2: trees differ more from each other (value, yellow-green to blue-green, a few olive)
                         value = .84h + i.vary.x * .28h + (patch - .5h) * .12h;
                         hue = lerp(half3(1.09h, 1.03h, .82h), half3(.91h, 1.0h, 1.09h), saturate(i.vary.y * 1.1h - .05h + patch * .25h));
-                        if (spray) hue = lerp(half3(1.04h, 1.01h, .88h), half3(.90h, 1.0h, .99h), saturate(i.vary.y * 1.0h + (patch - .5h) * .30h));   // fb/treepass: yellow-green to a deep green, never blue
+                        if (spray) hue = lerp(half3(1.04h, 1.01h, .88h), half3(.90h, 1.0h, .99h), saturate(i.vary.y * 1.0h + (patch - .5h) * .30h)) * SE_SprayTone(i.positionWS, (half)i.grassTip.y);   // fb/treepass: yellow-green to a deep green, never blue
                         else if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
                     }
                     detail *= value * hue;

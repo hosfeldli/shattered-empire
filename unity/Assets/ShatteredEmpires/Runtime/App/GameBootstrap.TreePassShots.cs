@@ -158,14 +158,18 @@ namespace SE.Runtime.App
                 Destroy(stage.gameObject); TerrainRenderer.CaptureClearing = null; rts.PitchOverride = -1f;
                 yield break;
             }
-            yield return Views("sun", SunYaw() + 35f, true);
-            yield return Views("shade", SunYaw() + 165f, true);
+            bool perfOnly = opts.Has("tp-perfonly");   // the timings alone, uncapped (--vsync=0) and short; the pictures run at 30 fps
+            if (!perfOnly)
+            {
+                yield return Views("sun", SunYaw() + 35f, true);
+                yield return Views("shade", SunYaw() + 165f, true);
+            }
 
             // cost: a wood that fills the view, today / new / none in turn, three rounds
             if (!noPerf)
             {
                 var timing = new FrameTiming[1];
-                foreach (var (zoom, d, pitch, lo) in zooms)
+                foreach (var (zoom, d, pitch, lo) in new[] { zooms[1], zooms[0] })   // combat and close
                 {
                     var gpu = new double[3]; var fps = new double[3]; int[] n = new int[3];
                     for (int k = 0; k < 9; k++)
@@ -174,7 +178,7 @@ namespace SE.Runtime.App
                         Wood(which, lo, 60, 80, 3.2f);
                         cam(at, d, SunYaw() + 165f, pitch); yield return settle(.4f);
                         float t0 = Time.realtimeSinceStartup; int frames = 0, timed = 0; double sum = 0;
-                        while (Time.realtimeSinceStartup - t0 < 2.2f)
+                        while (Time.realtimeSinceStartup - t0 < 1.6f)
                         {
                             frames++; FrameTimingManager.CaptureFrameTimings();
                             if (FrameTimingManager.GetLatestTimings(1, timing) > 0 && timing[0].gpuFrameTime > 0) { sum += timing[0].gpuFrameTime; timed++; }
@@ -186,12 +190,15 @@ namespace SE.Runtime.App
                 }
             }
 
-            int keepTod = atmosphere.TimeOfDay;
-            atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
-            yield return settle(2f);
-            yield return Views("night", SunYaw() + 35f, false);
-            yield return Views("nightshade", SunYaw() + 165f, false);
-            atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+            if (!perfOnly)
+            {
+                int keepTod = atmosphere.TimeOfDay;
+                atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                yield return settle(2f);
+                yield return Views("night", SunYaw() + 35f, false);
+                yield return Views("nightshade", SunYaw() + 165f, false);
+                atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+            }
             foreach (var b in made) b.Dispose();
             Destroy(stage.gameObject); Destroy(today);
             TerrainRenderer.CaptureClearing = null;
