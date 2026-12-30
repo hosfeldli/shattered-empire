@@ -50,8 +50,10 @@ namespace SE.Runtime.Effects
         void ResetFireField() { field.Reset(null); fronts.Clear(); }
 
         /// <summary>Every frame (after the game clock moves): the field marches, the markers ride it, the window goes up.</summary>
+        static readonly Unity.Profiling.ProfilerMarker PmField = new Unity.Profiling.ProfilerMarker("SE.Fire.Field");
         void TickFireField(float dt)
         {
+            using var pm = PmField.Auto();
             if (!FieldOn || field.Grid == null) { if (frontMapLive) { frontMapLive = false; Shader.SetGlobalVector(FrontRectId, Vector4.zero); } fronts.Clear(); return; }
             field.Wind = new float2(Wind.x, Wind.z);
             var cam = Camera.main;
