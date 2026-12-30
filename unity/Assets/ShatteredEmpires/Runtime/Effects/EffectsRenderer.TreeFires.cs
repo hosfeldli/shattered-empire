@@ -18,9 +18,13 @@ namespace SE.Runtime.Effects
         readonly float4[] crownBuf = new float4[96];
         readonly float[] crownBorn = new float[96];
 
-        /// <summary>The crown fires of a burning hex near the view; whether any of its trees is still to burn or burning.</summary>
+        int crownTick;
+
+        /// <summary>The crown fires of a burning hex near the view (each hex every fourth tick, a third of a second: a flame lives on for
+        /// longer than that between two calls); whether any of its trees is still to burn or burning.</summary>
         bool CrownFires(float3 p, int tile, float level)
         {
+            if (((tile + crownTick) & 3) != 0) return true;
             int n = TreesNear != null ? TreesNear(p.x, p.z, 1.05f, crownBuf) : 0;
             bool any = false;
             for (int k = 0; k < n; k++)
@@ -37,6 +41,7 @@ namespace SE.Runtime.Effects
         /// <summary>The crown fires in hexes that have just burnt out (a few hexes a tick, in turn).</summary>
         void LateCrowns()
         {
+            crownTick++;
             if (LateTrees == null || !FieldOn || PerfFlags.OffTreeFire || ViewDistance > FarFireDistance) return;
             int n = LateTrees(ViewFocus.x, ViewFocus.z, math.max(6f, ViewDistance * 1.25f), crownBuf, crownBorn);
             for (int k = 0; k < n; k++)

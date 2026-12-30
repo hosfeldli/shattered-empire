@@ -29,11 +29,19 @@ What was wrong: a pushed tree was replaced by a generic one of another shape, tu
 - A hull that drives over a felled tree presses it to the ground. Bushes under a hull go flat and stay flat, also after a rebuild (`TerrainRenderer.CrushShrubs`, 8 x 8 cells per hex), until the lane grows over.
 - Charred trunks can be pushed over like green ones.
 
+## Trees burn before they are black
+The user: "sometimes it doesn't look like the trees are catching on fire from the wildfire, they just become dead". Real: about two thirds of the trees never got a flame, a tree the front missed faded to black in silence after the hex burnt out, and the burning edge of a crown was nearly invisible.
+- Every plant has its own fire clock: it starts when the front passes its foot, or, for what the front never reached, at a second of its own within eight seconds after its hex burnt out (`ChunkMeshJob.Burnt` puts it in the instance alpha).
+- On that clock a glowing edge climbs the plant from foot to top (`Foliage.shader` `SE_BurnLine`): green ahead of it, scorched brown just before it, black only behind it. The same line runs on trunks, twigs, bushes and the far models. A wood no longer turns brown hex by hex ahead of the fire.
+- Tall trees torch, the tallest first (`EffectsRenderer.TreeFires.cs`, `TorchShare`): one crown-sized flame each, catching .8 to 5.3 s after the fire reaches them and burning 6 to 10 s. No limit per hex. Small trees and bushes get no flame, only the edge. The trees left in a burnt-out hex burn the same way (`LateCrowns`, `TerrainRenderer.LateTrees`).
+- `-perf-off treefire`: the line off and a third of the crowns torching, as before.
+
 ## Files
 - `tools/blender/leaf_sprays.py` (new): the leaf-spray rasterizer (numpy only). `tools/blender/build_trees4.py` (new): F4 models, FoliageAtlas3, FoliageLeafN.
 - `tools/blender/preview_trees.py` (new): a software preview of a model with today's and the new shading, and an overdraw count.
 - `Runtime/Rendering/FoliageSprays.cs` (new): loads the textures, builds the atlas mips, the `-treepass-dir=<folder>` look-development folder.
-- `Runtime/App/GameBootstrap.TreePassShots.cs` (new): capture groups `treepass` (the plants in a row), `treeseason` (a real wood edge: summer, night, autumn, winter, snow at four zooms, and the canopy cutout), `treefire` (a burning wood over two minutes, default staging).
+- `Runtime/App/GameBootstrap.TreePassShots.cs` (new): capture groups `treepass` (the plants in a row), `treeseason` (a real wood edge: summer, night, autumn, winter, snow at four zooms, and the canopy cutout), `treefire` (a burning wood on the default staging; `-tf-lapse <s>` a picture every half second), `treefront` (`--scenario=flames`: the front through a mixed wood as a 30 fps clip, stills by day and night, and the count of plants that went black with no flame or glow; `-fx-clock 660` starts the fire's clock late in a match; `-tp-perfonly` its cost), `treeburn` (every kind through its burning, staged), `treefall` (every kind going over, clips), `treepush` (`--scenario=forest`: a tank through a wood, clips).
+- `Runtime/Effects/EffectsRenderer.TreeFires.cs` (new), `EffectsRenderer.FallingTrees.cs` (rewritten), `Terrain/ChunkMeshJob.ForestDrive.cs`, `Terrain/TerrainRenderer.ForestDrive.cs`, `App/GameBootstrap.ForestDrive.cs`.
 - `Runtime/Resources/Shaders/Foliage.shader`: blocks marked `fb/treepass`. `Editor/FoliageImport.cs`, `ModelLibrary.Get`, `RenderResources`, `PerfFlags` (at the end of each block), `TerrainRenderer.CaptureClearing`, three lines in `GameBootstrap.FeedbackShots.cs`.
 - `Runtime/Terrain/ChunkMeshJob.cs` (blocks `fb/treepass`: snow weight per plant, autumn colours per species, bare trees and bushes, no ferns or grass cards on snow), `TerrainRenderer.cs` (the job flags).
 - Assets: `Resources/Models/F4_*.bytes`, `Resources/Textures/FoliageAtlas3.png`, `FoliageLeafN.png`.
@@ -48,8 +56,11 @@ With `-perf-off treepass` the F3 files are loaded by the same names (`ModelLibra
 - `node tools/fb-shots.mjs --scenario=ref --biomes=temperate --only=treepass --vsync=0`: the comparison pictures (`tp_row_*`, `tp_today_*`, `tp_new_*`) and the "FB-SHOTS perf treepass" lines.
 
 ## Merge notes
+- **For fb/firelook:** in `FireBodies.cs` `FrontBodies` only the head of the crown loop changed (`!fieldOn &&`, and one call to `CrownFires` above it); the loop's body is untouched, so firelook's own line in it (`CrownStripKey(t.x, t.y)`) merges without a conflict and is only used without the arrival field. The new crown flames use the same key per tree (`CrownFireKey`, same hash and range 0x58000000), never a slot. One line in `EffectsRenderer.Wildfire.cs` (`LateCrowns()`).
+- `_SE_BurnFront.z` is 2 with the climbing line, 1 without it, 0 with `-perf-off crownburn`.
+- Merged with local main cf5b58bf (the Humvee gunner): no conflicts.
 - Merged with local main ba3a03c1 (the finished forest fire): conflicts only in `PerfFlags.cs` (both entries kept) and one line of `Foliage.shader` (the fire's leaf cut and the spray's edge, both kept).
-- **Instance alpha of trees and shrubs** has a new meaning: a leafy plant carries its shrub variant (0, .2, .4, .6, .8) plus k, a bare one -1 - k, where k (0 to 16) is the lying-snow weight in sixteenths. **Burnt out: 100 + variant, or -101 when bare** (`ChunkMeshJob.Burnt`; test with `abs(a) > 50`). Read it with `SE_PlantVariant` / `SE_PlantSnow` (Foliage.shader) and test "bare" with `a < -.5`.
+- **Instance alpha of trees and shrubs** has a new meaning: a leafy plant carries its shrub variant (0, .2, .4, .6, .8) plus k, a bare one -1 - k, where k (0 to 16) is the lying-snow weight in sixteenths. **Burnt out: 1100 + the second it catches (Time.time) + variant, or -(1101 + second) when bare** (`ChunkMeshJob.Burnt`; -1000 as the second: burnt before this client looked; test with `abs(a) > 50`). Read it with `SE_PlantVariant` / `SE_PlantSnow` (Foliage.shader) and test "bare" with `a < -.5`.
 - `TerrainRenderer.OnFall` now hands over the instance itself, its batch (0 broadleaf or birch, 1 conifer, 2 oak, 3 poplar), its foot and the fall angle (100 and up: a charred trunk in its own time). `SetGrowth` also takes the burning rows.
 - The bush batches set `_SE_ImpParams.w` to 1 (a bush: pressed flat under a pusher).
 - Bare trees show their leaf cards as winter twigs (surface 17, a second row of cells in FoliageAtlas3); in the depth and shadow passes the cards still collapse. `FoliageSprays.BuildMips` keeps the twigs' coverage down the mips.
@@ -87,6 +98,10 @@ The new crowns are closed, so they cover more of the screen with fewer layers. O
 | Shrub | 318 -> 940 | 58 -> 144, past 26 units 6 -> 39 |
 | ShrubDry | 172 -> 770 | 32 -> 114, past 26 units 33 |
 
-## Release-note lines (draft, for the whole pass)
+## Release-note lines
 - Oaks and bushes are rebuilt: crowns of many small leaves on real boughs instead of a few huge leaves, bushes leafy to the ground, and shaded sides that stay green instead of turning black.
-
+- Broadleaf trees, poplars and birches each have their own shape, their own autumn colours, and bare winter crowns with fine twigs.
+- In snowy country trees and bushes carry snow on their upper sides, and no grass or ferns grow through the snow.
+- A forest fire visibly takes every tree: a glowing edge climbs it from the foot to the crown, most tall trees go up as torches one after another, and nothing turns black without burning first.
+- A wood that burns down keeps its trees as charred snags, each in its place, near and far. Before, they were swapped for a few thin stumps the moment the fire went out. Later most of them topple and scrub comes up.
+- A tree pushed over by a tank is the very tree that stood there: it falls from its foot with crown, snow and shadow and comes to rest on the ground. Bushes under the tracks go flat and stay flat.
