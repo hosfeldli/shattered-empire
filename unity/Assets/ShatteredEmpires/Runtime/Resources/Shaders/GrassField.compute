@@ -271,7 +271,8 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
     float steepCut = 1.0 - smoothstep(.22, .55, steepW);
     dens = dens * (1.0 - bio.y * .25) * (1.0 - bio.z * .25) + (bio.x * .10 + bio.y * .28 + bio.z * .70) * steepCut;
     dens *= steepCut;
-    // lying snow (Terrain.shader's snow field): a few stalks poke through at the edge of the snow
+    // no grass on snow (user 2026-12-30): the blades sink and are gone before the ground reads white, for the map's lying snow
+    // (Terrain.shader's snow field) and the weather's alike
     float snowW = bio.w, lieSnow = 0;
     if (snowW > .004)
     {
@@ -279,12 +280,11 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         float thresh = lerp(.80, .26, snowW);
         lieSnow = smoothstep(thresh - .05, thresh + .07, field) * saturate(1.0 - slope * 2.4);
         lieSnow = saturate(lieSnow * smoothstep(.0, .25, snowW));
-        // (half the terrain's snow already reads white: the stalks give way well before it lies full)
-        dens *= (1.0 - smoothstep(.12, .50, lieSnow)) * (1.0 - snowW * .12);
+        dens *= (1.0 - smoothstep(.02, .16, lieSnow)) * (1.0 - snowW * .12);
     }
     dens *= 1.0 - smoothstep(.45, .70, dot(palette, float3(.3, .5, .2)));   // ground the map already paints white (snowfields, ice): no straw on it
     float wxSnow = SE_WeatherSnow(xz, n.y);
-    dens *= 1.0 - smoothstep(.30, .80, wxSnow);   // the weather's lying snow covers it (a few stalks at its broken edge)
+    dens *= 1.0 - smoothstep(.05, .22, wxSnow);   // the weather's lying snow covers it
     dens *= smoothstep(.93, .99, A.w);                 // the wet band at the waterline
     dens *= 1.0 - smoothstep(.15, .55, M.r);          // roads, junctions, base yards, rivers
     // towns, base aprons and plazas
@@ -399,6 +399,7 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
     H *= lerp(1.0, lerp(.58, 1.0, mound) * tussH, grassy * (1.0 - worn));
     H *= (1.0 - dry * .22) * (1.0 - sparse * .35) * lerp(1.0, .82, wood);
     H *= (1.0 + bio.z * .75) * (1.0 - bio.x * .35) * (1.0 - bio.y * .25) * (1.0 - snowW * .15);
+    H *= 1.0 - .7 * max(smoothstep(.0, .16, lieSnow), smoothstep(.0, .22, wxSnow));   // the last blades at a snow edge stand half buried
     H *= _Look.x > 1.5 && _Look.x < 2.5 ? .72 : _Look.x > .5 && _Look.x < 1.5 ? .9 : 1.0;
     H *= (1.0 - scorch * .5) * lerp(1.0, .45, sprout * burnt) * (1.0 - M.g * .35) * (1.0 - rotK * .45);
     H *= keep * vis;
