@@ -51,7 +51,7 @@ namespace SE.Runtime.App
                 return;
             }
             // the chunks under the square (rebuilt for craters, worn tracks, felled woods) and the city's streets and yards
-            int version = terrain.GrassMapVersion(g, period, wrap) * 17 + (city != null ? city.GrassMaskVersion * 13 : 0);
+            int version = terrain.GrassMapVersion(g, period, wrap) * 17 + (city != null ? city.GrassMaskVersion * 13 : 0) + (fx != null ? fx.FoxholeGrassVersion() * 7 : 0);
             if (g.MapNeeded(version, dt))
             {
                 long mapTick = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -62,6 +62,7 @@ namespace SE.Runtime.App
                 terrain.DrawGrassWater(g, period, wrap);
                 city?.DrawGrassMask(g, period, wrap);
                 if (!SE.Runtime.PerfFlags.OffWornTracks) GrassLanes(g, world.Grid);
+                fx?.DrawFoxholeGrass(g, period, wrap);   // fb/infantryanim: no grass through the foxholes
                 g.EndMap();
                 grassMapMs = GrassMs(mapTick);
             }

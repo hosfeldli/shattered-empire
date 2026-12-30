@@ -254,7 +254,7 @@ namespace SE.Runtime.App
                 Mark(name, true);
                 float until = Time.realtimeSinceStartup + s, lastAge = 1e6f, still = 0f, moved = 0f;
                 int lastPosture = -1, lastHp = -1, lastDug = -1;
-                bool walking = false;
+                bool walking = false, chasing = false;
                 Vector2 prev = m0;
                 while (Time.realtimeSinceStartup < until)
                 {
@@ -276,8 +276,16 @@ namespace SE.Runtime.App
                         if (speed > .03f) { moved += dt; still = 0f; } else { still += dt; moved = 0f; }
                         if (!walking && moved > .15f) { walking = true; Debug.Log($"FB-SHOTS event {Full(name)} start utc {utc}"); }
                         else if (walking && still > .3f) { walking = false; Debug.Log($"FB-SHOTS event {Full(name)} stop utc {utc}"); }
-                        focus = Vector3.Lerp(focus, Aim(m), 1f - Mathf.Exp(-dt / .3f));
-                        cam(focus, d, yaw, pitch);
+                        // a lazy follow: the camera holds still while he shuffles within the middle of the frame (so the
+                        // ground under his feet stays put and a slide would show), and eases after him once he walks off
+                        var off = Aim(m) - focus; off.y = 0f;
+                        if (!chasing && off.magnitude > d * .2f) chasing = true;
+                        if (chasing)
+                        {
+                            focus = Vector3.Lerp(focus, Aim(m), 1f - Mathf.Exp(-dt / .3f));
+                            if (off.magnitude < d * .03f && !walking) chasing = false;
+                            cam(focus, d, yaw, pitch);
+                        }
                     }
                     yield return null;
                 }
@@ -334,7 +342,7 @@ namespace SE.Runtime.App
             if (opts.Has("ia-lighttest"))
             {
                 // which way the sun's azimuth turns against the camera's yaw: four stills a quarter turn apart, with the vectors
-                float y = Clear(stanceAt, face + 35f, .5f, 20f, false);
+                float y = Clear(stanceAt, face + 35f, .5f, 20f);
                 cam(stanceAt, .5f, y, 20f);
                 Light dir = null;
                 foreach (var l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) { dir = l; break; }
@@ -420,6 +428,13 @@ namespace SE.Runtime.App
             foreach (var (weather, ground) in new[] { ("clear", "grass"), ("rain", "mud"), ("snowclear", "snow") })
             {
                 Debug.Log("FB-SHOTS " + ShowcaseWeather(weather));
+                if (ground == "mud" && showcaseWeather != null)
+                {
+                    // just after the rain: the ground soaked (mud), the sky clearing, so the men and the ground are lit
+                    for (int i = 0; i < showcaseWeather.Cloud.Length; i++) { showcaseWeather.Cloud[i] = 60; showcaseWeather.Rain[i] = 0; }
+                    showcaseWeather.Version = ++showcaseWeatherVersion; session.Weather = showcaseWeather; session.WeatherRevision++;
+                    Debug.Log("FB-SHOTS weather: after the rain (wet ground, clearing sky)");
+                }
                 View(laneAt, 1.8f, across + 25f, 30f); yield return settle(2f);
                 yield return Hold("lane_" + ground, 20f);
                 View(laneAt, .8f, across + 25f, 34f); yield return settle(.5f); yield return Still("lane_" + ground + "_close");

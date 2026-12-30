@@ -165,6 +165,7 @@ namespace SE.Runtime.Effects
             var n = math.normalize(new float3(-gx, 1f, gz));   // map surface y = h(x, z) in world space (MapSpace flips z)
             var rot = math.mul(FromUp(n), quaternion.RotateY(MapSpace.Yaw(yaw)));
             holes.Add(InstanceData.TRS(MapSpace.W(new float3(p.x, y, p.y)) + n * .0015f, rot, size, color), markClock);
+            HoleGrass(p.x, p.y, size.x * .5f);   // no grass through it (EffectsRenderer.FoxholeGrass.cs)
         }
 
         /// <summary>The rotation taking world up onto unit vector n.</summary>
@@ -177,7 +178,7 @@ namespace SE.Runtime.Effects
 
         void RefreshFoxholes(float now) { foxholes?.Refresh(now); holes?.Refresh(now); }
         void DrawFoxholes(WrapImages images) { foxholes?.Draw(images); holes?.Draw(images); }
-        void ClearFoxholes() { foxholes?.Clear(); holes?.Clear(); dugSquads.Clear(); }
+        void ClearFoxholes() { foxholes?.Clear(); holes?.Clear(); dugSquads.Clear(); holeGrassCount = 0; holeGrassDirty = true; }
         void DisposeFoxholes()
         {
             foxholes?.Dispose(); holes?.Dispose();

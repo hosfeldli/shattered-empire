@@ -62,12 +62,15 @@ tracks, they should not".
   aim) and is unchanged.
 - **Kneel on slopes**: `KneelOnGround` fits the kneeling man's lean to the ground under his front foot, knee and seat (55 % of
   the slope) and keeps the foot on the ground; far simple figures crouch (shorter, leaning) instead of sinking.
-- **Foxholes**: when a squad digs in, each man gets a hole on a shallow arc across the squad's facing (`DugSpot`, shared by
-  the renderer and the marks), walks to it, faces out, works a few seconds (the `work` pose) and sinks into it (.009, deeper
+- **Foxholes**: when a squad digs in, each man gets a hole about two metres from the next, in two staggered ranks on a
+  shallow arc across the squad's facing (`DugSpot`, shared by the renderer and the marks; the dug-in men reach past the
+  squad ring to the outer holes), walks to it, faces out, works a few seconds (the `work` pose) and sinks into it (.009, deeper
   .019 at level 2). Each hole is one instance of `SE/Foxhole`: an analytic pit with a wobbly lip, a front-heavy lumpy spoil
   berm and clods, lit from finite-difference normals, tilted to the terrain, in the battlefield-mark queue (before units).
   The old flat decals and the scrape line are gone. On desert and on grass beside the sea (drawn as a beach) the spoil is
-  pale sand (`UnitRenderer.SandyGround`).
+  pale sand (`UnitRenderer.SandyGround`). No grass grows through a hole: each is drawn into the GPU grass map's mask as a
+  short worn lane (bare pit and spoil, flattened round it; `EffectsRenderer.FoxholeGrass.cs`, two lines in
+  `GameBootstrap.GrassField.cs`), the grass map redrawn at most every 1.5 s when holes are dug.
 - **Foot marks**: foot units are picked by the server's move class (`move: 'infantry'` in the definitions: the six squad
   types and the repair drone team), cached per type; they call no `TrampleMark` and no vehicle marks. The IFVs are
   'tracked' and now lay tracks; the Blight's creatures lay no ruts or exhaust. Troops' paths still show in the GPU grass
@@ -95,6 +98,8 @@ crouch replaces the sink).
 - `GameBootstrap.cs`: the foot branch of the vehicle-fx loop (the type test, no TrampleMark, `TryGetDigFrame` for the
   foxholes, the Blight skip) and `IsFoot` / `footMove` after it.
 - `Core/PerfFlags.cs`: `OffInfantryAnim, OffFoxholes, OffFootMarks` at the end of the Off block; ParseOff / DescribeOff appended.
+- `GameBootstrap.GrassField.cs`: the grass map version adds `fx.FoxholeGrassVersion()`, and one `fx?.DrawFoxholeGrass` line after
+  `GrassLanes` (grassgpu / grassfix may touch the same lines).
 - `GameBootstrap.FeedbackShots.cs` line 77 (battleKey whitelist) and the dispatch line after `fbforest`; `actionGame.js` one
   import and one stageScenario line; `tools/fb-shots.mjs` one `--scenario=infantry` line — one-line conflicts.
 - No protocol or server rule change (the staging is dev only).
@@ -117,8 +122,8 @@ crouch replaces the sink).
   longer pop up to standing height for half a second.
 - A new kneel: weight on the rear leg, the knee on the ground, rifle up, the feet planted, fitted to slopes. Soldiers step
   into and out of it, go from kneeling to prone and back without standing up, and ease between walking and standing still.
-- Infantry that dig in now make a foxhole each, with a spoil berm, on an arc across their front, and climb into them; the
-  spoil is pale on sand and beaches. The thin dig-in lines are gone.
+- Infantry that dig in now make a foxhole each, a couple of metres apart in two staggered ranks across their front, with a
+  spoil berm and no grass growing through, and climb into them; the spoil is pale on sand. The thin dig-in lines are gone.
 
 ### Fixes
 - Infantry and the Repair Drone Team no longer leave tyre-like marks on the ground; IFVs now leave tracks, and the Blight's
