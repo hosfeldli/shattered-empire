@@ -177,7 +177,8 @@
      "items": [
       "Forest fires creep forward as one smooth, ragged line of flame instead of jumping from hex to hex. The fire fingers ahead, leaves unburnt pockets, and the black ground, glowing edge and singed grass follow the same line.",
       "Flames are real tongues that lick, surge and die back with their fuel at a real fire's pace, in place of swarms of quick flat sprites. They differ in height and width along the line, with quiet stretches of low flame.",
-      "As the line passes, some trees torch: flame climbs into the crown for about ten seconds, the leaves brown and blacken, and a black snag is left standing on charcoal ground with ash streaks.",
+      "A forest fire visibly takes every tree: a glowing edge climbs it from the foot to the top, the big oaks and broadleaf trees go up in flames one after another, and nothing turns black without burning first.",
+      "A wood that burns down keeps its trees as charred snags, each in its place, near and far. Later most of them topple and scrub comes up.",
       "Fire colour matches real fire: pale yellow only low in the flame, orange through it, dark red at the tips, then smoke. At night it stays deep orange, and fires light their surroundings with a slow, warm flicker.",
       "Burning woods send up a dark column of smoke, so from far out a forest fire reads as a ragged front of flame under smoke.",
       "Infantry killed by flamethrowers, flame turrets, napalm or wildfire die burning: some stagger a few steps, some beat at the flames, some drop at once, and the body chars.",
@@ -203,7 +204,9 @@
       "Trees no longer pop from one detail level to the next as the camera moves: each tree dissolves smoothly into the next.",
       "Woods keep their shade on the ground when zoomed out, so a forest reads as a forest with dappled shade under it.",
       "Forests vary more: crowns differ tree to tree, trunks lean a little, a few dead trees stand among the living, and saplings and shrubs soften a wood's edge. In winter most broadleaf trees stand bare; conifers keep their needles.",
+      "Each kind of broadleaf tree has its own autumn colours, and in snowy country trees and bushes carry snow on their upper sides.",
       "A tree right in front of a heavy vehicle is shoved over after a moment of pushing and falls away from it; trees alongside bend aside and spring back. Blasts bend the trees around them.",
+      "A tree pushed over by a tank is the very tree that stood there: it falls from its foot with crown, snow and shadow and comes to rest on the ground. Bushes under the tracks go flat and stay flat.",
       "Worn tracks, ruts and dirt roads show at every zoom as continuous, smoothly curving lines that widen into dirt roads gradually and fade out at their ends.",
       "Thick, wind-swept grass now covers the battlefield out to combat zoom, except where snow lies, with no seam where it meets the ground. Troops and vehicles flatten it and it springs back. Settings › Graphics › Grass density sets how thick it grows (25–150 %)."
      ]

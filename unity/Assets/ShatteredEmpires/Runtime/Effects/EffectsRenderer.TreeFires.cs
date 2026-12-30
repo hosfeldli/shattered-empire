@@ -10,7 +10,7 @@ namespace SE.Runtime.Effects
     /// clock its leaves glow and blacken along a line that climbs the plant (SE/Foliage SE_PlantFire, SE_BurnLine), and here about two
     /// thirds of the tall trees torch: one crown-sized flame each, the tallest first, catching .8 to 5.3 s after the fire reaches
     /// them and burning 6 to 10 s, so along the front some catch while others die down (a broadleaf's flame is two, one above the other).
-    /// Small trees and bushes get no flame of their own, narrow crowns (fir, poplar, birch) only from zoom 7 out.
+    /// Small trees and bushes get no flame of their own, narrow crowns (fir, poplar, birch) and small ones only from zoom 7 out.
     /// </summary>
     public sealed partial class EffectsRenderer
     {
@@ -69,10 +69,10 @@ namespace SE.Runtime.Effects
             // tree's axis, where the leaves in front hide it from any pitch (crowns begin at .2 to .4), and its flames no wider than the leaves
             // are there. (A foot at .32 and half as wide again hung below broadleaf crowns and beside the firs: a row of flames in the air.)
             // The card's height follows its width, so a slender crown (all but the oaks) gets a second, smaller one further up in it.
-            // A narrow crown (fir, poplar, birch) gets none where flames are drawn as strips: the bake is a row of eight tongues, and shrunk
+            // A narrow crown (fir, poplar, birch) or a small one (radius under .125) gets none where flames are drawn as strips: the bake is a row of eight tongues, and shrunk
             // to a fir it reads as rows of small candles between the boughs (on its axis) or across them (in front). It burns by the climbing
             // glow alone, and has its flame only further out, where flames are volumes (BeginStrips: strips are gone from 7.5)
-            if (h > cr * 4.8f)
+            if (h > cr * 4.8f || cr < .125f)
             {
                 float far = math.smoothstep(6.5f, 7.5f, ViewDistance);
                 if (far > 0f) CrownStrip(key, t, gy + h * .42f, cr, h * .45f, heat * far);
