@@ -162,6 +162,23 @@ namespace SE.Runtime.Effects
             return ref r;
         }
 
+        /// <summary>Building id's burn record as one line, for the capture logs (fb-shots collapse probe).</summary>
+        public string BurnDebug(int id)
+        {
+            for (int i = 0; i < bldBurnCount; i++)
+            {
+                ref var r = ref bldBurns[i];
+                if (r.Id != id) continue;
+                int pick = -1;
+                for (int k = 0; k < lastBurnSpots && k < MaxBurnSpots; k++) if (burnPick[k] == i) pick = k;
+                float charReach = r.Char * (r.Span * .9f + r.Radius * .5f) + .02f, glowReach = r.Share * r.Span + .04f;
+                return "record band " + r.Band + " char " + r.Char.ToString("0.00") + " share " + r.Share.ToString("0.00") + " span " + r.Span.ToString("0.00") + " radius " + r.Radius.ToString("0.00")
+                    + " top " + r.Top.ToString("0.00") + " lim " + (math.max(charReach, glowReach) + .08f).ToString("0.00") + " seen " + (markClock - r.Seen).ToString("0.0") + " s ago, collapsed " + r.Collapsed
+                    + ", blind " + r.Blind + ", openings " + (r.Openings?.Count ?? 0) + ", in shader " + pick + "/" + lastBurnSpots;
+            }
+            return "no record (" + bldBurnCount + " records)";
+        }
+
         /// <summary>The fire records' heat, their smouldering ruins, and this frame's char, glow and soot for the shaders.</summary>
         void DrawBuildingBurn(Bounds bounds)
         {

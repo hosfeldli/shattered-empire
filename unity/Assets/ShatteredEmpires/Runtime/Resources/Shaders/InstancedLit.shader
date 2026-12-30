@@ -636,10 +636,15 @@ Shader "SE/InstancedLit"
                         float3 mp = i.materialPos;
                         half bn = (half)SE_CloudNoise(mp.xz * 9.0 + mp.y * float2(2.1, -1.7)) * .6h + (half)SE_CloudNoise(mp.xy * 23.0 + mp.z * float2(.7, 1.3) + 5.3) * .4h;
                         half streak = (half)SE_CloudNoise(float2((mp.x + mp.z) * 31.0, mp.y * 4.0) + 2.3);   // soot streaks: stretched up the wall
-                        half burn = fk + (bn - .5h) * .28h + (streak - .5h) * .12h * (1.0h - saturate(n.y));
-                        half charK = smoothstep(.38h, .55h, burn);
-                        half3 charCol = lerp(half3(.055h, .048h, .042h), half3(.13h, .12h, .11h), bn * saturate(n.y));   // ash grey on the roofs
-                        albedo = lerp(albedo, charCol, charK * .9h);
+                        // fb/buildingfire (rework9 review: a building outside every burn record, a re-raised one standing in the last
+                        // one's rubble fire, went one flat black with a hard circular edge where the light map's heat crossed the
+                        // threshold, and soft orange ovals on it): the char patchy with a ragged edge, the surface's own texture kept
+                        // under the soot, pale ash on the roofs, the embers small and sparse
+                        half burn = fk + (bn - .5h) * .75h + (streak - .5h) * .18h * (1.0h - saturate(n.y));
+                        half charK = smoothstep(.42h, .62h, burn) * .92h;
+                        half3 sootC = albedo * half3(.3h, .27h, .24h) + half3(.02h, .017h, .015h);
+                        half3 charCol = lerp(sootC, half3(.3h, .29h, .27h) * (.8h + .4h * bn), saturate(n.y * 1.4h - .3h) * smoothstep(.55h, .8h, bn) * .7h);   // ash on the roofs
+                        albedo = lerp(albedo, charCol, charK);
                         half slow = .75h + .15h * (half)sin(_Time.y * 5.6 + mp.x * 3.0) + .1h * (half)sin(_Time.y * 3.1 + mp.z * 4.0);   // ~.5-.9 Hz
                         if (i.surface == 9u)
                         {
@@ -651,7 +656,8 @@ Shader "SE/InstancedLit"
                             half pocket = (half)SE_CloudNoise(float2(gp.x - gp.z, gp.y) * 60.0 + float2(3.7, -_Time.y * .17));
                             burnGlow = smoothstep(.28h, .5h, fk) * 1.15h * slow * (.35h + .75h * inner) * (.45h + .55h * smoothstep(.25h, .75h, pocket));
                         }
-                        burnGlow += charK * smoothstep(.62h, .8h, burn) * smoothstep(.75h, .9h, bn) * .35h * slow;   // a few deep embers in the worst char
+                        half emberF = (half)SE_CloudNoise(mp.xz * 19.0 + mp.y * float2(-3.1, 2.7) + 1.3);
+                        burnGlow += charK * smoothstep(.62h, .8h, burn) * smoothstep(.84h, .94h, emberF) * .35h * slow;   // a few small embers in the worst char
                     }
                 }
                 half ember = 0;

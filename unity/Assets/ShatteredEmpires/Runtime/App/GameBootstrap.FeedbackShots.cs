@@ -1795,6 +1795,15 @@ namespace SE.Runtime.App
                     while (f < 600 && (fell < 0 || f - fell < 300))
                     {
                         if (fell < 0 && !Standing(dId)) fell = f;
+                        // (rework9: the lot showed a flat-black building half the time) what stands there and its burn record
+                        if (f % 30 == 0)
+                            foreach (var pkv in session.Structures.Buildings)
+                            {
+                                var pb = pkv.Value;
+                                if (!pb.HasPosition || (pb.X - dp.x) * (pb.X - dp.x) + (pb.Z - dp.z) * (pb.Z - dp.z) > 1f) continue;
+                                Debug.Log("FB-SHOTS collapse probe " + tod + " f" + f + " #" + pkv.Key + " " + pb.Type + " hp " + pb.Hp + " " + pb.State + " fire " + pb.Fire + " done " + pb.Done
+                                    + " yaw " + (pb.HasYaw ? pb.Yaw.ToString("0.00") : "-") + " mem " + pb.Memory + " t " + time.ToString("0.0") + ": " + fx.BurnDebug(pkv.Key));
+                            }
                         Cam(dp, 2.5f, 200f, 30f); yield return Shot("bf_collapse_" + tod + "_" + (f++).ToString("000"));
                     }
                     Time.captureFramerate = 0;
