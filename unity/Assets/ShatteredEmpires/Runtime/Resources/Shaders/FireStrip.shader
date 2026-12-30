@@ -106,6 +106,7 @@ Shader "SE/FireStrip"
                 float lu = i.data2.w, ew = lu > 1.5 ? .3 : .16;
                 lu -= lu > 1.5 ? 2 : 0;
                 fade *= smoothstep(0, ew, lu) * smoothstep(1, 1 - ew, lu);
+                fade *= smoothstep(.002, .055, i.uv.y);   // and its foot, where the frame's lower edge cut a flame off flat
                 // soft where the card meets the ground or whatever stands in the fire
                 if (_SE_SoftParticles > .5)
                 {

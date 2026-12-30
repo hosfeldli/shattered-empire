@@ -52,8 +52,9 @@ namespace SE.Runtime.Effects
         static readonly int StripLookId = Shader.PropertyToID("_SE_StripLook");
         readonly StripGpu[] stripGpu = new StripGpu[MaxStrips];
         int stripCount;
-        float3 stripCam, stripFwd;   // the camera (Unity world): how end-on each strip is seen, the draw order
+        float3 stripCam, stripFwd, stripRight, stripUp;   // the camera (Unity world): how end-on each strip is seen, the draw order
         const float PieceW = .3f;   // an end-on strip's pieces: each this share of the strip's length and of the bake's frame
+        const float PieceAt = .62f;   // the outer two this far from the middle to each end
         GraphicsBuffer stripBuffer;
         Material stripMaterial;
         Mesh stripMesh;
@@ -98,6 +99,8 @@ namespace SE.Runtime.Effects
             var cam = Camera.main;
             stripCam = cam != null ? (float3)cam.transform.position : float3.zero;
             stripFwd = cam != null ? (float3)cam.transform.forward : new float3(0, 0, 1);
+            stripRight = cam != null ? (float3)cam.transform.right : new float3(1, 0, 0);
+            stripUp = cam != null ? (float3)cam.transform.up : new float3(0, 1, 0);
             float mix = 1f - math.smoothstep(5.5f, 7.5f, ViewDistance);
             if (mix < .002f) mix = 0f; else if (mix > .998f) mix = 1f;
             Shader.SetGlobalFloat(FrontStripMixId, mix);
@@ -136,8 +139,8 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>A front body's strip, once a frame (AdvanceBodies), on or off screen (2026-12-30, the user saw flames flash,
-        /// jump and clip): its root and its two ends (map) glide toward this frame's targets (at most .6 unit/s, easing over
-        /// ~.3 s), its card height over ~.3 s and its tempo over ~1 s, so a walked end that snaps, a marker that steps or goes off
+        /// jump and clip): its root and its two ends (map) glide toward this frame's targets (the root at most .6 unit/s, easing
+        /// over ~.3 s, the ends .25 over ~.6 s), its card height over ~.3 s and its tempo over ~1 s, so a walked end that snaps, a marker that steps or goes off
         /// the line never jumps the strip; each end goes to the target nearer it (when the line's direction turns over, its
         /// ends never pass through each other, so its flames neither shrink to nothing nor mirror); and its frame PHASE is
         /// integrated here (dt x frames a second), never time x a rate that changes (which played the bake at -240..+290 frames
@@ -150,14 +153,40 @@ namespace SE.Runtime.Effects
             if (!b.StripOn)
             {
                 b.StripOn = true; b.GR = b.Pos; b.GA = ta; b.GB = tb; b.CardH = cardH; b.Fps = fps; b.Phase = math.frac(b.Seed * .6180339f) * 64f;
+                b.Eh = b.Height; b.K = -1f;
                 return;
             }
             if (dt <= 0f) return;
             if (math.length(MapDelta(b.GA, tb)) + math.length(MapDelta(b.GB, ta)) < math.length(MapDelta(b.GA, ta)) + math.length(MapDelta(b.GB, tb))) { var sw = ta; ta = tb; tb = sw; }
-            b.GR = Glide(b.GR, b.Pos, dt); b.GA = Glide(b.GA, ta, dt); b.GB = Glide(b.GB, tb, dt);
-            b.CardH += (cardH - b.CardH) * (1f - math.exp(-dt / .3f));
+            // the ends slower than the root: an end whose walk along the line turned back (a bay closing) drew its strip in within
+            // a third of a second, squeezing its flames sideways
+            // (from higher up the markers stand further apart, their strips as much longer: as much faster too)
+            float wide = b.Ends ? math.max(1f, fronts.Gap / .55f) : 1f;
+            float tau = b.Quick ? .3f : .6f, most = b.Quick ? .6f : .25f * wide;
+            b.GR = Glide(b.GR, b.Pos, dt, .3f, .6f * wide); b.GA = Glide(b.GA, ta, dt, tau, most); b.GB = Glide(b.GB, tb, dt, tau, most);
+            b.CardH += math.clamp((cardH - b.CardH) * (1f - math.exp(-dt / .3f)), -.6f * dt, .6f * dt);
+            if (b.Ends) b.Eh += math.clamp((b.Height - b.Eh) * (1f - math.exp(-dt / .3f)), -.6f * dt, .6f * dt);   // its volume's (GlideFront)
+            // a front catching, or dying where nothing is left to burn, takes about a second: from its heat alone (.02 to .3) a new
+            // strip stood at full height within ten frames, a flash beside a line that had been dark
+            float vis = math.smoothstep(.02f, .3f, b.Heat);
+            b.Vis = b.Quick ? vis : b.Vis + math.clamp(vis - b.Vis, -1.4f * dt, .9f * dt);
             b.Fps += (fps - b.Fps) * (1f - math.exp(-dt));
             if (running) { b.Phase += dt * b.Fps; if (b.Phase >= 64f) b.Phase -= 64f * math.floor(b.Phase / 64f); }
+        }
+
+        /// <summary>A front marker's body as its VOLUME draws it (from the middle zoom out, FireBodies.cs DrawBodies): along its
+        /// strip's glided ends, at its eased height, its root moved by the returned offset (map). As the marker gave it this frame,
+        /// a volume swung square across the line and back from one frame to the next wherever the field is nearly level (its
+        /// gradient turns over there), a big flame flashing on and off (2026-12-30).</summary>
+        float3 GlideFront(ref FireBody b)
+        {
+            float2 ln = MapDelta(b.GA, b.GB).xz;
+            float l = math.length(ln);
+            b.Axis = math.normalizesafe(ln, new float2(1, 0));
+            b.Length = math.max(l * .5f / 1.2f, .05f);
+            b.Radius = math.clamp(b.Length * .55f, .05f, .35f);
+            b.Height = b.Eh;
+            return MapDelta(b.Pos, b.GR);
         }
 
         /// <summary>From one map point to another, the nearest way round a wrapping map.</summary>
@@ -168,48 +197,51 @@ namespace SE.Runtime.Effects
             return d;
         }
 
-        float3 Glide(float3 cur, float3 tgt, float dt)
+        /// <summary>A point eased toward its target over tau seconds, at most <paramref name="most"/> units a second.</summary>
+        float3 Glide(float3 cur, float3 tgt, float dt, float tau, float most)
         {
             float3 d = MapDelta(cur, tgt);
             // further than this is another flame (a body is keyed by its flame, so not expected), not a slide across the ground
             if (math.lengthsq(d) > 2.5f * 2.5f) return tgt;
-            d *= 1f - math.exp(-dt / .3f);
-            float l = math.length(d), cap = .6f * dt;
+            d *= 1f - math.exp(-dt / tau);
+            float l = math.length(d), cap = most * dt;
             return cur + (l > cap ? d * (cap / l) : d);
         }
 
-        /// <summary>A strip's draw depth (from the camera along its view, negated: back to front sorts it first), held until it
-        /// moves .1 unit, so two at about one depth do not trade places a frame at a time.</summary>
-        float HeldDepth(ref FireBody b, int sub, float3 m)
-        {
-            float d = -math.dot(m - stripCam, stripFwd), h = b.SortD[sub];
-            if (math.abs(d - h) > .1f) { b.SortD[sub] = d; return d; }
-            return h;
-        }
-
         /// <summary>One front body as a strip (root its middle foot in Unity world, wrapped as the body's).</summary>
-        void AddStrip(ref FireBody b, float3 root)
+        void AddStrip(int body, float3 root)
         {
-            if (stripCount >= MaxStrips || b.Heat < .02f || !b.StripOn) return;
+            ref var b = ref bodies[body];
+            if (stripCount >= MaxStrips || b.Vis < .005f || !b.StripOn) return;
             // its glided root and ends, from the body's (the wrap the body's)
             float3 rt = root + MapSpace.W(MapDelta(b.Pos, b.GR));
             float3 a = root + MapSpace.W(MapDelta(b.Pos, b.GA)), c = root + MapSpace.W(MapDelta(b.Pos, b.GB));
-            float cardH = b.CardH, fps = b.Fps;
+            float cardH = b.Quick ? b.CardH : b.CardH * (.4f + .6f * b.Vis), fps = b.Fps;   // it rises from the ground as it catches, and sinks as it dies
             float len = math.max(math.length(c.xz - a.xz), .05f);
-            float fade = math.smoothstep(.02f, .3f, b.Heat);   // checkpoint 2b: a dying front fades, it does not pop
-            // how end-on the strip is seen (its line against the horizontal view at its middle): the whole strip as it lies fades
-            // out as three pieces standing on the line fade in
-            float2 ah = c.xz - a.xz, vh = math.normalizesafe(stripCam.xz - rt.xz, new float2(0f, 1f));
-            // (eased over ~.3 s: a short strip whose ends turned, or a line turning end-on, crossfaded to its pieces in a frame)
-            b.K += (math.smoothstep(.5f, .85f, math.abs(math.dot(ah / len, vh))) - b.K) * (1f - math.exp(-stripDt / .3f));
-            float k = b.K;
-            if (k < .98f)
+            float fade = b.Quick ? b.Vis : math.smoothstep(0f, 1f, b.Vis);   // checkpoint 2b: a dying front fades, it does not pop
+            // how end-on the strip is seen (how steeply its two halves climb the screen, so a slope counts, and a strip bent into
+            // the view, whose tongues smeared into one diagonal streak): the whole strip as it lies fades out as three pieces
+            // standing on the line fade in
+            float2 vh = math.normalizesafe(stripCam.xz - rt.xz, new float2(0f, 1f));
+            float3 e0 = rt - a, e1 = c - rt;
+            float ux = math.abs(math.dot(e0, stripUp)) + math.abs(math.dot(e1, stripUp));
+            float sl = math.length(new float2(math.dot(e0, stripRight), math.dot(e0, stripUp))) + math.length(new float2(math.dot(e1, stripRight), math.dot(e1, stripUp)));
+            float steep = sl > 1e-4f ? ux / sl : 0f;   // the sine of its angle on the screen
+            // and a strip bent hard, or folded back, whose one half is squeezed on the screen though the other lies flat
+            float r0 = math.dot(e0, stripRight), r1 = math.dot(e1, stripRight);
+            float flat = sl > 1e-4f && r0 * r1 > 0f ? math.min(math.abs(r0), math.abs(r1)) * 2f / sl : 0f;   // the cosine of a straight one's angle
+            float kt = math.max(math.smoothstep(.42f, .74f, steep), 1f - math.smoothstep(.2f, .45f, flat));
+            // (eased: a short strip whose ends turned, or a line turning end-on, crossfaded to its pieces in a frame; a new one starts
+            // as it is seen, and one nearly upright on the screen never shows whole, a thin streak)
+            b.K = b.K < 0f ? kt : b.K + (kt - b.K) * (1f - math.exp(-stripDt / .15f));
+            float k = b.K, whole = (1f - k) * (1f - math.smoothstep(.78f, .93f, steep));
+            if (whole > .02f)
             {
-                stripKey[stripCount] = b.Key; stripSub[stripCount] = 0; stripFps[stripCount] = fps; stripSortD[stripCount] = HeldDepth(ref b, 0, rt);
+                stripKey[stripCount] = b.Key; stripSub[stripCount] = 0; stripFps[stripCount] = fps; stripBody[stripCount] = body; stripDepth[stripCount] = math.dot(rt - stripCam, stripFwd);
                 stripGpu[stripCount++] = new StripGpu
                 {
                     A = new float4(a, b.Seed), B = new float4(c, b.Heat), M = new float4(rt, cardH),
-                    P = new float4(b.Phase, 0f, 0f, fade * (1f - k)),
+                    P = new float4(b.Phase, 0f, 0f, fade * whole),
                 };
             }
             if (k > .02f)
@@ -219,12 +251,12 @@ namespace SE.Runtime.Effects
                 float2 right = new float2(-vh.y, vh.x) * (len * PieceW * .5f);
                 for (int q = 0; q < 3 && stripCount < MaxStrips; q++)
                 {
-                    float3 p = q == 0 ? rt : math.lerp(rt, q == 1 ? a : c, .62f);
+                    float3 p = q == 0 ? rt : math.lerp(rt, q == 1 ? a : c, PieceAt);
                     float sd = b.Seed + 13.1f * (q + 1);
                     float3 pa = p, pb = p;
                     pa.xz -= right; pb.xz += right;
                     float ph = b.Phase + math.frac(sd * .6180339f) * 64f;
-                    stripKey[stripCount] = b.Key; stripSub[stripCount] = (byte)(q + 1); stripFps[stripCount] = fps; stripSortD[stripCount] = HeldDepth(ref b, q + 1, p);
+                    stripKey[stripCount] = b.Key; stripSub[stripCount] = (byte)(q + 1); stripFps[stripCount] = fps; stripBody[stripCount] = body; stripDepth[stripCount] = math.dot(p - stripCam, stripFwd);
                     stripGpu[stripCount++] = new StripGpu
                     {
                         A = new float4(pa, sd), B = new float4(pb, b.Heat), M = new float4(p, cardH * (.75f + .45f * math.frac(sd * 2.7183f))),
@@ -238,8 +270,8 @@ namespace SE.Runtime.Effects
         readonly int[] stripKey = new int[MaxStrips], stripOrder = new int[MaxStrips];
         readonly byte[] stripSub = new byte[MaxStrips];
         readonly float[] stripFps = new float[MaxStrips];
-        readonly float[] stripSortD = new float[MaxStrips];
-        readonly double[] stripDepth = new double[MaxStrips];
+        readonly int[] stripBody = new int[MaxStrips];
+        readonly float[] stripDepth = new float[MaxStrips], stripRank = new float[MaxStrips];
         readonly StripGpu[] stripSorted = new StripGpu[MaxStrips];
         float stripDt; bool stripRunning;
 
@@ -260,19 +292,41 @@ namespace SE.Runtime.Effects
         struct StripPrev { public float3 A, B, M; public float H, Ph, W; public int Rank, Frame; }
         readonly System.Collections.Generic.Dictionary<long, StripPrev> stripPrev = new System.Collections.Generic.Dictionary<long, StripPrev>(1024);
 
+        /// <summary>The strips' draw order, back to front, carried over from the last frame: two trade places only once the one drawn
+        /// first is nearer the camera by SortMargin. (Premultiplied over: overlapping strips that swapped their order flashed, as
+        /// bodies were removed by moving the last into the gap, or as two at about one depth wobbled past each other; a depth held
+        /// per strip still swapped two that moved together, one a frame before the other.)</summary>
+        void OrderStrips()
+        {
+            const float SortMargin = .15f;
+            for (int i = 0; i < stripCount; i++)
+            {
+                float r = bodies[stripBody[i]].SortR[stripSub[i]];
+                stripRank[i] = r > 0f ? r : MaxStrips + 1 + i;   // a new one last, then in by its depth
+                stripOrder[i] = i;
+            }
+            System.Array.Sort(stripRank, stripOrder, 0, stripCount);
+            int moves = 0;
+            for (int i = 1; i < stripCount && moves < 40000; i++)
+            {
+                int s = stripOrder[i], j = i - 1; float d = stripDepth[s];
+                while (j >= 0 && stripDepth[stripOrder[j]] < d - SortMargin) { stripOrder[j + 1] = stripOrder[j]; j--; moves++; }
+                stripOrder[j + 1] = s;
+            }
+            if (moves >= 40000)
+            {
+                // the view turned right round: from scratch
+                for (int i = 0; i < stripCount; i++) { stripOrder[i] = i; stripRank[i] = -stripDepth[i]; }
+                System.Array.Sort(stripRank, stripOrder, 0, stripCount);
+            }
+            for (int r = 0; r < stripCount; r++) { int i = stripOrder[r]; bodies[stripBody[i]].SortR[stripSub[i]] = r + 1; }
+        }
+
         void DrawStrips(Bounds bounds, float mix)
         {
             if (stripCount == 0 || mix <= 0f || stripMaterial == null) return;
             if (mix < 1f) for (int i = 0; i < stripCount; i++) stripGpu[i].P.w *= mix;
-            // back to front (each piece's depth held until it moves .1 unit: AddStrip), ties by identity (premultiplied over:
-            // strips that overlap and swapped their order from one frame to the next, as bodies and markers were removed by moving
-            // the last into the gap, or as two at about one depth wobbled past each other, flashed)
-            for (int i = 0; i < stripCount; i++)
-            {
-                stripOrder[i] = i;
-                stripDepth[i] = stripSortD[i] - ((uint)stripKey[i] * 4.0 + stripSub[i]) * 1e-15;
-            }
-            System.Array.Sort(stripDepth, stripOrder, 0, stripCount);
+            OrderStrips();
             for (int i = 0; i < stripCount; i++) stripSorted[i] = stripGpu[stripOrder[i]];
             if (StripStats) CountStripStats();
             stripBuffer.SetData(stripSorted, 0, 0, stripCount);

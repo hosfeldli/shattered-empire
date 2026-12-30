@@ -816,11 +816,16 @@ Shader "SE/Terrain"
                         // at night, and only where the markers' flames stand (SE_FrontFlame): full under a full flame, broken into
                         // embers under a low one, nothing where none stands, so it is a glow under the flames, not a painted border
                         half nightF = (half)saturate(_SE_TimeOfDay.y);
-                        half core = (half)(smoothstep(lerp(-.075, -.05, (float)nightF), lerp(-.02, -.013, (float)nightF), fdist) * (1 - smoothstep(-.004, .014, fdist)));
+                        // its leading edge comes up over a second as the front passes (by the field's age), not with the distance alone:
+                        // where the field is nearly level (a pocket or a bay burning out at once) a whole patch lit up in one frame
+                        half core = (half)(smoothstep(lerp(-.075, -.05, (float)nightF), lerp(-.02, -.013, (float)nightF), fdist) * (1 - smoothstep(.004, .035, fdist)) * smoothstep(-.5, .35, ffd.y));
                         half flameM = SE_FrontFlame(wp);
                         core *= lerp(smoothstep(.56h, .8h, emb) * 1.3h * smoothstep(.02h, .15h, flameM), 1.0h, smoothstep(.35h, .75h, flameM));
                         half coals = (half)(1 - smoothstep(.5, 6, ageF)) * (half)step(fdist, 0) * smoothstep(.62h, .8h, emb);
-                        frontGlow = (core * (.35h + .65h * smoothstep(.28h, .72h, emb)) * .6h + coals * .1h) * heatF * cover * fd * (1.0h - apron) * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
+                        // (the embers' brightness by the flame standing there, which rises and falls over a second: by the field's heat, which
+                        // steps from cell to cell and as a hex catches, a patch went from red to pale yellow in one frame)
+                        half heatC = lerp(.5h, 1.0h, smoothstep(.35h, 1.0h, flameM));
+                        frontGlow = (core * (.35h + .65h * smoothstep(.28h, .72h, emb)) * .6h * heatC + coals * .1h * heatF) * cover * fd * (1.0h - apron) * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
                         }
                     }
                 }

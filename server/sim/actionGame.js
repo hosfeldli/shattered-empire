@@ -1354,7 +1354,7 @@ export class ActionGame extends Game {
     if (key === 'fbally') return stageAlly(this, key);   // fb/allybuild 2026-12-28: a teammate's base helped, your Tier III base without a wall (needs objective 'horde')
     if (typeof key === 'string' && key.startsWith('fbbase')) return stageBaseGround(this, key);   // fb/baseground 2026-12-26: your base at each tier (ground, roads, plots)
     if (key === 'fbconstruct') return process.env.SE_FB_DEFENCES === '1' ? stageDefences(this) : stageConstruct(this);   // fb/construct 2026-12-26: buildings and defences under construction
-    if (key === 'fbflames') return stageFlames(this);   // fb/flames 2026-12-26: every fire in one place for the flame captures
+    if (key === 'fbflames' || key === 'fbfirelate') return stageFlames(this, key);   // fb/flames 2026-12-26: every fire in one place for the flame captures
     if (key === 'fbbldfire') return stageBuildingFire(this);   // fb/buildingfire 2026-12-29: buildings burning at every stage, a collapse, vehicle fires
     if (key === 'fbart') return stageArt(this);   // artaudit 2026-12-23: every facility, field structure, infantry type and aircraft for the art audit
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)

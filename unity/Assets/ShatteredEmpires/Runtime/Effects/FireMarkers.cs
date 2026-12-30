@@ -62,16 +62,22 @@ namespace SE.Runtime.Effects
                 float2 go = math.normalize(g), tn = new float2(-go.y, go.x);
                 dir = math.dot(tn, dir) < 0f ? -tn : tn;
             }
-            // still off the line (it ended or turned back within the strip's length): pull the end in toward p
+            // still off the line (it ended or turned back within the strip's length): pull the end in toward p, at last onto p (an
+            // end left off the line was a lone flame creeping out over the green)
             for (int k = 0; k < 2; k++)
             {
-                if (!field.Sample(q.x, q.y, t, out float f, out var gq, out _, out _)) break;
-                float gl = math.length(gq);
-                if (gl > 1e-3f && math.abs(f) / gl < .06f) break;
+                if (OnLine(field, q, t)) return q;
                 q = math.lerp(p, q, .5f);
                 OntoFront(field, ref q, t, out _, out _);
             }
-            return q;
+            return OnLine(field, q, t) ? q : p;
+        }
+
+        static bool OnLine(FireField field, float2 q, float t)
+        {
+            if (!field.Sample(q.x, q.y, t, out float f, out var g, out _, out _)) return false;
+            float gl = math.length(g);
+            return gl > 1e-3f && math.abs(f) / gl < .06f;
         }
 
         /// <summary>Ride, thin and fill round the view (focus map xz, reach its radius, period the map's wrap or 0).</summary>

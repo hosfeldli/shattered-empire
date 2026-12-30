@@ -31,7 +31,7 @@ namespace SE.Runtime.Effects
 
         /// <summary>A sheet or front: Axis the unit direction it runs along (map xz), Length its half-length along it; Radius
         /// is then its half-depth across. Plain bodies have Length 0 (round).</summary>
-        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; public float3 EndA, EndB; public bool Ends; public float Fade, Eh, Er; public float3 Ep; public bool Evict; public float Phase, Fps, CardH; public float3 GA, GB, GR; public float4 SortD; public float K; public bool StripOn; }   // fb/buildingfire anti-flash: Fade 0..1 its fade-in, Eh/Er/Ep its height, radius and root eased toward Height/Radius/Pos (buildings and hulls), Evict given way to the budget (fades out fast); GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs); EndA/EndB (map) a front marker's strip ends on the fire's contour (FireFront.cs); Phase..StripOn: its strip's state, glided and integrated a frame at a time (FireStrips.cs TickStrip; GA/GB/GR its ends and root, map; SortD its pieces' draw depths; K how end-on it is seen, eased)
+        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; public float3 EndA, EndB; public bool Ends; public float Fade, Eh, Er; public float3 Ep; public bool Evict; public float Phase, Fps, CardH; public float3 GA, GB, GR; public float4 SortR; public float K, Vis; public bool StripOn, Quick; }   // fb/buildingfire anti-flash: Fade 0..1 its fade-in, Eh/Er/Ep its height, radius and root eased toward Height/Radius/Pos (buildings and hulls), Evict given way to the budget (fades out fast); GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs); EndA/EndB (map) a front marker's strip ends on the fire's contour (FireFront.cs); Phase..StripOn: its strip's state, glided and integrated a frame at a time (FireStrips.cs TickStrip; GA/GB/GR its ends and root, map; SortR its pieces' places in the last frame's draw order, from 1; K how end-on it is seen, eased; Vis 0..1 how far it has flared up; Quick: at its heat's own pace (a building's or a flamethrower's flames, not the forest's))
 
         [StructLayout(LayoutKind.Sequential)]
         struct FireBodyGpu
@@ -108,7 +108,7 @@ namespace SE.Runtime.Effects
             if (!SheetsOn) return;
             var t = math.normalizesafe(new float2(tangent.x, tangent.z), new float2(1, 0));
             int i = KeepBody(key, BodyFront, mapRoot, math.clamp(radius * .55f, .05f, .35f), height, level);   // fb/firelook: deeper (a thin band read as a ribbon from above)
-            if (i >= 0) { bodies[i].Axis = t; bodies[i].Length = math.max(radius, .05f); bodies[i].GyA = float.IsNaN(gyA) ? mapRoot.y : gyA; bodies[i].GyB = float.IsNaN(gyB) ? mapRoot.y : gyB; }
+            if (i >= 0) { bodies[i].Axis = t; bodies[i].Length = math.max(radius, .05f); bodies[i].Quick = float.IsNaN(gyA); bodies[i].GyA = float.IsNaN(gyA) ? mapRoot.y : gyA; bodies[i].GyB = float.IsNaN(gyB) ? mapRoot.y : gyB; }
         }
 
         /// <summary>The body under key, made if new (and near the view): its index, or -1.</summary>
@@ -157,15 +157,18 @@ namespace SE.Runtime.Effects
         static void SubFlame(in FireBody b, int k, out float3 off, out float r, out float h, out float seed)
         {
             off = default; r = b.Radius; h = b.Height; seed = b.Seed;
-            if ((b.Kind == BodyGround || b.Kind == BodySmoulder) && b.Radius > b.Height * .8f)
+            float wide = Wide(b);
+            if (wide > 0f)
             {
                 // a wide low body (burning grass and litter, a smoulder bed): three narrower, taller tongues spread across it, so
                 // it reads as a ragged band of flames rather than one flat blob
-                int j = k - 1;
+                // (the middle one is the main flame, narrowing into it as the body lowers; the outer two grow in, DrawBodies)
+                int j = k == 0 ? 0 : k == 1 ? -1 : 1;
                 float a0 = b.Seed * 2.3f;
                 off = new float3(math.cos(a0), 0, math.sin(a0)) * (j * b.Radius * .62f);
                 h = math.max(b.Height * 1.5f, b.Radius * .9f) * (.75f + .5f * math.frac(b.Seed * (3.1f + j)));
                 r = b.Radius * .42f; seed = b.Seed + j * 13.1f;
+                if (k == 0) { h = math.lerp(b.Height, h, wide); r = math.lerp(b.Radius, r, wide); }
                 return;
             }
             if (k == 0) return;
@@ -189,11 +192,15 @@ namespace SE.Runtime.Effects
             seed = b.Seed + k * 13.1f;
         }
 
+        /// <summary>How far a ground flame or a smoulder is spread into its three tongues, 0..1: by degrees, as it sinks from
+        /// taller than wide to low and wide (switched at .8, a smoulder's own proportions, embers changed shape in one frame).</summary>
+        static float Wide(in FireBody b) => b.Kind == BodyGround || b.Kind == BodySmoulder ? math.smoothstep(.6f, .8f, b.Radius / math.max(b.Height, 1e-3f)) : 0f;
+
         /// <summary>How many flames a body is drawn as (at most; <see cref="DrawBodies"/> draws fewer far from the view).</summary>
         static int SubFlames(in FireBody b)
         {
             if (b.Kind == BodySheet || b.Kind == BodyFront) return 1;
-            if ((b.Kind == BodyGround || b.Kind == BodySmoulder) && b.Radius > b.Height * .8f) return 3;
+            if (Wide(b) > 0f) return 3;
             if (PerfFlags.OffFireShape) return b.Kind == BodyCrown || b.Kind == BodySeat && b.Radius > .12f ? 2 : 1;
             // a burning crown: one large body and three edge flames; a building's seat and a hull: two or three
             return b.Kind == BodyCrown ? 4 : b.Kind == BodySeat ? (b.Radius > .1f ? 4 : 3) : b.Kind == BodyHull ? 3 : 1;
@@ -354,16 +361,18 @@ namespace SE.Runtime.Effects
                 if (cx * cx + cz * cz > cullR2) continue;
                 var root = MapSpace.W(b.Pos);
                 if (wrapNow && periodNow > 0f) root.x += periodNow * math.round((camXNow - root.x) / periodNow);
-                if (b.Kind == BodyFront && stripMix > 0f) { AddStrip(ref bodies[i], root); if (stripMix >= 1f) continue; }
+                if (b.Kind == BodyFront && stripMix > 0f) { AddStrip(i, root); if (stripMix >= 1f) continue; }
                 // fb/buildingfire anti-flash (begin): drawn at its eased size and root (buildings, hulls), grown in and shrunk away
                 float show = BodyShow(b);
                 if (show < .02f) continue;
                 if (EasedBody(b.Kind)) { root += MapSpace.W(b.Ep - b.Pos); b.Height = b.Eh; b.Radius = b.Er; }
+                else if (b.Kind == BodyFront && b.Ends && b.StripOn) root += MapSpace.W(GlideFront(ref b));   // fb/firelook: a front marker's, as its strip glides (FireStrips.cs)
                 // sub-flames by distance: all five near the camera, three at middle range, the main one far out; blended, so a
                 // zoom or a pan grows and shrinks the edge flames rather than switching them (5 -> 3 at reach 6-8, 3 -> 1 at 18-22)
                 float reach = ViewDistance + .5f * math.sqrt(cx * cx + cz * cz);
                 int subs = math.min(SubFlames(b), reach < 8f ? 5 : reach < 22f ? 3 : 1);
                 float midW = 1f - math.smoothstep(18f, 22f, reach), nearW = 1f - math.smoothstep(6f, 8f, reach);
+                if (b.Kind == BodyGround || b.Kind == BodySmoulder) midW *= Wide(b);   // its outer tongues grow in as it widens
                 // fb/buildingfire anti-flash (end)
                 for (int k = 0; k < subs; k++)
                 {
@@ -705,7 +714,8 @@ namespace SE.Runtime.Effects
         /// <summary>Front segment keys: their own range, clear of the crown and smoulder keys (tile * 8 + k) and the others.</summary>
         static int FrontKey(int tile, int d, int s) => unchecked((int)0x50000000 + tile * 12 + d * 2 + s);
 
-        /// <summary>Sparks and shimmer over a burning hex near the view; returns the particles spent (1 for the hex itself).</summary>
+        /// <summary>Sparks over a burning hex near the view; returns the particles spent (1 for the hex itself). (2026-12-30: no more
+        /// shimmer: it was the explosions' shock front, a ring racing out over the trees every few seconds.)</summary>
         int ForestSparks(float3 p, float level, bool close)
         {
             int spent = 1;
@@ -716,7 +726,6 @@ namespace SE.Runtime.Effects
                     new float3(1f, .62f, .2f), new float3(.9f, .22f, .04f), 1f, true, 2.5f, .5f, .1f, Streak, default, true);
                 spent++;
             }
-            if (close && level > .65f && R() < .05f) Distortion(p + new float3(0, .4f, 0), .7f, .6f, .35f * level);
             return spent;
         }
 
