@@ -86,7 +86,7 @@ Shader "SE/FireBody"
             float R = R0 * grow;
             float2 ax = ft.shape.z > 0 ? ft.shape.xy : float2(1, 0);
             float Rt = ft.shape.z > 0 ? ft.shape.z * grow : R;
-            float wide = shaped ? 1.45 : 1;
+            float wide = shaped ? 1.55 : 1;
             float Rb = R * wide, Rtb = ft.shape.z > 0 ? Rt + R * (wide - 1) : Rt * wide;
             float Hb = H * (shaped ? 1.5 : 1);
             // the root cap's centre (uv.y -1) closes the hull
@@ -103,7 +103,7 @@ Shader "SE/FireBody"
             float3 q = ft.baseH.xyz * 1.1 + float3(0, -phi * .3, 0);
             float3 roll = float3(FBT(q) - .5, 0, FBT(q + 19.3) - .5) * 3;
             float3 lean;
-            if (shaped) lean = (wind / max(wl, 1e-4) * saturate(wl) * lerp(.95, .6, saturate(R0 / .35)) + roll * .3) * H;
+            if (shaped) lean = (wind / max(wl, 1e-4) * saturate(wl) * lerp(.95, .6, saturate(R0 / .35)) + roll * .15) * H;
             else lean = (wind * (min(wl, 1.5) / max(wl, 1e-4)) * .22 + roll * .35) * H;
             // a facade sheet's top leans out from the wall (its outward normal is the axis turned left)
             if (flags & 2u) lean += N * (.18 * H);
@@ -116,7 +116,7 @@ Shader "SE/FireBody"
             o.data3 = float4(ft.baseH.x, ft.baseH.z, R, phi);
             o.data4 = float4(lean.x, lean.z, seed, ft.anim.w > 0 ? ft.anim.w : 1.6 / max(R0, .06));
             o.data5 = float4(ax, Rt, ft.shape.w);
-            o.data6 = float4(.2 + .2 * h1, .55 + .35 * h2, shaped ? .8 + .45 * h3 : 1, wide);
+            o.data6 = float4(shaped ? .14 + .16 * h1 : .2 + .2 * h1, shaped ? .7 + .3 * h2 : .55 + .35 * h2, shaped ? .8 + .45 * h3 : 1, wide);
             return o;
         }
 
@@ -153,7 +153,7 @@ Shader "SE/FireBody"
             float3 w = float3(FBT(pa * .45 + 3.7), FBT(pa * .45 + 11.3), FBT(pa * .45 + 23.1)) - .5;
             pa += w * float3(3.0, 1.0, 3.0);
             float nk = FBT(pa) * .6 + FBT(pa * float3(2.3, 2.0, 2.3) + 7.7) * .4;
-            if (near > .01) nk += (FBT(pa * 5.3 + 2.1) - .5) * .25 * near;
+            if (near > .01) nk += (FBT(pa * 5.3 + 2.1) - .5) * .15 * near;
             return nk;
         }
 
@@ -207,7 +207,7 @@ Shader "SE/FireBody"
             float2 ax = i.data5.xy, Lt = i.data4.xy;
             bool sheet = i.data5.z > 0 && (flags & 3u) != 0;
             bool clump = shaped && (flags & 4u) != 0;
-            float d = -1, hv = 0, hgt = 0, clumpHeat = 0, clumpSoot = 0, env = 0;
+            float d = -1, hv = 0, hgt = 0, clumpHeat = 0, clumpSoot = 0, env = 0, nv = 0;
             // two depths along the chord very near the camera (the licks parallax), one further out
             int ns = near > .6 ? 2 : 1;
             [loop] for (int k = 0; k < ns; k++)
@@ -225,24 +225,32 @@ Shader "SE/FireBody"
                 if (shaped)
                 {
                     // high contrast, then the erosion threshold against an envelope round the curved spine
-                    n = saturate((n - .5) * 3 + .5);
+                    n = saturate((n - .5) * 1.6 + .5);
                     float hvk = hh / topK;
-                    float2 sp = i.data3.xy + Lt * (.12 + .88 * pow(saturate(hh), 1.5) + 1.32 * max(hh - 1, 0));
+                    float hk = saturate(hvk);
+                    // the puffing wave: necks and bulges (and a sideways kink) carried up with the field, one bulge a puff,
+                    // so the body never stands as a column
+                    float yv = hh / (.6 * stretch) - off;
+                    float2 kink = float2(FBT(float3(seed * 5.1, yv * .7, 1.3)), FBT(float3(seed * 5.1 + 3.7, yv * .7, 6.1))) - .5;
+                    float vari = FBT(float3(seed * 3.3 + 9.1, yv, 4.7)) - .5;
+                    float2 sp = i.data3.xy + Lt * (.1 + .9 * pow(max(hh, 0), 1.5)) + kink * R * 1.2 * (.2 + hk);
                     float2 rel = p.xz - sp;
                     float along = dot(rel, ax), across = rel.y * ax.x - rel.x * ax.y;
+                    // a teardrop round the widest point: rounded below, tapering straight to the tip above
                     float e = (hvk - cy) / ry;
-                    float w = sqrt(saturate(1 - e * e));
-                    float Rv = R * w;
+                    float w = e < 0 ? sqrt(saturate(1 - e * e)) : pow(saturate(1 - e), 1.15);
+                    float Rv = R * .9 * w * clamp(1 + vari * 1.2 * (.4 + .6 * hk), .55, 1.3);
                     float Rtv = sheet ? i.data5.z * saturate(1 - .3 * hvk) * smoothstep(-.1, .3, w) : Rv;
                     float qq = across * across / max(Rv * Rv, 1e-6) + along * along / max(Rtv * Rtv, 1e-6);
                     float envk = 1 - min(qq, 3);
-                    dk = n - (.52 + .38 * hvk * hvk) + .62 * envk;
+                    // solid in the bed, the noise biting deeper with height until only tongues are left at the top
+                    dk = envk + (n - .5) * (.6 + 1.3 * hk) - (.08 + .5 * hk * hk);
                     // the body's clump: the tip that broke away at the last drop, rising .6 of the height a puff, shrinking to
                     // half and cooling into soot
                     if (clump)
                     {
                         float hc = .92 + .6 * u;
-                        float2 cxz = i.data3.xy + Lt * (.12 + .88 * pow(saturate(hc), 1.5) + 1.32 * max(hc - 1, 0));
+                        float2 cxz = i.data3.xy + Lt * (.1 + .9 * pow(hc, 1.5));
                         float rc = R * (.5 - .25 * u) * (.6 + .4 * sqrt(saturate(1 - ((.62 - cy) / ry) * ((.62 - cy) / ry))));
                         float3 dc3 = float3(p.x - cxz.x, (p.y - root - hc * H) / 1.7, p.z - cxz.y);
                         float ec = 1 - dot(dc3, dc3) / max(rc * rc, 1e-6);
@@ -252,6 +260,7 @@ Shader "SE/FireBody"
                     }
                     hv += saturate(hvk) / ns;
                     env += envk / ns;
+                    nv += n / ns;
                 }
                 else
                 {
@@ -274,13 +283,15 @@ Shader "SE/FireBody"
             {
                 // colour by zone: yellow-white only in the bed below .4 of the height (and in a fresh clump's core), orange
                 // through the body, dark red at the tips; held near LDR for ACES (<= ~1.5)
-                float core = saturate(d * 1.6);
-                float zone = 1 - smoothstep(.3, 1.0, hv);
-                heat = max(core * lerp(.36, 1, zone) * (.6 + .4 * i.data.y), clumpHeat);
-                col = lerp(float3(.30, .025, .004), float3(1.0, .28, .025), saturate(heat / .45));
-                col = lerp(col, float3(1.0, .52, .11), saturate((heat - .45) / .3));
-                col = lerp(col, float3(1.0, .80, .48), saturate((heat - .78) / .2) * max(saturate(1 - hv / .4), saturate(clumpHeat * 2 - 1)));
-                emis = .75 + .75 * heat;
+                // the field's own streaks run through the colour too (brighter sheets, duller gaps), so no part is a flat fill
+                float core = saturate(d * 1.1);
+                float zone = 1 - smoothstep(.1, .95, hv);
+                heat = max(core * (.3 + .7 * zone) * (.6 + .4 * i.data.y) * (.72 + .5 * nv), clumpHeat * .8);
+                col = lerp(float3(.25, .02, .003), float3(.85, .16, .015), saturate(heat / .3));
+                col = lerp(col, float3(1.0, .36, .04), saturate((heat - .3) / .25));
+                col = lerp(col, float3(1.0, .60, .16), saturate((heat - .55) / .25));
+                col = lerp(col, float3(1.0, .82, .50), saturate((heat - .82) / .18) * max(saturate(1 - hv / .3), saturate(clumpHeat * 2 - 1)));
+                emis = .45 + .95 * heat;
             }
             else
             {
