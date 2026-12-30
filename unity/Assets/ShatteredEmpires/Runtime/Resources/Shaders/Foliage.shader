@@ -126,7 +126,9 @@ Shader "SE/Foliage"
             if (_SE_BurnFront.z < .5 || charA <= .02h) return -1;
             half n = (half)(SE_FireLookNoise(wp * 38.0) * .65 + SE_FireLookNoise(wp * 97.0 + 5.3) * .35);
             half field = n * .7h + saturate(h) * .3h;   // the lower crown goes first
-            half progress = saturate(charA * 1.25h - .12h) * .74h;   // a burnt-out crown keeps a ragged black third (no bare poles)
+            // fb/firelook step 4: the crown keeps its leaves while its flame burns (EffectsRenderer.FrontBodies: char 0-.65);
+            // they fall away only as the flame dies, and a burnt-out crown keeps a ragged black third (no bare poles)
+            half progress = saturate((charA - .66h) * 3.0h) * .74h;
             half d = progress - field;
             rim = 1.0h - smoothstep(0.0h, .045h, -d);
             return d;
@@ -403,6 +405,7 @@ Shader "SE/Foliage"
                     o.positionWS = p; o.rootWS = root;
                     o.normalWS = (half3)normalize(_WorldSpaceCameraPos - p);
                     o.fireI = (half4)SE_FireOwn(root); o.fireI.r = (half)SE_CorruptionOwn(root);
+                    o.fireI.a = SE_FieldChar(root, o.fireI.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex
                     o.color = half4((half3)c.rgb, 1);
                     o.vary = half4((half)SE_NHash(root.xz * 3.17), (half)SE_NHash(root.zx * 5.31 + 1.7), (half)s.y, (half)c.a);
                     o.positionCS = TransformWorldToHClip(p);
@@ -433,6 +436,7 @@ Shader "SE/Foliage"
                 o.fireI = _Rock < .5 ? (half4)SE_FireOwn(root) : 0;
                 // blightatmo (as InstancedLit): r, the fire's ash (unused here), carries the Mire's corruption at the root
                 if (_Rock < .5) o.fireI.r = (half)SE_CorruptionOwn(root);
+                if (_Rock < .5) o.fireI.a = SE_FieldChar(root, o.fireI.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex
                 // bark keeps its own warm albedo rather than inheriting a green canopy tint (as InstancedLit)
                 bool bark = _Rock < .5 && (surface == 13u || surface != 12u && v.vcolor.r > v.vcolor.g * 1.15);   // 13: bark (build_trees.py)
                 half3 tint = bark ? half3(1, 1, 1) : (half3)c.rgb;
@@ -661,13 +665,14 @@ Shader "SE/Foliage"
                     half rustK = smoothstep(.55h, .75h, (half)SE_CloudNoise(i.positionWS.xz * .7 + 3.1)) * (leaf ? 1.0h : 0.0h);
                     half3 charc = lerp(lumC * half3(.55h, .52h, .5h) + half3(.022h, .02h, .018h), half3(.09h, .035h, .012h) + lumC * half3(.4h, .25h, .15h), rustK);
                     charc += saturate(n.y) * half3(.018h, .018h, .017h);   // ash on the lit, upper side
-                    albedo = lerp(albedo, charc, saturate(ch * 1.6h - .45h));
+                    albedo = lerp(albedo, charc, saturate(ch * 2.0h - .6h));   // fb/firelook: brown first, black as the flame burns down
                     half flick = .5h + .5h * (half)sin(_Time.y * 7.0 + i.positionWS.x * 13.0 + i.positionWS.z * 9.0);
                     float3 sp = i.positionWS * 31.0;
                     half field = (half)(sin(sp.x + sin(sp.z * .83) * 2.1) * sin(sp.y * 1.17 + sin(sp.x * .71) * 2.3) * sin(sp.z * .93 + sp.y * .41));
                     ember = fireV.g * saturate(ch * 3.0h) * smoothstep(.82h, .95h, field) * (.25h + .45h * flick);
                     if (!leaf && !grass) trunkEmber = SE_TrunkEmbers(i.positionWS, ch, fireV.g, albedo);   // fb/firelook
                     if (leaf) albedo = lerp(albedo, half3(.02h, .014h, .01h), crownRim * (1.0h - saturate(fireV.g * 3.0h)) * .85h);   // fb/firelook: black curled edges once out
+
                 }
                 // blightatmo (as InstancedLit): a tree standing where the Mire's slick has held dies back to grey
                 UNITY_BRANCH if (!rock && fireV.r > .01h)

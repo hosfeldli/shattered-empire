@@ -274,6 +274,7 @@ Shader "SE/InstancedLit"
                     o.fireI = (half4)SE_FireOwn(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w));
                     // blightatmo: r (the fire's ash, unused by trees) carries the Mire's corruption at the root (SECommon SE_CorruptionOwn)
                     o.fireI.r = (half)SE_CorruptionOwn(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w));
+                    o.fireI.a = SE_FieldChar(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w), o.fireI.a);   // fb/firelook checkpoint 2b: charred as the front passes
                 }
                 // vertex colour tints parts of a mesh (windows, tracks, roofs); white keeps the instance colour
                 // Bark keeps its own warm albedo rather than inheriting a green canopy tint.

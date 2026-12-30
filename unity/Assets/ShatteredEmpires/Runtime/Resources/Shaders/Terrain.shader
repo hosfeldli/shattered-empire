@@ -259,6 +259,9 @@ Shader "SE/Terrain"
                 half4 wood : TEXCOORD5;    // foliage round 2: r forest cover, g dense core, b turned autumn grove, a conifer (ChunkMeshJob.WoodAt)
             };
 
+            // fb/firelook checkpoint 2b: the fire's arrival field is SECommon's SE_FireField
+            float _SE_DebugHexGrid;
+
             Varyings vert(Attributes v)
             {
                 Varyings o;
@@ -677,12 +680,14 @@ Shader "SE/Terrain"
                 // ragged at its edge; felled timber leaves dark forest litter; a burning hex glows with embers (added after
                 // lighting, below) under the flames EffectsRenderer.Wildfire draws.
                 half emberGlow = 0;
+                half frontGlow = 0;   // fb/firelook checkpoint 2: the glowing front line
                 // fixall (burnt ground looked pixelated): the mask is one texel per hex and its odd rows sit half a hex over,
                 // so a straight lookup cut burnt ground into blocks and stair-steps. A four-tap tent over about a hex softens it
                 // everywhere (four lookups of a small texture), and inside fire ground a noise-warped tent makes the edge ragged
                 // and natural, blended in from the soft one so there is no seam where the branch starts
                 half4 fireG = (half4)((SE_Fire(wp + float3(.6, 0, .35)) + SE_Fire(wp + float3(-.6, 0, -.35)) + SE_Fire(wp + float3(-.35, 0, .6)) + SE_Fire(wp + float3(.35, 0, -.6))) * .25);
-                UNITY_BRANCH if (fireG.r + fireG.g + fireG.b > .004h)
+                float4 ffd = SE_FireField(wp);   // fb/firelook checkpoint 2b: the arrival field (its window round the view)
+                UNITY_BRANCH if (fireG.r + fireG.g + fireG.b > .004h || (ffd.w > 0 && ffd.x < .4))
                 {
                     float2 fw = float2(SE_Noise(wp.xz * .9 + 1.7), SE_Noise(wp.xz * .9 - 3.1)) - .5;
                     float3 fq = wp + float3(fw.x, 0, fw.y) * .9;
@@ -695,15 +700,32 @@ Shader "SE/Terrain"
                     half edgeN = (an - .5h) * .30h + (fine - .5h) * .08h;
                     half burnt = smoothstep(.13h, .27h, fireG.r + edgeN) * (1.0h - apron);
                     half fringe = smoothstep(.03h, .13h, fireG.r + edgeN) * (1.0h - burnt) * (1.0h - apron);
+                    // fb/firelook checkpoint 2b: where the arrival field covers, the burn ends at the front's own contour (ragged a
+                    // little by fine noise), singed just ahead of it; its age says how fresh the ash is
+                    half cover = (half)ffd.w;
+                    float fdist = ffd.x + (fine - .5h) * .025 + (an - .5h) * .035;
+                    half ageF = (half)max(ffd.y, 0);
+                    UNITY_BRANCH if (cover > .001h)
+                    {
+                        half burntF = (half)smoothstep(.012, -.012, fdist) * (1.0h - apron);
+                        half fringeF = (half)(1 - smoothstep(0, .2, fdist)) * (1.0h - burntF) * (1.0h - apron) * .75h;
+                        burnt = lerp(burnt, burntF, cover); fringe = lerp(fringe, fringeF, cover);
+                    }
                     albedo = lerp(albedo, albedo * half3(.56h, .51h, .45h), fringe * .85h);   // fb/firelook: singed grey-brown, not orange
                     // fresh: charcoal-black patches and grey-white ash drifts; cooling with age to a dull grey-brown, and in
                     // the scrub stage the first green shoots through it
                     half fresh = smoothstep(.62h, .92h, fireG.r);
-                    half drift = smoothstep(.63h, .80h, an);
-                    half3 charcoal = half3(.026h, .023h, .021h) * lerp(.7h, 1.35h, fine);
+                    fresh = lerp(fresh, lerp(1.0h, fresh, smoothstep(120.0h, 300.0h, ageF)), cover);   // checkpoint 2b: fresh char for minutes after the front
+                    // fb/firelook: fewer, duller drifts (from the operational zoom the white drifts read as camouflage blotches)
+                    // fb/firelook checkpoint 2 (the coordinator: "the pale cloudy mottling reads as fog shadow ... charcoal black-brown
+                    // with fine ash streaks, little contrast"): fine wind-laid streaks, not blotches (lit orange by the fire they read
+                    // as orange smears)
+                    half streak = (half)SE_Noise(float2(dot(wp.xz, float2(.8, .6)) * 2.6, dot(wp.xz, float2(-.6, .8)) * 15.0) + 3.7);
+                    half drift = smoothstep(.74h, .9h, streak * .75h + an * .25h) * .6h * lerp(1.0h, .45h, smoothstep(5.0h, 12.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp)));
+                    half3 charcoal = half3(.03h, .025h, .021h) * lerp(.8h, 1.2h, fine);
                     half3 greyAsh = half3(.19h, .18h, .17h) * lerp(.85h, 1.1h, fine);
-                    half3 whiteAsh = half3(.50h, .48h, .45h) * lerp(.85h, 1.1h, fine);
-                    half3 ashCol = lerp(charcoal, greyAsh, smoothstep(.38h, .62h, an) * .55h);
+                    half3 whiteAsh = half3(.2h, .19h, .18h) * lerp(.9h, 1.1h, fine);
+                    half3 ashCol = lerp(charcoal, greyAsh, smoothstep(.3h, .7h, an) * .14h);   // fb/firelook: mostly char (grey blotches read as camouflage)
                     ashCol = lerp(ashCol, whiteAsh, drift * (.45h + .55h * fresh));
                     ashCol = lerp(lerp(greyAsh, earth * half3(.46h, .43h, .39h), .5h), ashCol, .3h + .7h * fresh);   // fb/firelook: grey ash, not tan
                     half sprout = (1.0h - fresh) * smoothstep(.56h, .74h, fine * .55h + (1.0h - an) * .45h);
@@ -722,8 +744,11 @@ Shader "SE/Terrain"
                     // user 2026-12-19 (smoulder looked like lava): no glowing crack web; only sparse small coals, and only under a
                     // live blaze (g is the blaze alone now: smouldering ash is dark), so the glow stays at the flame line
                     half coalPts = smoothstep(.975h, .995h, fine) * smoothstep(.45h, .2h, an);   // fb/firelook: fewer, smaller coals
-                    emberGlow = fireG.g * coalPts * .45h * (.45h + flick * .9h) * burnt;
-                    albedo = lerp(albedo, half3(.02h, .015h, .012h), saturate(fireG.g * 1.5h) * .6h * burnt);
+                    // checkpoint 2b: where the field covers, the coals and the black under the blaze follow the front (fading over the
+                    // seconds after it passed), not the whole burning hex
+                    half blazeK = lerp(saturate(fireG.g * 1.5h), (half)(1 - smoothstep(4, 40, ageF)) * (half)saturate(ffd.z * 1.5), cover);
+                    emberGlow = lerp(fireG.g, (half)ffd.z * (half)(1 - smoothstep(3, 25, ageF)), cover) * coalPts * .45h * (.45h + flick * .9h) * burnt;
+                    albedo = lerp(albedo, half3(.02h, .015h, .012h), blazeK * .6h * burnt);
                     // fb/firelook (fire item 4): the burn front. A thin, ragged glowing line where the blaze meets unburnt ground
                     // (the outer edge of the blaze, not its burnt-out back), singed dark just behind it; and on freshly burnt
                     // ground a few dim smoulder spots breathing in the ash (g's weak smoulder glow, GroundField SmoulderGlow)
@@ -735,18 +760,38 @@ Shader "SE/Terrain"
                         // across slowly varying blaze), faded out with distance where it can only alias
                         half bw = max((half)fwidth(bn) * 1.3h, .004h);
                         half band = 1.0h - smoothstep(bw * .35h, bw, abs(bn - .115h));
-                        band *= 1.0h - smoothstep(30.0h, 70.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp));
+                        // fb/firelook step 4: close in only; from the operational zoom the front's flames carry the line (the
+                        // coordinator: "thin orange squiggles on the ground at operational zoom")
+                        band *= 1.0h - smoothstep(6.0h, 11.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp));
                         // only beside live flames (the fire light map), and broken into short drifting runs of embers: a whole
                         // contour round a burnt-out patch read as a glowing map border
                         half nearFire = saturate(dot(SE_FireLight(wp, half3(0, 1, 0)), half3(1, 1, 1)) * 3.0h);
                         band *= nearFire * smoothstep(.38h, .62h, (half)SE_Noise(wp.xz * 1.7 + _Time.y * .15));
                         band *= (1.0h - smoothstep(.5h, .8h, fireG.r)) * (1.0h - apron) * smoothstep(.2h, .5h, fireG.g * 4.0h);
+                        band *= _SE_FrontRect.w > .5 ? 0.0h : 1.0h;   // fb/firelook checkpoint 2: the front line map draws the edge (no squiggles)
                         albedo = lerp(albedo, half3(.05h, .035h, .025h), saturate(band * 1.6h) * .7h);
                         half sm = saturate(fireG.g * 9.0h) * (1.0h - smoothstep(.13h, .26h, fireG.g)) * smoothstep(.55h, .85h, fireG.r);
                         // small, sparse and broken (not round orange dots): a fine cell masked by a patchy coarse one
                         half spot = smoothstep(.972h, .995h, (half)SE_NoiseRound(wp.xz * 31.0 + 2.9)) * smoothstep(.45h, .7h, (half)SE_Noise(wp.xz * 4.1 + 7.7)) * sm;
                         half breathe = .55h + .45h * (half)sin(_Time.y * 1.3 + an * 23.0);
                         emberGlow = max(emberGlow, (band * (.35h + flick * .9h) * .25h + spot * breathe * .2h) * (half)_SE_BurnFront.y);
+                    }
+                    // fb/firelook checkpoint 2: the front line under the baked strips, one continuous glowing edge along the
+                    // flames' foot (about half a flame's height wide), black right behind it
+                    // (the line wanders a little in and out, so it is a ragged burning edge and never a drawn hexagon)
+                    // (checkpoint 2b: the field's contour, ragged a little, so it is a burning edge and never a drawn hexagon)
+                    UNITY_BRANCH if (cover > .01h && ffd.z > .01 && fdist > -.4 && fdist < .05)
+                    {
+                        half fd = 1.0h - smoothstep(7.0h, 11.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp));
+                        half heatF = (half)saturate(ffd.z);
+                        // black right behind the flames (the ash still to cool), the ground just ahead lit by them (the light map)
+                        albedo = lerp(albedo, half3(.018h, .014h, .012h), (half)smoothstep(.0, -.03, fdist) * (half)(1 - smoothstep(.15, .4, -fdist)) * heatF * .8h * cover * (1.0h - apron));
+                        half emb = (half)SE_Noise(wp.xz * 9.0 + _Time.y * float2(.12, .3)) * .6h + (half)SE_Noise(wp.xz * 23.0 - _Time.y * float2(.35, .2)) * .4h;
+                        // a bed of embers along the foot, about half a flame's height deep, broken where the noise is low; behind it
+                        // a few coals dying over the seconds after the front passed
+                        half core = (half)(smoothstep(-.075, -.02, fdist) * (1 - smoothstep(-.004, .014, fdist)));
+                        half coals = (half)(1 - smoothstep(.5, 6, ageF)) * (half)step(fdist, 0) * smoothstep(.62h, .8h, emb);
+                        frontGlow = (core * (.35h + .65h * smoothstep(.28h, .72h, emb)) * .6h + coals * .1h) * heatF * cover * fd * (1.0h - apron) * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
                     }
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
@@ -857,6 +902,22 @@ Shader "SE/Terrain"
                 color += SE_WetSheen(sw, n, wp);
                 color += sun.color * pow(saturate(dot(n, normalize(sun.direction + viewDir))), 70.0h) * shoreWet * .07h * _SE_Glare;   // the wet sand catches the sun   // puddles mirror the sky and glint (SEWeatherSurface.hlsl)
                 color += half3(1.0h, .22h, .03h) * emberGlow * 1.8h;   // R1: the embers of a burning or smouldering hex
+                color += lerp(half3(1.0h, .22h, .03h), half3(1.0h, .5h, .13h), saturate(frontGlow * 2.0h - .5h)) * frontGlow * 1.3h;   // fb/firelook: the front line
+                // fb/firelook checkpoint 2b: a debug overlay of the hex grid (_SE_DebugHexGrid, set from a script), to show the fire
+                // front does not follow the hexes' edges
+                UNITY_BRANCH if (_SE_DebugHexGrid > .5)
+                {
+                    float2 mp = float2(wp.x, -wp.z);
+                    float cq = .57735027 * mp.x - mp.y / 3.0, cr = mp.y * (2.0 / 3.0), cs = -cq - cr;
+                    float rq = round(cq), rr = round(cr), rs = round(cs);
+                    float dq = abs(rq - cq), dr = abs(rr - cr), ds = abs(rs - cs);
+                    if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+                    float2 cen = float2(1.7320508 * (rq + rr * .5), 1.5 * rr);
+                    float2 o = mp - cen;
+                    float hn = max(abs(o.x), max(abs(o.x * .5 - o.y * .8660254), abs(o.x * .5 + o.y * .8660254)));
+                    float lw = max(fwidth(hn) * 1.5, .006);
+                    color = lerp(color, half3(.1h, .95h, 1.0h), (half)smoothstep(.866 - lw, .866, hn) * .85h);
+                }
                 // cloud shadows: applied to the sun inside SE_Shade (weather fix 2026-12-13), so decals, units and buildings share them
 
                 // Territory: a soft glowing line in the owner's team colour with a faint inward wash.

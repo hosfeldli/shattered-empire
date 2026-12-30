@@ -219,6 +219,43 @@ What the A/B shows, and what is still wrong (judged on the clips and sheets, aga
   The CC0 cards are not good enough to ship as they are.
 
 
+## Step 4 (structure) and crowns: checkpoint, night of 2026-12-29/30
+
+The coordinator's verdict on the A/B (`9ad1be86`): tempo accepted, close/combat silhouettes in the right direction;
+procedural volumes at close and combat zoom, a purpose-made bake on the card path from operational zoom out, the CC0 cards
+not shipped. Order: structure (one ragged burning edge), crowns, volume fixes, bake, far LOD, profiling, with a checkpoint
+after the first two. Commits `111dc80f`, `b8c0734c`, `060e5991`, `26f371ca`.
+
+**The front (`FrontBodies`, `-perf-off firesheet` falls back to a flame per tree).** For each edge of a burning hex that faces
+a neighbour not burning, not smouldering and not ash (`HexAsh` < .3), two `KeepFront` segments just inside the edge, one in
+ten left out as a gap. An edge facing trees (`TreesNear(.9)` of the neighbour centre) is the running front: tall, uneven
+tongues; an edge facing bare ground is a low line. Every segment surges on its own slow cycle (.25-.6 rad/s) and about one in
+eight flares up to 1.6×. All fronts share one world-anchored field, so neighbours run on as one band; a noise bed under the
+tongues (two scales) keeps the line continuous and the 4th-power along-envelope closes the seams. Fronts lean outward, smoke
+from their tips, and light the ground and trunks through the fire light map.
+
+**Behind the front.** A hex with no open edge left burns only as smoulder (one low glowing patch in five hexes) under smoke;
+the ground chars on the game clock (`GroundField.CharAt`, 45 s to black; it no longer runs while paused) and its ash is darker
+grey-black; snags stand black.
+
+**Crowns.** One flame a tree (a tree comes back once a batch; repeats and bare snags are skipped), seated in the leaves (root at
+.2 of the height, .62-.87 tall), shown through a window of the hex's char that opens first on the side facing the fire, so the
+crowns light one after another into the hex and go out once they are charred. While a crown burns it keeps its leaves,
+browning then blackening (`Foliage.shader`: the burn-away waits until char .66, blackening from ch .3).
+
+**Second staged fire.** `stageFlames` lights a second wood 7-16 hexes from home (`fb.fire2`), which runs east through mixed
+forest for ~5 minutes: the first one is penned by a river and is out by ~1:30.
+
+Checkpoint captures (editor on `fb/firelook` at `26f371ca`'s code, game paused so the fire state holds, flames moving on the
+effects clock; 15 fps real time, 90 frames each), `D:/Projects/se_scratch/fb/firelook_shots/ckpt/`:
+`f1_{op,cb}_{day,night}` (fire 1, 0:41-0:48), `f2_{op,cb}_{day,night}` (fire 2, 4:24-4:31), each `.mp4`, `_still.png`,
+`_sheet8fps.png`.
+
+Still wrong at the checkpoint: at combat zoom the front tongues are separate orange blobs on the grass, not a line, and some
+look as if they float; crown flames are blobs; the flames are smooth and "painted" with no dark red tips; at night the flames
+are salmon-orange; the ember line's orange squiggles still show at combat zoom; the burnt wood is a field of black pine
+spikes; a smoke blanket greys out the burnt area at operational zoom.
+
 ## Merge notes
 
 * `Foliage.shader`: lane **treelook** edits this shader too. All of mine is the block between
@@ -241,7 +278,8 @@ What the A/B shows, and what is still wrong (judged on the clips and sheets, aga
 * `EffectsRenderer.cs` (`Draw`: `UpdateFireLightMap()` before `FlushLights()`), `Lights.cs` (the fire candidates wrapped),
   `Destruction.cs` (`NearestFire`: one line), `Wildfire.cs` (smoke calls → `FireSmoke6`, one `FarFireOn` line), `Flames.cs`
   (FlameSoot / Fire smoke), `VehFx.cs` (one early line + `VehicleBurn`), `GroundField.cs` (`FireGlow`).
-* Server: `actionCombat.js` `deathVariant` one line, `military.js` the kill emit, `devFeedbackScenario.js` `stageFlames`.
+* Server: `actionCombat.js` `deathVariant` one line, `military.js` the kill emit, `devFeedbackScenario.js` `stageFlames` (and its `fire2` block).
+* Step 4: `GroundField.cs` (`CharSeconds` 45, `CharAt`, `AshAt`, `SimRate` and the `TickChar` argument), `GameBootstrap.cs` (`HexChar`/`HexAsh` after `SetSmoulder`, `ground.SimRate` before `ground.Update`), `Wildfire.cs` (`fireFuel`, the ash test in `FireFront`, `TreesNear .9`), `FireLightMap.cs` (night multiplier), `Terrain.shader` (ember-band fade, ash drift and colours), `Foliage.shader` (two lines in the char block).
 
 * Redesign (after `11b87ea6`), new files: `EffectsRenderer.FireBodies.cs`, `EffectsRenderer.FlameTongues.cs`,
   `EffectsRenderer.FireVolumes.cs`, `FireBody.shader`, `FlameTongue.shader`, `FlameTongue.hlsl`, `FireVolume.shader` (+ metas).
@@ -342,6 +380,9 @@ What the A/B shows, and what is still wrong (judged on the clips and sheets, aga
 * Fires light their surroundings with a slow, warm flicker, much stronger at night.
 * From far out a forest fire reads as a ragged front of flame under dark smoke instead of orange specks in a brown haze.
 * Napalm, the flamethrower's landing fire and burning men burn as 3D flame tongues.
+* Forest fires now burn as one ragged front along the forest edge, with uneven tongues, gaps and sudden flare-ups; behind it the ground is burnt black and only smoulders and smokes, and the green wood waits ahead.
+* Trees catch one after another from the side facing the fire: a burning crown keeps its leaves, browning then blackening, and goes out once it is charred, leaving a black snag.
 
 ### Fixes
 * Flamethrower men are now spread across their squad, turn to face the target, and every jet leaves the man's own nozzle in the direction he faces. Flame turrets fire along their barrel. No more flames from the squad's centre or sideways.
+* Burnt ground no longer goes on charring while the game is paused.

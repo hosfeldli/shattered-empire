@@ -46,6 +46,37 @@ float4 SE_Fire(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sam
 // char, 2026-12-19): borrowing sampler_SE_GroundTex there fails to compile, and the pass then draws nothing
 SAMPLER(sampler_SE_FireTex);
 float4 SE_FireOwn(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sampler_SE_FireTex, SE_MapUV(positionWS), 0); }
+// fb/firelook checkpoint 2b: the fire's ARRIVAL FIELD (EffectsRenderer.FireFront.cs, FireField.cs), a window of 1/8-unit cells
+// round the view in world xz (_SE_FrontRect: xy corner, z 1 / cell x, w 1 / cell z, 0 when not live; _SE_FrontInfo.xy its
+// cells): r f in seconds (ahead: until the front arrives; behind: minus the seconds since it passed), g the front's heat.
+// Returns x the signed distance to the front (units, < 0 burnt), y the seconds since it passed, z the heat, w how far the
+// window covers (0 outside it, fading over its last 2 units). Four loads, no sampler.
+TEXTURE2D(_SE_FrontTex);
+float4 _SE_FrontRect;
+float4 _SE_FrontInfo;
+float4 SE_FireField(float3 wp)
+{
+    if (_SE_FrontRect.w <= 0) return float4(9, -8, 0, 0);
+    float2 q = (wp.xz - _SE_FrontRect.xy) * _SE_FrontRect.zw - .5;
+    float2 n = _SE_FrontInfo.xy - 2;
+    if (any(q < 0) || any(q > n)) return float4(9, -8, 0, 0);
+    int2 c = (int2)floor(q); float2 f = q - c;
+    float2 a = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c, 0).rg, b = LOAD_TEXTURE2D_LOD(_SE_FrontTex, int2(c.x + 1, c.y), 0).rg;
+    float2 d = LOAD_TEXTURE2D_LOD(_SE_FrontTex, int2(c.x, c.y + 1), 0).rg, e = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c + 1, 0).rg;
+    float2 v = lerp(lerp(a, b, f.x), lerp(d, e, f.x), f.y);
+    float2 g = float2(lerp(b.x - a.x, e.x - d.x, f.y) * _SE_FrontRect.z, lerp(d.x - a.x, e.x - b.x, f.x) * _SE_FrontRect.w);
+    float edge = min(min(q.x, q.y), min(n.x - q.x, n.y - q.y));
+    return float4(v.x / max(length(g), 1e-3), -v.x, v.y, saturate(edge / 16));
+}
+// a tree's char (the fire texture's a) where the field covers: green until the front reaches it, charred over the ~35 s after;
+// back to the hex's own value minutes later (the burnt hex's snags)
+half SE_FieldChar(float3 wp, half hexChar)
+{
+    float4 ff = SE_FireField(wp);
+    if (ff.w <= 0) return hexChar;
+    float c = ff.x < 0 ? smoothstep(0, 35, ff.y) : 0;
+    return (half)lerp(hexChar, c, ff.w * (1 - smoothstep(150, 220, ff.y)));
+}
 // fb/firelook (2026-12-29): x 1 = the burn front look (the terrain's glowing front line and smoulder spots), y the fire's
 // emissive for the time of day (as Billboard's _SE_FireGrade.y), z 1 = the crown burn-away and ember-speckled trunks
 // (Foliage.shader). 0 when unset: the look before. Set by Atmosphere.

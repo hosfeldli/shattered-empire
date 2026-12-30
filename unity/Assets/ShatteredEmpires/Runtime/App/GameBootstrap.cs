@@ -972,6 +972,7 @@ namespace SE.Runtime.App
             Mark(0, ref tq);
             fog.Update(world);
             relief.Update(world);
+            ground.SimRate = phase == Phase.Playing ? session.Paused ? 0 : session.PlayRate : 1;   // fb/firelook: the char on the game's clock
             if (ground.Update(world, session.Battlefield, session.BattlefieldRevision, session.Weather, session.WeatherRevision, world.UrbanRevision))
             {
                 for (int i = 0; i < world.Grid.N; i++) if (ground.IsWasteland(i)) terrain.SetWasteland(i, true);   // its own bit: city recomposes no longer clear it (perf pass 2)
@@ -979,6 +980,7 @@ namespace SE.Runtime.App
             }
             fx.SetWildfire(session.Battlefield?.Burning, session.BattlefieldRevision, world.Grid);   // R1: the burning front (EffectsRenderer.Wildfire)
             fx.SetSmoulder(ground.SmoulderTiles, ground.SmoulderLevel, world.Grid);   // visfix: wisps and glints over ground that just burnt out
+            if (fx.HexChar == null) { fx.HexChar = ground.CharAt; fx.HexAsh = ground.AshAt; }   // fb/firelook: the crown fires' window, the burnt ground behind the front
             Mark(1, ref tq);
             var camMap = rts.MapPosition;
             if (world.Ready) SE.Runtime.Rendering.ViewPriority.Begin(rts.Cam, rts.Focus, rts.Distance, world.Grid.Period, world.Grid.Wrap, dt);   // R37/R41: build what the view will show first
