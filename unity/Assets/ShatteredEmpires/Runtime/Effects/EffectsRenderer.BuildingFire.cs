@@ -6,21 +6,24 @@ using Unity.Mathematics;
 namespace SE.Runtime.Effects
 {
     /// <summary>
-    /// A burning building burns in stages (fb/firelook, fire item 7), now (fb/buildingfire, 2026-12-29: the lead's comparison
-    /// with real structure fires, a fully involved convent and a gutted house) out of its own windows and up its roof line:
-    ///   * the fire starts in one upper-floor window (its origin, fixed per building) and spreads window to window outward from
-    ///     it: the nearer a window, the sooner it burns (CityRenderer.OpeningsOf: the model's real glazing);
-    ///   * each burning window pours one long-lived flame from its head that licks up the wall (a persistent flame body,
-    ///     EffectsRenderer.FireBodies), bigger as the fire takes hold; each surges and settles on its own slow curve (periods
-    ///     of 7-20 s over the shader's puffing-law pulse), never a stream of short flames;
-    ///   * band 2 breaks through the roof over the origin; band 3, gutted, lines the roof line with flame along both eaves of
-    ///     the main block, with a raymarched volume through the roof near the view and sparks lifting off;
-    ///   * a heavy grey-black column (Plume) and the windows' own dark smoke (the bodies' tips);
-    ///   * the char, the window glow and the soot streaks are kept per building (EffectsRenderer.BurnSurface.cs): they grow
-    ///     over the burn from the origin and outlast the flames;
-    ///   * the fire lights the building and the ground round it at night (the seats light the fire light map, a ground spot).
-    /// Budget: at most 6 window flames and 10 roof seats a building, only within the fire view (GameBootstrap's reach). With
-    /// -perf-off bldseats the firelook seats below; -perf-off burnstages the single fire.
+    /// A burning building burns in stages (fb/firelook, fire item 7), out of its own windows and up its roof line (fb/buildingfire,
+    /// 2026-12-29), and since the rework (the user: "the fire is way too fast and very cylindrical always"; the research report
+    /// "Fire speed and shape fixes": real building fires are flame sheets stuck to the facade at the windows, a low field of
+    /// flamelets on a breached roof, and rooms at different stages) room by room:
+    ///   * the fire starts in one upper-floor room (its origin, fixed per building) and reaches the others by their distance from
+    ///     it, each room on its own clock (BurnSurface.cs WindowAge): smoke and glow behind the glass, then flames out of its
+    ///     windows (flashover), then burnt out and dark, its embers glowing in the room (BurnWindow);
+    ///   * a flaming window pours a sheet of flame stuck to the wall: its root in the upper half of the opening, its tip .1-.25
+    ///     over the head; each its own size and slow surge; at most 6 a building near, 3 mid, 1 far; the rooms still filling pour
+    ///     dark smoke from their heads;
+    ///   * from band 2 the roof gives over the first rooms: 4-8 uneven flamelets about .3 tall, their roots sunk into the roof
+    ///     (nothing floats over it), a burst every 2-5 s to about 1.5x, the lee roof edge lined with a low sheet; band 3 the
+    ///     whole roof; sparks;
+    ///   * a heavy grey-black column (Plume) and the flames' own dark smoke;
+    ///   * the char, the glow, the rooms and the soot are kept per building (EffectsRenderer.BurnSurface.cs) and outlast the flames;
+    ///   * the fire lights the building and the ground round it (the fire light map).
+    /// Every flame is placed through PutFlame (EffectsRenderer.FireAnatomy.cs), so the renderer behind it can change without this
+    /// file. -perf-off bldseats: the firelook seats below; -perf-off burnstages: the single fire.
     /// </summary>
     public sealed partial class EffectsRenderer
     {
@@ -73,7 +76,10 @@ namespace SE.Runtime.Effects
             return math.saturate(s);
         }
 
-        /// <summary>The window flames and the roof line from the building's real openings; false when it has none known.</summary>
+        /// <summary>The window flames, the roof breach and the roof edge from the building's real openings, by the stage each room
+        /// has reached (fb/buildingfire rework, the research report's building rows); false when it has none known. Keys: the
+        /// building's tag (0x30000000 ^ seed * 256): openings 4 apart from 0, roof flamelets from 200, the roof edge 216, the
+        /// collapse from 220, the rubble and the smoulder from 232.</summary>
         bool BuildingFireOpenings(float3 p, float radius, List<FootRect> rects, int band, int seed, string type, float yaw)
         {
             var openings = CityRenderer.OpeningsOf(type, out float top);
@@ -83,74 +89,128 @@ namespace SE.Runtime.Effects
             float3 Map(float3 l) => new float3(p.x + l.x * cs + l.z * sn, ground + l.y, p.z - l.x * sn + l.z * cs);
             float3 MapDir(float3 l) => new float3(l.x * cs + l.z * sn, 0, -l.x * sn + l.z * cs);
             ref var r = ref BurnRecord(seed, p, ground, radius, yaw, band, type, openings, top);
-            int n = openings.Count;
-            var order = r.Order;
-            // how far the fire has spread through the windows: by the damage and by how long it has burned
-            float share = r.Share;
-            int burning = math.clamp((int)math.ceil(share * n), 1, n);
-            int flames = math.min(burning, band <= 1 ? 2 : band == 2 ? 4 : 6);
+            int n = openings.Count, lod = FireLod(p), tag = 0x30000000 ^ (seed * 256);
             float heat = band <= 0 ? .6f : band == 1 ? .7f : band == 2 ? .85f : 1f;
-            for (int k = 0; k < flames; k++)
+            // ---- the windows: the strongest flaming ones (at most 6 near, 3 mid, 1 far), each a sheet of flame stuck to the
+            // facade: its root in the upper half of the opening, its tip .1-.25 over the head, hugging the wall; the rooms still
+            // filling with smoke pour it from their heads; the burnt-out ones stay dark (their room glows: BurnWindow)
+            int cap = lod == 0 ? 6 : lod == 1 ? 3 : 1, picked = 0, smokers = 0;
+            for (int k = 0; k < n; k++)
             {
-                // the burning windows the flames come out of: the origin's first, then spread out among the burning ones
-                int rank = k == 0 ? 0 : (int)(k * burning / (float)flames);
-                var o = openings[order[rank]];
-                float open = o.Top - o.Bottom;
-                float rf = math.clamp(o.HalfW * (band >= 2 ? 1.05f : .85f), .025f, .085f);
-                var nrm = MapDir(o.Normal);
-                // rooted in the opening, just outside the wall: it pours out of the window head and licks up
-                var root = Map(new float3(o.Center.x, o.Bottom + open * .1f, o.Center.z)) - nrm * (rf * .5f);   // (its foot on the sill inside the wall: the wall hides the cut root)
-                float up = math.clamp((top - o.Top) * 1.25f + rf * 1.6f + open, .08f, .38f) * (band >= 2 ? 1.25f : 1f);
-                float surge = Surge(seed, k);
-                float lv = heat * (.62f + .38f * surge) * (rank == 0 ? 1f : .85f + .15f * Hash01(seed, 120 + k));
-                KeepFlame(0x30000000 ^ (seed * 64 + 1 + order[rank]), BodySeat, root, rf, up * (.8f + .3f * surge), lv);
+                float age = WindowAge(r, k);
+                int stage = WindowStage(age);
+                if (stage == 0 && lod == 0 && smokers < 4 && R() < .045f)
+                {
+                    smokers++;
+                    var o0 = openings[k];
+                    var head = Map(new float3(o0.Center.x, o0.Top, o0.Center.z)) + MapDir(o0.Normal) * .02f;
+                    float g0 = .1f + R() * .05f;
+                    FireSmoke6(head, Wind * .08f + MapDir(o0.Normal) * .04f + new float3(0, .1f + R() * .05f, 0), .02f + o0.HalfW * .4f, .08f, 3f + R() * 1.5f,
+                        new float3(g0, g0 * .96f, g0 * .92f), new float3(.33f, .32f, .31f), .26f, .45f, .05f, .3f * math.saturate(age / .4f), ground);
+                }
+                if (stage != 1) continue;
+                float v = WindowVigour(age) * (.9f + .1f * Hash01(seed, 800 + k));
+                if (v < .05f) continue;
+                // insertion into the strongest `cap`
+                int at = picked < cap ? picked++ : cap;
+                if (at == cap) { if (v <= winVig[cap - 1]) continue; at = cap - 1; }
+                while (at > 0 && winVig[at - 1] < v) { winVig[at] = winVig[at - 1]; winPick[at] = winPick[at - 1]; at--; }
+                winVig[at] = v; winPick[at] = k;
             }
-            // the roof: through it over the origin at band 2, the whole roof line at band 3
+            for (int q = 0; q < picked; q++)
+            {
+                int k = winPick[q];
+                float v = winVig[q];
+                var o = openings[k];
+                float open = o.Top - o.Bottom;
+                float rootY = o.Bottom + open * (.55f + .12f * Hash01(seed, 820 + k));
+                float tip = (.1f + .15f * Hash01(seed, 840 + k)) * (.55f + .45f * v);
+                float surge = Surge(seed, 860 + k);
+                float h = (o.Top - rootY + tip) * (.86f + .28f * surge);
+                float w = o.HalfW * 2f * (.75f + .25f * v);
+                float lv = heat * (.45f + .55f * v) * (.85f + .15f * surge);
+                PutFlame(tag + k * 4, lod == 2 ? ElTongue : ElSheet, BodySeat, Map(new float3(o.Center.x, rootY, o.Center.z)), MapDir(o.Normal), w, h, lv);
+                BuildingLight(tag + k * 4, Map(new float3(o.Center.x, o.Top, o.Center.z)) + MapDir(o.Normal) * .07f, lv, .6f);   // the facade lit round it (BurnSurface.cs)
+            }
+            // ---- the roof: once the fire has had its way in the first rooms (band 2 on), it breaks through over them: a field of
+            // 4-8 uneven flamelets about .3 tall, their roots sunk into the roof, a burst every 2-5 s to about 1.5x, the roof
+            // edge nearest the wind's lee lined with a low sheet; band 3 the whole roof
             var b = rects[0];
             for (int k = 1; k < rects.Count; k++) if (rects[k].HalfW * rects[k].HalfD * rects[k].Top > b.HalfW * b.HalfD * b.Top) b = rects[k];
             if (b.Top < .05f) b.Top = top > .05f ? top * .8f : .3f;
             math.sincos(b.Yaw, out float rs, out float rc);
-            float3 OnRect(float u, float v, float h) => Map(new float3(b.X + u * rc + v * rs, h, b.Z - u * rs + v * rc));
-            if (band == 2)
+            float3 OnRect(float u, float v, float hh) => Map(new float3(b.X + u * rc + v * rs, hh, b.Z - u * rs + v * rc));
+            float3 RectDir(float u, float v) => MapDir(new float3(u * rc + v * rs, 0, -u * rs + v * rc));
+            var oc = openings[r.Origin].Center;
+            float cu = math.clamp((oc.x - b.X) * rc - (oc.z - b.Z) * rs, -b.HalfW * .55f, b.HalfW * .55f);
+            float cv = math.clamp((oc.x - b.X) * rs + (oc.z - b.Z) * rc, -b.HalfD * .55f, b.HalfD * .55f);
+            float a0 = WindowAge(r, r.Origin);
+            float g = band >= 2 ? math.saturate((a0 - 1.2f) / 1.5f) : 0f;
+            if (band >= 3) g = math.max(g, .6f);
+            if (g > 0f)
             {
-                // the roof gives over the origin's side
-                var oc = openings[order[0]].Center;
-                float u = math.clamp((oc.x - b.X) * .6f, -b.HalfW * .6f, b.HalfW * .6f), v = math.clamp((oc.z - b.Z) * .6f, -b.HalfD * .6f, b.HalfD * .6f);
-                float s = Surge(seed, 20);
-                KeepFlame(0x30000000 ^ (seed * 64 + 50), BodySeat, OnRect(u, v, b.Top * .8f), math.clamp(math.min(b.HalfW, b.HalfD) * .55f, .07f, .16f), .32f + .14f * s + b.Top * .2f, .8f + .2f * s);
-            }
-            else if (band >= 3)
-            {
-                bool alongW = b.HalfW >= b.HalfD;
-                float len = alongW ? b.HalfW : b.HalfD, wid = alongW ? b.HalfD : b.HalfW;
-                int per = math.clamp((int)math.round(len * 2f / .09f), 3, 6);
-                int key = 51;
-                for (int side = -1; side <= 1; side += 2)
-                    for (int j = 0; j < per; j++, key++)
-                    {
-                        float s = (j + .5f) / per * 2f - 1f;
-                        float u = alongW ? s * b.HalfW * .9f : side * wid * .72f;
-                        float v = alongW ? side * wid * .72f : s * b.HalfD * .9f;
-                        float sg = Surge(seed, key);
-                        // tall narrow tongues along the eaves, staggered (wide domes read as one flat blob)
-                        float rr = math.clamp(wid * .26f, .04f, .085f) * (.8f + .4f * Hash01(seed, key + 200));
-                        KeepFlame(0x30000000 ^ (seed * 64 + key), BodySeat, OnRect(u, v, b.Top * .8f), rr, (.22f + .2f * sg) * (.7f + .6f * Hash01(seed, key)) + b.Top * .2f, .75f + .25f * sg);
-                    }
-                RequestFireVolume(seed * 2 + 1, OnRect(0, 0, b.Top * .9f), math.clamp(len * .6f, .1f, .45f) + .04f, .6f, .9f);
-                // sparks lifting off the roof, carried downwind
-                if (R() < .35f && ViewDistance < 50f)
+                float eu = math.lerp(.35f, 1f, g) * b.HalfW * .85f, ev = math.lerp(.35f, 1f, g) * b.HalfD * .85f;
+                if (g > .8f) { cu *= 1f - (g - .8f) * 5f; cv *= 1f - (g - .8f) * 5f; }   // the whole roof: centred on it
+                int nf = lod == 0 ? 4 + (int)math.round(4f * g) : lod == 1 ? 3 : 1;
+                float mean = (band >= 3 ? .3f : .24f) * (.7f + .3f * g);
+                // the bursts: one flamelet (and a little its neighbour) every 2-5 s, rising to about 1.5x its height and back
+                float period = 2f + 3f * Hash01(seed, 900);
+                float tb = markClock / period;
+                int kb = (int)math.floor(tb);
+                float local = (tb - kb) * period - Hash01(seed, 901 + (kb & 63)) * period * .3f;
+                if (local < 0f) { kb--; local += period; }
+                float env = math.smoothstep(0f, .5f, local) * (1f - math.smoothstep(.8f, 1.8f, local));
+                int jb = (int)(Hash01(seed, 970 + (kb & 63)) * nf) % nf;
+                for (int j = 0; j < nf; j++)
                 {
-                    var at = OnRect((R() - .5f) * b.HalfW * 1.6f, (R() - .5f) * b.HalfD * 1.6f, b.Top + .05f);
-                    var v = new float3(Wind.x * .3f + (R() - .5f) * .2f, .35f + R() * .45f, Wind.z * .3f + (R() - .5f) * .2f);
-                    Emit(at, v, .004f + R() * .003f, 0, 1.4f + R() * 1.6f, new float3(1f, .62f, .2f), new float3(.9f, .22f, .04f), 1f, true, 2.5f, .5f, .1f, Streak, default, true);
+                    float fx = nf == 1 ? 0f : math.frac(j * .618034f + Hash01(seed, 910)) * 2f - 1f;
+                    float fy = nf == 1 ? 0f : ((j + .5f) / nf + (Hash01(seed, 920 + j) - .5f) * .6f / nf) * 2f - 1f;
+                    float u = math.clamp(cu + fx * eu, -b.HalfW * .88f, b.HalfW * .88f), vv = math.clamp(cv + fy * ev, -b.HalfD * .88f, b.HalfD * .88f);
+                    float w = math.clamp(math.min(eu, ev) * 1.5f / math.sqrt(nf), .05f, .15f) * (.75f + .5f * Hash01(seed, 930 + j)) * (lod == 2 ? 1.6f : 1f);
+                    float sink = .03f + .05f * Hash01(seed, 940 + j);
+                    float burst = j == jb ? .5f : j == (jb + 1) % nf ? .2f : 0f;
+                    float hj = mean * Uneven(seed, 950 + j) * (1f + burst * env) * (lod == 2 ? 1.3f : 1f);
+                    float lv = heat * (.7f + .3f * g) * (.85f + .15f * Surge(seed, 960 + j)) + .1f * burst * env;
+                    PutFlame(tag + 200 + j, ElFlamelet, BodySeat, OnRect(u, vv, b.Top - sink), new float3(0, 1, 0), w, hj + sink, math.saturate(lv));
+                }
+                BuildingLight(tag + 200, OnRect(cu, cv, b.Top + .1f), heat * (.6f + .6f * g), .6f);
+                // the roof edge in the fire's lee (or the nearest the breach in still air): a low sheet licking over it
+                if (g > .3f)
+                {
+                    var wind = new float2(Wind.x, Wind.z);
+                    bool still = math.lengthsq(wind) < .01f;
+                    int best = 0; float bestK = -1e9f;
+                    for (int e = 0; e < 4; e++)
+                    {
+                        float du = e == 0 ? 1f : e == 1 ? -1f : 0f, dv = e == 2 ? 1f : e == 3 ? -1f : 0f;
+                        var dn = RectDir(du, dv);
+                        float kk = still ? -(math.abs(cu - du * b.HalfW) * math.abs(du) + math.abs(cv - dv * b.HalfD) * math.abs(dv)) : dn.x * wind.x + dn.z * wind.y;
+                        if (kk > bestK) { bestK = kk; best = e; }
+                    }
+                    float eu2 = best == 0 ? 1f : best == 1 ? -1f : 0f, ev2 = best == 2 ? 1f : best == 3 ? -1f : 0f;
+                    float len = eu2 != 0f ? b.HalfD * 2f : b.HalfW * 2f;
+                    float along = eu2 != 0f ? math.clamp(cv, -b.HalfD * .5f, b.HalfD * .5f) : math.clamp(cu, -b.HalfW * .5f, b.HalfW * .5f);
+                    var edge = eu2 != 0f ? OnRect(eu2 * b.HalfW * .97f, along, b.Top - .04f) : OnRect(along, ev2 * b.HalfD * .97f, b.Top - .04f);
+                    PutFlame(tag + 216, lod == 2 ? ElTongue : ElSheet, BodySeat, edge, RectDir(eu2, ev2), math.min(len * .8f, (eu2 != 0f ? ev : eu) * 2f + .04f),
+                        (.1f + .12f * g) * (.85f + .3f * Surge(seed, 980)) + .04f, heat * (.65f + .25f * g));
+                }
+                // sparks lifting off the burning roof, carried downwind
+                if (band >= 3 && R() < .35f && ViewDistance < 50f)
+                {
+                    var sp = OnRect(cu + (R() - .5f) * eu * 2f, cv + (R() - .5f) * ev * 2f, b.Top + .05f);
+                    var sv = new float3(Wind.x * .3f + (R() - .5f) * .2f, .35f + R() * .45f, Wind.z * .3f + (R() - .5f) * .2f);
+                    Emit(sp, sv, .004f + R() * .003f, 0, 1.4f + R() * 1.6f, new float3(1f, .62f, .2f), new float3(.9f, .22f, .04f), 1f, true, 2.5f, .5f, .1f, Streak, default, true);
                 }
             }
-            // the ground and the walls lit: a heat spot at the foot (ground glow and the fire light map)
-            if (band >= 1 || share > .3f) FlameSpot(new float3(p.x, ground, p.z), radius * (.45f + .15f * band), .6f);
-            // a heavy, grey-black column over the main block
-            if (R() < (band <= 1 ? .45f : .5f)) Plume(OnRect(0, 0, b.Top + .02f), band <= 1 ? .32f : band == 2 ? .45f : .58f, PlumeOil, band <= 1 ? .85f : 1f);
+            // the ground and the walls lit: a heat spot at the foot (the fire light map)
+            if (band >= 1 || r.Share > .3f) FlameSpot(new float3(p.x, ground, p.z), radius * (.45f + .15f * band), .6f);
+            // a heavy, grey-black column: over the breach once the roof has gone, else out of the eaves
+            if (R() < (band <= 1 ? .45f : .5f)) Plume(OnRect(cu * g, cv * g, b.Top + .02f), band <= 1 ? .32f : band == 2 ? .45f : .58f, PlumeOil, band <= 1 ? .85f : 1f);
             return true;
         }
+
+        readonly int[] winPick = new int[8];
+        readonly float[] winVig = new float[8];
 
         /// <summary>fb/firelook: a burning building's fire on its own walls (p: its ground point lifted .12; yaw its facing),
         /// as the burning convent and house of the reference footage. Each seat is a persistent flame body (FireBodies.cs):

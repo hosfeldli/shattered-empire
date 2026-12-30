@@ -73,6 +73,7 @@ namespace SE.Runtime.Effects
                     SplatFire(s.xyz, .08f + s.w * .6f, (.35f + s.w * 1.4f) * fade, .45f + s.w * 2.4f, minX, minZ, texel);
                 }
             SplatBodies(minX, minZ, texel);   // the persistent flame bodies (FireBodies.cs)
+            SplatBuildingBurns(minX, minZ, texel);   // fb/buildingfire: the flaming windows' and roof breaches' tight light (BurnSurface.cs)
             // summed over a whole forest the inverse squares pile up (a burning wood lit its floor white at night): a soft
             // knee, 1 gives .5, nothing passes 1
             for (int k = 0; k < fireMapPx.Length; k++) { float sk = fireMapSum[k]; fireMapPx[k] = Mathf.FloatToHalf(sk / (1f + sk)); }

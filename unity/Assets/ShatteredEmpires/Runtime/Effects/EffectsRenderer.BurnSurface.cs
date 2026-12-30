@@ -32,6 +32,49 @@ namespace SE.Runtime.Effects
             public bool Collapsed;
             public int[] Order;
             public List<Opening> Openings;
+            // fb/buildingfire rework: the rooms. Each opening belongs to a compartment (the windows of one room: same face, same
+            // floor, side by side); each compartment burns on its own clock from its distance to the origin (WindowAge)
+            public int[] Comp;
+            public float[] CompD;
+            public float CollapseTop;
+        }
+
+        /// <summary>fb/buildingfire rework (the research report: "not every compartment is at the same stage at once"): how far
+        /// opening k has burned, from its room: under 0 not yet, 0-.4 smoke and glow behind the glass (growth), .4-2 flames out of
+        /// it (flashover), past 2 burnt out (dark, embers). The fire reaches a room by its distance from the origin and a jitter
+        /// of its own as the spread (Share) grows; the windows of one room a little apart.</summary>
+        static float WindowAge(in BldBurn r, int k)
+        {
+            if (r.Comp == null || k >= r.Comp.Length) return -1f;
+            int c = r.Comp[k];
+            return (r.Share - .85f * r.CompD[c] - .15f * Hash01(r.Id, 700 + c)) / .3f + (Hash01(r.Id, 760 + k) - .5f) * .16f;
+        }
+
+        /// <summary>-1 unburnt, 0 growth (smoke, glow), 1 flaming, 2 burnt out.</summary>
+        static int WindowStage(float age) => age < 0f ? -1 : age < .4f ? 0 : age < 2f ? 1 : 2;
+
+        /// <summary>A flaming window's strength 0..1: it builds after flashover, burns, and dies back as the room burns out.</summary>
+        static float WindowVigour(float age) => math.smoothstep(.4f, .8f, age) * (1f - math.smoothstep(1.5f, 2f, age));
+
+        /// <summary>The rooms: openings on one face (by their outward normal), at one sill height and within a room's width
+        /// of each other share a compartment; its distance from the origin is its nearest window's (over the span).</summary>
+        static void Compartments(List<Opening> openings, float3 origin, float span, out int[] comp, out float[] compD)
+        {
+            int n = openings.Count;
+            comp = new int[n]; compD = new float[n];
+            var side = new int[n]; var bottom = new float[n]; var along = new float[n];
+            int cc = 0;
+            for (int k = 0; k < n; k++)
+            {
+                var o = openings[k];
+                int sd = math.abs(o.Normal.x) >= math.abs(o.Normal.z) ? (o.Normal.x >= 0f ? 0 : 1) : (o.Normal.z >= 0f ? 2 : 3);
+                float u = sd < 2 ? o.Center.z : o.Center.x, d = math.distance(o.Center, origin) / math.max(span, .02f);
+                int c = 0;
+                for (; c < cc; c++) if (side[c] == sd && math.abs(bottom[c] - o.Bottom) < .025f && math.abs(along[c] - u) < .11f) break;
+                if (c == cc) { side[cc] = sd; bottom[cc] = o.Bottom; along[cc] = u; compD[cc] = d; cc++; }
+                else compD[c] = math.min(compD[c], d);
+                comp[k] = c;
+            }
         }
 
         const int MaxBldBurns = 48, MaxBurnSpots = 16, MaxSoot = 384;
@@ -51,6 +94,18 @@ namespace SE.Runtime.Effects
         bool sootTried;
         readonly MaterialPropertyBlock sootBlock = new MaterialPropertyBlock();
         static readonly int SootId = Shader.PropertyToID("_SE_Soot");
+
+        // fb/buildingfire rework: the rooms behind the burning windows (SE/BurnWindow, one instanced quad per opening on fire)
+        const int MaxBurnWin = 512;
+        [StructLayout(LayoutKind.Sequential)]
+        struct BurnWinGpu { public float4 A, B, C; }   // A: xyz the glass centre (Unity world), w half width; B: x, z outward normal, y half height, w stage + its progress; C: x seed, y heat, z rate, w room depth
+        readonly BurnWinGpu[] burnWinGpu = new BurnWinGpu[MaxBurnWin];
+        GraphicsBuffer burnWinBuffer;
+        Material burnWinMaterial;
+        Mesh burnWinMesh;
+        bool burnWinTried;
+        readonly MaterialPropertyBlock burnWinBlock = new MaterialPropertyBlock();
+        static readonly int BurnWinId = Shader.PropertyToID("_SE_BurnWin"), BldInteriorOffId = Shader.PropertyToID("_SE_BldInteriorOff");
 
         /// <summary>The building's burn record (made when it catches; reset if its damage drops two bands at once, a repaired
         /// building catching again).</summary>
@@ -86,7 +141,8 @@ namespace SE.Runtime.Effects
                 }
                 float span = 0f;
                 foreach (var o in openings) span = math.max(span, math.distance(o.Center, oc));
-                bldBurns[i] = new BldBurn { Id = id, Origin = pick, Order = order, Openings = openings, Start = markClock, Tick = markClock, Span = span + .02f, Band = band };
+                Compartments(openings, oc, span + .02f, out var comp, out var compD);
+                bldBurns[i] = new BldBurn { Id = id, Origin = pick, Order = order, Openings = openings, Start = markClock, Tick = markClock, Span = span + .02f, Band = band, Comp = comp, CompD = compD };
             }
             ref var r = ref bldBurns[i];
             float dt = math.clamp(markClock - r.Tick, 0f, 1f);
@@ -118,17 +174,19 @@ namespace SE.Runtime.Effects
                 float target = fed ? (r.Band <= 0 ? .6f : r.Band == 1 ? .75f : r.Band == 2 ? .9f : 1f) : 0f;
                 r.Heat += (target - r.Heat) * math.saturate(dtf * (target > r.Heat ? .5f : .12f));
                 if (!fed && markClock - r.Seen > 240f) { bldBurns[i] = bldBurns[--bldBurnCount]; i--; continue; }
-                // a fallen building smoulders in its ruin a minute and a half: low dull flames over the footprint, dying
+                // a fallen building: the fire bursts out of the fall, then the rubble burns down to a smoulder (CollapseFire); as
+                // before (-perf-off collapse2) it smoulders in its ruin a minute and a half
                 if (r.Collapsed && BodiesOn)
                 {
                     float age = markClock - r.CollapsedAt;
-                    if (age < 90f)
+                    if (!PerfFlags.OffCollapse2) CollapseFire(r, age, dtf);
+                    else if (age < 90f)
                     {
                         float k = 1f - age / 90f;
                         for (int s = 0; s < 3; s++)
                         {
                             float a = Hash01(r.Id, 500 + s) * 6.283f, d = r.Radius * (.15f + .45f * Hash01(r.Id, 510 + s));
-                            KeepFlame(0x30000000 ^ (r.Id * 64 + 60 + s), BodySmoulder, new float3(r.P.x + math.cos(a) * d, r.Ground + .01f, r.P.z + math.sin(a) * d),
+                            KeepFlame((0x30000000 ^ (r.Id * 256)) + 244 + s, BodySmoulder, new float3(r.P.x + math.cos(a) * d, r.Ground + .01f, r.P.z + math.sin(a) * d),
                                 .08f + .06f * Hash01(r.Id, 520 + s), .12f + .1f * k, math.saturate(.25f + .55f * k * (.6f + .4f * Surge(r.Id, 530 + s))));
                         }
                     }
@@ -152,7 +210,8 @@ namespace SE.Runtime.Effects
                 }
                 if (d2 < farD) burnPick[far] = i;
             }
-            int soot = 0;
+            int soot = 0, wins = 0;
+            bool rooms = !PerfFlags.OffBldInterior && ViewDistance < 60f;
             for (int k = 0; k < n; k++)
             {
                 ref var r = ref bldBurns[burnPick[k]];
@@ -168,8 +227,7 @@ namespace SE.Runtime.Effects
                 burnA[k] = new Vector4(ow.x, ow.y, ow.z, charReach);
                 burnB[k] = new Vector4(r.Heat, glowReach, r.Ground, r.Ground + math.max(r.Top, .1f));
                 // the soot over each opening the fire has burned out of (the origin's darkest)
-                if (r.Soot < .02f) continue;
-                int burnt = math.min(r.Order.Length, (int)math.ceil(r.MaxShare * r.Order.Length));
+                int burnt = r.Soot < .02f ? 0 : math.min(r.Order.Length, (int)math.ceil(r.MaxShare * r.Order.Length));
                 for (int j = 0; j < burnt && soot < MaxSoot; j++)
                 {
                     var o = r.Openings[r.Order[j]];
@@ -180,11 +238,32 @@ namespace SE.Runtime.Effects
                     float nx = o.Normal.x * cs + o.Normal.z * sn, nz = -o.Normal.x * sn + o.Normal.z * cs;   // map
                     sootGpu[soot++] = new SootGpu { A = new float4(at, o.HalfW * 1.4f + .005f), B = new float4(nx, h, -nz, amount) };
                 }
+                // the rooms behind the windows the fire has reached: smoke and glow, fire, or the dark of a burnt-out room
+                if (!rooms || r.Collapsed || r.Comp == null) continue;
+                for (int j = 0; j < r.Openings.Count && wins < MaxBurnWin; j++)
+                {
+                    float age = WindowAge(r, j);
+                    int stage = WindowStage(age);
+                    if (stage < 0) continue;
+                    var o = r.Openings[j];
+                    float prog = stage == 0 ? math.saturate(age / .4f) : stage == 1 ? WindowVigour(age) : math.saturate((age - 2f) / 2.5f);
+                    var c = MapSpace.W(new float3(rp.x + o.Center.x * cs + o.Center.z * sn, rg + (o.Top + o.Bottom) * .5f, rp.z - o.Center.x * sn + o.Center.z * cs));
+                    c.x += shift;
+                    float nx = o.Normal.x * cs + o.Normal.z * sn, nz = -o.Normal.x * sn + o.Normal.z * cs;   // map
+                    burnWinGpu[wins++] = new BurnWinGpu
+                    {
+                        A = new float4(c, o.HalfW),
+                        B = new float4(nx, -nz, (o.Top - o.Bottom) * .5f, stage + math.min(prog, .99f)),
+                        C = new float4(Hash01(r.Id, 1200 + j) * 97f, r.Heat, .88f + .24f * Hash01(r.Id, 1230 + j), math.clamp(o.HalfW * 2.4f, .05f, .12f)),
+                    };
+                }
             }
             Shader.SetGlobalVectorArray(BldBurnAId, burnA);
             Shader.SetGlobalVectorArray(BldBurnBId, burnB);
             Shader.SetGlobalFloat(BldBurnCountId, n);
+            Shader.SetGlobalFloat(BldInteriorOffId, PerfFlags.OffBldInterior ? 1f : 0f);
             lastBurnSpots = n;
+            if (wins > 0) DrawBurnWindows(bounds, wins);
             if (soot == 0) return;
             if (!sootTried)
             {
@@ -220,7 +299,7 @@ namespace SE.Runtime.Effects
                 float dx = b.P.x - g.x, dz = b.P.z - g.z;
                 if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
                 if (dx * dx + dz * dz > (r * 1.6f + .1f) * (r * 1.6f + .1f)) continue;
-                b.Collapsed = true; b.CollapsedAt = markClock;
+                b.Collapsed = true; b.CollapsedAt = markClock; b.CollapseTop = b.Top;
                 float top = math.max(b.Top, .15f);
                 FlashLight(g + new float3(0, top * .6f, 0), 2.4f + r * 2f, .9f + r * 1.6f, .1f, .9f);
                 int sparks = ViewDistance < 40f ? 46 : 18;
@@ -239,15 +318,179 @@ namespace SE.Runtime.Effects
                     Emit(at, new float3(math.cos(a) * out_, .35f + R() * .45f, math.sin(a) * out_), .01f + R() * .008f, 0, .9f + R() * .6f,
                         new float3(1f, .55f, .15f), new float3(.6f, .12f, .02f), 1f, true, 2f, .6f, -1.6f, Streak, default, true);
                 }
-                // a gout of flame and dark smoke out of the fall
-                if (BodiesOn) KeepFlame(0x30000000 ^ (b.Id * 64 + 59), BodySeat, new float3(g.x, b.Ground + .02f, g.z), math.clamp(r * .6f, .1f, .3f), top * 1.4f, 1f);
+                // a gout of flame and dark smoke out of the fall (the rework: CollapseFire builds it up and lets it die)
+                if (BodiesOn && PerfFlags.OffCollapse2) KeepFlame((0x30000000 ^ (b.Id * 256)) + 220, BodySeat, new float3(g.x, b.Ground + .02f, g.z), math.clamp(r * .6f, .1f, .3f), top * 1.4f, 1f);
                 Plume(new float3(g.x, b.Ground + top * .5f, g.z), .6f, PlumeOil, 1f);
                 return;
             }
         }
 
+        /// <summary>fb/buildingfire rework (the research report's collapse row: a one-off build-up and dissipation, then a rubble
+        /// fire decaying to smoulder): 0-.8 s a gout of 3-5 tall flames over the fall rises to 1.2-1.9x the building's height,
+        /// dying back by 3.5 s into a dark burst of smoke; from 2.5 s the rubble burns as a low field of uneven flamelets over the
+        /// footprint (6 near, 3 mid, 1 far), full at first and down to a third over a minute, out by 100 s; from 85 s two or
+        /// three dull smouldering flames and grey threads until 150 s. Keys: the building's tag + 220 on.</summary>
+        void CollapseFire(in BldBurn r, float age, float dt)
+        {
+            if (age > 150f) return;
+            int tag = 0x30000000 ^ (r.Id * 256), lod = FireLod(r.P);
+            float top = math.max(r.CollapseTop, .15f), tick = math.saturate(dt * 7f);
+            var g = new float3(r.P.x, r.Ground, r.P.z);
+            var up = new float3(0, 1, 0);
+            math.sincos(r.Yaw, out float sn, out float cs);
+            if (age < 3.5f)
+            {
+                int ng = lod == 0 ? 5 : lod == 1 ? 3 : 1;
+                float rise = math.smoothstep(0f, .8f, age), fall = 1f - math.smoothstep(1.2f, 3.5f, age);
+                for (int j = 0; j < ng; j++)
+                {
+                    float a = Hash01(r.Id, 1100 + j) * 6.283f, d = r.Radius * (j == 0 ? .1f : .3f + .4f * Hash01(r.Id, 1110 + j));
+                    var at = g + new float3(math.cos(a) * d, -.03f, math.sin(a) * d);
+                    float h = top * (j == 0 ? 1.9f : 1.2f + .5f * Hash01(r.Id, 1120 + j)) * (.4f + .6f * rise) + .03f;
+                    PutFlame(tag + 220 + j, ElFlamelet, BodySeat, at, up, math.clamp(r.Radius * (j == 0 ? .9f : .5f), .1f, .36f), h, fall);
+                }
+                if (age > .6f && R() < tick * 2f) Plume(g + new float3(0, top * .6f, 0), .6f, PlumeOil, 1f);
+            }
+            if (age > 2.5f && age < 100f)
+            {
+                float k = age < 60f ? math.lerp(1f, .33f, math.saturate((age - 4f) / 56f)) : .33f * (1f - math.saturate((age - 60f) / 40f));
+                k *= math.smoothstep(2.5f, 5f, age);
+                int nf = lod == 0 ? 6 : lod == 1 ? 3 : 1;
+                for (int j = 0; j < nf; j++)
+                {
+                    float fx = nf == 1 ? 0f : math.frac(j * .618034f + Hash01(r.Id, 1130)) * 2f - 1f;
+                    float fz = nf == 1 ? 0f : ((j + .5f) / nf + (Hash01(r.Id, 1140 + j) - .5f) * .5f / nf) * 2f - 1f;
+                    float lx = fx * r.Radius * .72f, lz = fz * r.Radius * .72f;
+                    var at = new float3(g.x + lx * cs + lz * sn, 0, g.z - lx * sn + lz * cs);
+                    at.y = GroundOr(at) - .02f;
+                    float w = math.clamp(r.Radius * .5f / math.sqrt(nf), .05f, .14f) * (.75f + .5f * Hash01(r.Id, 1150 + j)) * (lod == 2 ? 1.5f : 1f);
+                    float sg = Surge(r.Id, 1170 + j);
+                    float h = (.1f + .12f * k) * Uneven(r.Id, 1160 + j) * (.8f + .35f * sg);
+                    PutFlame(tag + 232 + j, ElFlamelet, BodySeat, at, up, w, h + .02f, k * (.8f + .2f * sg));
+                }
+                if (k > .2f && R() < tick) Plume(g + new float3(0, .05f, 0), .38f, PlumeOil, k);
+            }
+            if (age > 85f)
+            {
+                float k = 1f - (age - 85f) / 65f;
+                for (int s = 0; s < 3; s++)
+                {
+                    float a = Hash01(r.Id, 500 + s) * 6.283f, d = r.Radius * (.15f + .45f * Hash01(r.Id, 510 + s));
+                    var at = new float3(g.x + math.cos(a) * d, 0, g.z + math.sin(a) * d);
+                    at.y = GroundOr(at) + .005f;
+                    KeepFlame(tag + 244 + s, BodySmoulder, at, .06f + .05f * Hash01(r.Id, 520 + s), .08f + .07f * k, math.saturate(.2f + .45f * k * (.6f + .4f * Surge(r.Id, 530 + s))));
+                }
+                if (R() < tick * .4f) Plume(g, .2f, PlumeThread, .7f);
+            }
+        }
+
+        /// <summary>The rooms behind the burning windows (SE/BurnWindow): one quad over each opening's glass, drawing the room
+        /// behind it by its stage (smoke and glow, fire, a dark burnt-out room with embers), framed and hidden by whatever is
+        /// in front of the glass (the window bars, a wall, a unit).</summary>
+        void DrawBurnWindows(Bounds bounds, int wins)
+        {
+            if (!burnWinTried)
+            {
+                burnWinTried = true;
+                var sh = Resources.Load<Shader>("Shaders/BurnWindow");
+                if (sh != null && sh.isSupported)
+                {
+                    burnWinMaterial = new Material(sh) { name = "SE burning rooms" };
+                    burnWinBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, MaxBurnWin, Marshal.SizeOf<BurnWinGpu>());
+                    burnWinMesh = new Mesh { name = "SE burning room quad" };
+                    burnWinMesh.SetVertices(new[] { new Vector3(-1, -1, 0), new Vector3(1, -1, 0), new Vector3(1, 1, 0), new Vector3(-1, 1, 0) });
+                    burnWinMesh.SetUVs(0, new[] { new Vector2(-1, -1), new Vector2(1, -1), new Vector2(1, 1), new Vector2(-1, 1) });
+                    burnWinMesh.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
+                    burnWinMesh.bounds = new Bounds(Vector3.zero, Vector3.one * 4f);
+                }
+            }
+            if (burnWinMaterial == null) return;
+            burnWinBuffer.SetData(burnWinGpu, 0, 0, wins);
+            burnWinBlock.SetBuffer(BurnWinId, burnWinBuffer);
+            Graphics.RenderMeshPrimitives(new RenderParams(burnWinMaterial) { worldBounds = bounds, matProps = burnWinBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, burnWinMesh, 0, wins);
+        }
+
+        // ------------------------------------------------------------------ the burning facade's light (rework item 7)
+        // The research report: "the faint night ground light is a FireLightMap intensity and falloff question: it should light
+        // surfaces rather than tint them". The flame bodies' own splats are soft and broad (a tint over the block); a flaming
+        // window or roof breach adds a tight, strong core just out from the wall, so the facade round it, the street under it
+        // and the next building are lit and the light falls off within a few tenths of a unit. Stronger as the night darkens
+        // (the flames' own emission stays as it is by day). -perf-off bldlight: off.
+        const int MaxBldLights = 96;
+        readonly float4[] bldLightAt = new float4[MaxBldLights];
+        readonly float[] bldLightUntil = new float[MaxBldLights];
+        readonly int[] bldLightKey = new int[MaxBldLights];
+        int bldLightCount;
+
+        /// <summary>A flaming opening's light (map, just out from the wall) for hold more seconds; key: its flame's key.</summary>
+        void BuildingLight(int key, float3 p, float strength, float hold)
+        {
+            if (PerfFlags.OffBldLight || strength <= .02f) return;
+            float until = fxClock + hold;
+            int soonest = 0;
+            for (int i = 0; i < bldLightCount; i++)
+            {
+                if (bldLightKey[i] == key) { bldLightAt[i] = new float4(p, strength); bldLightUntil[i] = until; return; }
+                if (bldLightUntil[i] < bldLightUntil[soonest]) soonest = i;
+            }
+            int slot = bldLightCount < MaxBldLights ? bldLightCount++ : bldLightUntil[soonest] < until ? soonest : -1;
+            if (slot < 0) return;
+            bldLightKey[slot] = key; bldLightAt[slot] = new float4(p, strength); bldLightUntil[slot] = until;
+        }
+
+        /// <summary>The flaming openings' lights into the fire light map (from FireLightMap's splat, after the bodies').</summary>
+        void SplatBuildingBurns(float minX, float minZ, float texel)
+        {
+            if (PerfFlags.OffBldLight || bldLightCount == 0) return;
+            float gloom = math.saturate(Shader.GetGlobalVector(BurnFrontLightId).w);
+            float night = math.lerp(1f, 1.6f, gloom);
+            for (int i = 0; i < bldLightCount; i++)
+            {
+                float fade = math.saturate((bldLightUntil[i] - fxClock) / .4f);
+                if (fade <= 0f || bldLightUntil[i] > fxClock + 30f)   // (out, or stale across a clock rebase)
+                {
+                    bldLightCount--;
+                    bldLightAt[i] = bldLightAt[bldLightCount]; bldLightUntil[i] = bldLightUntil[bldLightCount]; bldLightKey[i] = bldLightKey[bldLightCount];
+                    i--;
+                    continue;
+                }
+                var s = bldLightAt[i];
+                SplatCore(s.xyz, .13f * s.w * fade * night, .38f + .14f * s.w, minX, minZ, texel);
+            }
+        }
+
+        /// <summary>As SplatFire with a tight core: intensity x (1 - (d/range)^4)^2 / (d^2 + .05^2 + .03).</summary>
+        void SplatCore(float3 mapPos, float intensity, float range, float minX, float minZ, float texel)
+        {
+            float x = mapPos.x, dxw = x - ViewFocus.x;
+            if (viewPeriod > 0f) x -= viewPeriod * math.round(dxw / viewPeriod);
+            float wz = -mapPos.z;
+            int x0 = (int)math.floor((x - range - minX) / texel), x1 = (int)math.floor((x + range - minX) / texel);
+            int z0 = (int)math.floor((wz - range - minZ) / texel), z1 = (int)math.floor((wz + range - minZ) / texel);
+            if (x1 < 0 || z1 < 0 || x0 >= FireMapRes || z0 >= FireMapRes) return;
+            x0 = math.max(x0, 0); z0 = math.max(z0, 0); x1 = math.min(x1, FireMapRes - 1); z1 = math.min(z1, FireMapRes - 1);
+            float inv = 1f / (range * range);
+            for (int j = z0; j <= z1; j++)
+            {
+                float dz = minZ + (j + .5f) * texel - wz;
+                int row = j * FireMapRes;
+                for (int i = x0; i <= x1; i++)
+                {
+                    float dx = minX + (i + .5f) * texel - x;
+                    float d2 = dx * dx + dz * dz;
+                    float f = d2 * inv;
+                    if (f >= 1f) continue;
+                    float fall = 1f - f * f;
+                    fireMapSum[row + i] += intensity * fall * fall * .5f / (d2 + .0325f);
+                }
+            }
+        }
+
         void DisposeBuildingBurn()
         {
+            burnWinBuffer?.Release(); burnWinBuffer = null;
+            if (burnWinMaterial != null) Object.Destroy(burnWinMaterial);
+            if (burnWinMesh != null) Object.Destroy(burnWinMesh);
             sootBuffer?.Release(); sootBuffer = null;
             if (sootMaterial != null) Object.Destroy(sootMaterial);
             if (sootMesh != null) Object.Destroy(sootMesh);

@@ -8,6 +8,7 @@
 float4 _SE_BldBurnA[16];   // xyz the fire's origin, w charReach
 float4 _SE_BldBurnB[16];   // x heat 0..1, y glowReach, z ground y, w roof y
 float _SE_BldBurnCount;
+float _SE_BldInteriorOff;   // 1 with -perf-off bldinterior: no ash patches or glowing cracks in the char
 
 struct SEBldBurn
 {

@@ -539,8 +539,23 @@ Shader "SE/InstancedLit"
                         half stain = smoothstep(-.28h, .02h, burn) * (1.0h - charK);
                         albedo = lerp(albedo, albedo * half3(.52h, .45h, .38h), stain * .7h);
                         half3 charCol = lerp(half3(.05h, .045h, .04h), half3(.16h, .15h, .14h), saturate(n.y) * bn);   // ash grey on the roofs
+                        // fb/buildingfire rework (a gutted building must not be evenly black): patches of pale grey ash and
+                        // blistered char through it, and where it is still hot a network of fine cracks glowing deep red
+                        // (alligatored char), breathing slowly (.1-.3 Hz) and dying as the building cools. -perf-off bldinterior
+                        half ashN = 0, crackGlow = 0;
+                        if (_SE_BldInteriorOff < .5)
+                        {
+                            ashN = (half)SE_CloudNoise(mp.xz * 11.0 + mp.y * float2(2.3, -1.9) + 7.7);
+                            charCol = lerp(charCol, half3(.2h, .19h, .18h) * (.85h + .3h * bn), smoothstep(.58h, .82h, ashN) * .7h);
+                            half cA = (half)SE_CloudNoise(float2(mp.x + mp.z, mp.y) * 44.0 + 3.1), cB = (half)SE_CloudNoise(float2(mp.x - mp.z, mp.y) * 31.0 - 1.7);
+                            half ridge = max(1.0h - abs(cA * 2.0h - 1.0h), 1.0h - abs(cB * 2.0h - 1.0h));
+                            half fine = (half)saturate(1.0 - (distance(i.positionWS, _WorldSpaceCameraPos) - 6.0) / 12.0);   // gone where the cracks would alias (far out)
+                            half breath = .55h + .45h * (half)sin(_Time.y * (.7 + .9 * frac(cA * 7.0)) + bn * 11.0);
+                            crackGlow = smoothstep(.9h, .975h, ridge) * charK * smoothstep(.12h, .5h, bb.charField) * bb.heat * breath * fine * (1.0h - smoothstep(.55h, .8h, ashN));
+                        }
                         albedo = lerp(albedo, charCol, charK * .92h);
                         smoothness *= 1.0h - charK;
+                        burnGlow += crackGlow * .55h;
                         // slow: ~.3 Hz and ~.13 Hz swells (a room fire's beat behind a window, not a flicker)
                         half beat = .78h + .14h * (half)sin(_Time.y * 1.9 + mp.x * 5.0 + mp.z * 3.0) + .08h * (half)sin(_Time.y * .83 + mp.y * 7.0);
                         half lit = bb.glow;
