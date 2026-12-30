@@ -272,9 +272,9 @@ namespace SE.Runtime.Session
         /// <summary>
         /// The run on the ground for an own bomber, as gradient chevrons pointing down the run (one instanced decal batch, the
         /// same SE/GroundDecal path as the Tide's lanes): a narrow lane from where it lines up (faint) to the release point
-        /// (brighter), where the first bomb leaves the bay and the band widens to a bomb's blast for the stick's footprint over
+        /// (brighter), where the first bomb leaves the bay and the lane widens to a bomb's blast for the stick's footprint over
         /// the target (brightest at the release point), then a narrow egress fading out past it. A slow glint runs down the run
-        /// every 2.4 s, lighting the chevrons in turn; the stick brightens while the bay is open. -perf-off bombchevron: the old
+        /// every 2.4 s, lighting the chevrons in turn (up to 1.7 times as bright); the stick brightens while the bay is open. -perf-off bombchevron: the old
         /// dashed lines.
         /// </summary>
         void BombRunMark(int headingCode, int aimCode, float nearX, float4 color, float lineW, float time)
@@ -341,7 +341,7 @@ namespace SE.Runtime.Session
                 float ya = runC[k] + liftA, yb = runC[k + 1] + liftB;
                 float t = n > 1 ? k / (n - 1f) : 1f;
                 float gq = (sm - f.Glint) / 1.1f, glint = math.exp(-gq * gq);
-                float alpha = math.lerp(i0, i1, math.pow(t, ease)) * (1f + .45f * glint);
+                float alpha = math.lerp(i0, i1, math.pow(t, ease)) * (1f + .7f * glint);
                 // Unity space (map z is Unity -z): local x across (u), local z down the run (v), the quad's centre between its ends
                 float mx = f.X + f.Fx * sm, mz = f.Z + f.Fz * sm;
                 bombLanes.Add(new InstanceData

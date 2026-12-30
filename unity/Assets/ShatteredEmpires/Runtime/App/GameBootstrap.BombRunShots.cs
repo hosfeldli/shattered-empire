@@ -55,22 +55,24 @@ namespace SE.Runtime.App
                 SE.Runtime.PerfFlags.OffBombChevron = keep;
                 Debug.Log($"FB-SHOTS bombrun fps {zoom}: chevrons {fpsSum[0]:0.0}, dashes {fpsSum[1]:0.0}");
             }
-            // a real-speed clip: every frame saved while game time steps 1/24 s a frame (the trailer's frame lock)
+            // a real-speed clip: every frame of the game camera alone (no interface, 1280 x 720) saved while game time steps
+            // 1/24 s a frame (the trailer's frame lock)
             IEnumerator Clip(string name, float seconds)
             {
                 string cd = Path.Combine(dir, "clip_" + name);
                 Directory.CreateDirectory(cd);
-                const int Rate = 24;
+                const int Rate = 24, W = 1280, H = 720;
                 int keep = Time.captureFramerate, n = Mathf.RoundToInt(seconds * Rate);
                 Time.captureFramerate = Rate;
+                yield return null; yield return null;   // the frame lock and any flag the A/B left are in effect
+                var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
                 for (int k = 0; k < n; k++)
                 {
-                    yield return new WaitForEndOfFrame();
-                    var tex = ScreenCapture.CaptureScreenshotAsTexture();
+                    tex.SetPixels32(RenderShot(W, H)); tex.Apply();
                     File.WriteAllBytes(Path.Combine(cd, $"f_{k:000}.jpg"), tex.EncodeToJPG(90));
-                    Destroy(tex);
                     yield return null;
                 }
+                Destroy(tex);
                 Time.captureFramerate = keep;
                 Debug.Log($"FB-SHOTS bombrun clip {name}: {n} frames, {Rate} fps of game time");
             }

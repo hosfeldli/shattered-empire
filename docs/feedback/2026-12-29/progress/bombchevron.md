@@ -34,22 +34,27 @@ centres' heights; removed before commit): the same opaque glowing orange slabs, 
 
 ### 2–5. The new run (Session/Commander.AirWing.cs BombRunMark / RunTiles / BombLanes / RunLaneTexture)
 - One instanced batch on **SE/GroundDecal** (the Tide lanes' shader: lit like the ground, soft alpha, pulled toward the eye,
-  no shadows, queue 2460), its own small chevron texture (128², generated once; a faint band with soft sides and one
-  soft-edged chevron with a rounded tip, pointing down the run; repeats along the run so tiles join without seams).
+  no shadows cast or received, as the Tide's lanes), its own small chevron texture (128², generated once): one soft-edged
+  chevron with a rounded tip, pointing down the run, its arms fading out at the lane's sides, and **nothing between the
+  chevrons** — no tinted band (a first version had a faint band under the chevrons; even at 4 % opacity the orange over
+  green grass read as a brown strip, so it went). The texture's mips are built to keep the strokes' coverage (each level
+  leans to the brightest of the four texels under it), so from far out the chevrons stay bold strokes instead of averaging
+  away into the grass.
 - **One chevron per tile**, tiles evenly spaced in world units: approach lane .8 wide with chevrons .6 apart, ending exactly
   at the release point; the stick's footprint a blast wide (1.56, the server's bomb radius .78 × 2) from the release point to
   the far edge of the last bomb's blast; then 4 egress chevrons fading out.
-- **Gradient**: the approach brightens from 14 % to 70 % toward the release point (eased), the stick is brightest at the
-  release point and stays strong over the target, the egress fades from 50 % to 6 %. Peak opacity is .6 × the order
-  colour's alpha — subtle, in the player's own air-order (strike) colour, not Tide amber/red.
+- **Gradient**: the approach brightens from 6 % to 70 % toward the release point (eased), the stick is brightest at the
+  release point and stays strong over the target, the egress fades from 50 % to 4 %. Peak opacity is .6 × the order
+  colour's alpha (up to 1.35 × that from far out, zoom 14 → 45, where the run is small on screen), in the player's own
+  air-order (strike) colour, not Tide amber/red.
 - **Follows the ground with no steps or gaps**: each tile is an affine quad (InstanceData rows) whose two ends lie on the
   run's centre line on the ground, whose cross axis tilts with the slope across the run, and which is raised by as much as the
   ground bulges over it (a crest under its middle, a corner on a side slope); neighbouring tiles share that raise at their
-  common edge, so the band is one continuous sheet on hills.
+  common edge, so the run is one continuous sheet on hills.
 - **Pulse**: a soft glint (Gaussian, ±1.1 units) runs down the whole run every 2.4 s, lifting each chevron's opacity by up to
-  45 % in turn; with the bomb bay open the stick is 20 % brighter.
-- Cost: ≤ ~22 instances per selected bomber, a few dozen GroundHeight samples, no allocation per frame (scratch arrays), no
-  GameObjects. Hidden with the rest of the air orders under `-perf-off airctl` (the batch is cleared before that early
+  70 % in turn; with the bomb bay open the stick is 20 % brighter.
+- Cost: ≤ ~22 instances per selected bomber, about 90 GroundHeight samples, no allocation per frame (scratch arrays), no
+  GameObjects; pixels between the chevrons are clipped by the shader (alpha under .02), so only the strokes are shaded. Hidden with the rest of the air orders under `-perf-off airctl` (the batch is cleared before that early
   return). New switch `-perf-off bombchevron` draws the old dashed lines (for A/B).
 
 ### 6. Other air marks
@@ -63,10 +68,11 @@ strike/escort route lines and the target ring/crosshair should get the same chev
 - `Runtime/Session/Commander.cs` — Dispose: `DisposeBombLanes()`.
 - `Runtime/Core/PerfFlags.cs` (shared) — `OffBombChevron` at the end of each block (field, ParseOff, DescribeOff).
 - Test: `test/bombrun-staging-2026-12-29.test.js` (the staging: flat and hill runs, never releasing, the Tide held).
-- Captures: `server/sim/devBombRunScenario.js` (new; dev battle `fbbombrun`: two bombers held on their runs over a flat and a
-  hilly stretch beside a Tide gate lane, never releasing), `server/sim/actionGame.js` (import + one stage line),
+- Captures: `server/sim/devBombRunScenario.js` (new; dev battle `fbbombrun`: two bombers held on their runs beside the
+  Tide's gate lane for the first wave, one on the flattest ground running with the lane, one on the steepest slope on the
+  lane's other side, never releasing), `server/sim/actionGame.js` (import + one stage line),
   `Runtime/App/GameBootstrap.BombRunShots.cs` (new), `Runtime/App/GameBootstrap.FeedbackShots.cs` (whitelist + dispatch line),
-  `tools/fb-shots.mjs` (`--scenario=bombrun`).
+  `tools/fb-shots.mjs` (`--scenario=bombrun`, `--map-id=` for another Blight lane map).
 
 ## Merge notes
 - PerfFlags.cs: one field, one ParseOff line, one DescribeOff term, each at the end of its block — conflicts only if another
@@ -80,7 +86,8 @@ strike/escort route lines and the target ring/crosshair should get the same chev
 
 ## What to check in Play Mode
 - Select an own bomber with a strike order: the run shows as chevrons pointing toward the target, faint far back, brightening to
-  the release point, the wide stick band over the target, a short fading egress; a glint runs down it every ~2.4 s.
+  the release point, the wide stick chevrons over the target, a short fading egress; a glint runs down it every ~2.4 s.
+  No tint between the chevrons.
 - On a hillside: no stepped or separated pieces, nothing sinking into the slope, chevrons evenly spaced.
 - Night: still readable (the decal is lit like the ground).
 - `-perf-off bombchevron`: the old dashed run. `-perf-off airctl`: no run at all.
