@@ -359,6 +359,22 @@ namespace SE.Runtime.Effects
                     Emit(at, new float3(math.cos(a) * out_, .35f + R() * .45f, math.sin(a) * out_), .01f + R() * .008f, 0, .9f + R() * .6f,
                         new float3(1f, .55f, .15f), new float3(.6f, .12f, .02f), 1f, true, 2f, .6f, -1.6f, Streak, default, true);
                 }
+                // (rework14c: the model left between two frames behind a thin haze) the fall engulfs the building at once in a
+                // dense cloud of smoke and dust over its whole height, thick while the model goes (its chunk redraws a moment
+                // after the fall) and thinning over ~6 s
+                if (!PerfFlags.OffExplosionFx)
+                {
+                    int veil = 9 + (int)(r * 8);
+                    for (int k = 0; k < veil; k++)
+                    {
+                        float a = (k + R() * .7f) / veil * 6.283f, d = r * (.15f + .6f * R());
+                        var dir = new float3(math.cos(a), 0, math.sin(a));
+                        float s = .14f + R() * .07f, hgt = top * (.15f + .85f * math.frac(k * .618f));
+                        EmitBlast(g + dir * d + new float3(0, hgt, 0), dir * (.04f + R() * .05f) + new float3(0, .03f + R() * .04f, 0) + Wind * .05f,
+                            (.3f + R() * .12f) * (.6f + r), .22f * (.6f + r), 5f + R() * 2.5f, new float3(s, s * .9f, s * .8f), new float3(.42f, .38f, .33f), .95f, 0f,
+                            1.2f, .02f, 24f + R() * 14f, false, .5f, b.Ground);
+                    }
+                }
                 // a gout of flame and dark smoke out of the fall (the rework: CollapseFire builds it up and lets it die)
                 if (BodiesOn && PerfFlags.OffCollapse2) KeepFlame((0x30000000 ^ (b.Id * 256)) + 220, BodySeat, new float3(g.x, b.Ground + .02f, g.z), math.clamp(r * .6f, .1f, .3f), top * 1.4f, 1f);
                 Plume(new float3(g.x, b.Ground + top * .5f, g.z), .6f, PlumeOil, 1f);
