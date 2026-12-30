@@ -832,7 +832,7 @@ namespace SE.Runtime.Military
                             else { float side = (f % 2 == 0 ? 1 : -1) * .05f; fx += math.cos(facing) * side; fz -= math.sin(facing) * side; }
                         }
                     {
-                        float rx = fx - x, rz = fz - z, r2 = rx * rx + rz * rz, reach = squadReach;
+                        float rx = fx - x, rz = fz - z, r2 = rx * rx + rz * rz, reach = holeW > 0f ? math.lerp(squadReach, math.max(squadReach, DugReach), holeW) : squadReach;
                         if (r2 > reach * reach) { float k = reach / math.sqrt(r2); fx = x + rx * k; fz = z + rz * k; }
                         if (nObs > 0 && trenchBlend < .5f) { float ax = fx - x, az = fz - z; AvoidObstacles(ref ax, ref az, obs, nObs, seed); fx = x + ax; fz = z + az; }
                     }

@@ -1210,6 +1210,7 @@ namespace SE.Runtime.Military
                 // walls included): pulled straight in toward the centre if he would stand beyond it
                 {
                     float rx = fx - x, rz = fz - z, r2 = rx * rx + rz * rz, reach = fileW > 0f ? math.max(squadReach, math.lerp(squadReach, (figures - 1) * fileGap + .05f, fileW)) : squadReach;
+                    if (holeW > 0f) reach = math.lerp(reach, math.max(reach, DugReach), holeW);   // fb/infantryanim: dug in, out to his hole
                     if (r2 > reach * reach) { float k = reach / math.sqrt(r2); fx = x + rx * k; fz = z + rz * k; }
                     // and steps round a vehicle or another squad standing in his way (UnitRenderer.Formation.cs)
                     if (nObs > 0 && trenchBlend < .5f && fileW <= 0f) { float ax = fx - x, az = fz - z; AvoidObstacles(ref ax, ref az, obs, nObs, seed); fx = x + ax; fz = z + az; }

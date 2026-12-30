@@ -47,17 +47,20 @@ namespace SE.Runtime.App
             float t0 = Time.realtimeSinceStartup;
             // the heading near `want` (±90° in 15° steps; a side view also round the far side) whose line of sight to `at`
             // passes the fewest tree trunks and shrubs standing above it
-            float Clear(Vector3 at, float want, float d, float pitch, bool mirror)
+            float Clear(Vector3 at, float want, float d, float pitch, float alt = float.NaN)
             {
                 float eye = d * 1.34f, reach = Mathf.Min(4f, eye * Mathf.Cos(Mathf.Max(pitch, 5f) * Mathf.Deg2Rad));
                 float tanP = Mathf.Tan(Mathf.Max(pitch, 3f) * Mathf.Deg2Rad);
                 int n = terrain != null ? terrain.TreePoints(at.x, at.z, reach + .2f, trees) : 0;
                 int ns = ShrubPoints(at, reach + .3f);
                 float best = want, bestCost = float.MaxValue;
-                for (int k = 0; k <= (mirror ? 25 : 12); k++)
+                // with an alternative (the mirror view across the squad's facing) each is searched only ±45°
+                bool two = !float.IsNaN(alt);
+                int per = two ? 7 : 13;
+                for (int k = 0; k < (two ? 2 * per : per); k++)
                 {
-                    int kk = k % 13;
-                    float off = (kk % 2 == 1 ? 1f : -1f) * ((kk + 1) / 2) * 15f, yaw = want + off + (k > 12 ? 180f : 0f);
+                    int kk = k % per;
+                    float off = (kk % 2 == 1 ? 1f : -1f) * ((kk + 1) / 2) * 15f, yaw = (k >= per ? alt : want) + off;
                     float sx = Mathf.Sin(yaw * Mathf.Deg2Rad), sz = -Mathf.Cos(yaw * Mathf.Deg2Rad);   // the look direction on the map
                     float cost = Mathf.Abs(off) * .01f;
                     for (int i = 0; i < n; i++)
@@ -82,7 +85,7 @@ namespace SE.Runtime.App
                 }
                 return best;
             }
-            void View(Vector3 at, float d, float want, float pitch, bool mirror = false) { float y = Clear(at, want, d, pitch, mirror); cam(at, d, y, pitch); Light(y); }
+            void View(Vector3 at, float d, float want, float pitch, float alt = float.NaN) { float y = Clear(at, want, d, pitch, alt); cam(at, d, y, pitch); Light(y); }
             // the sun (the moon at night) from over the camera's shoulder, 40° to its right: the men lit from the front-side, never
             // against the light (the captures' own lighting; the cycle is off in captures)
             void Light(float camYaw) { if (atmosphere != null) atmosphere.SunAzimuth = camYaw + 40f; }
@@ -225,11 +228,11 @@ namespace SE.Runtime.App
             // close on one man of squad id (the one nearest the camera) for s seconds, his middle on the view's axis: the camera
             // follows him (eased) and his own moments are logged as events for the per-event clips and sheets: the squad's
             // posture changes, hits and dig level, his flinch starting (with the stance he is in), his setting off and pulling up
-            IEnumerator Man(string name, int id, float s, float want, float d = .3f, float pitch = 15f, bool mirror = false)
+            IEnumerator Man(string name, int id, float s, float want, float d = .3f, float pitch = 15f, float alt = float.NaN)
             {
                 if (units == null || !units.TryGetPosition(session.Units, id, out var c2)) { Debug.Log("FB-SHOTS infantry: no squad " + id + " for " + name); yield break; }
                 var centre = new Vector3(c2.x, 0, c2.y);
-                float yaw = Clear(centre, want, d, pitch, mirror);
+                float yaw = Clear(centre, want, d, pitch, alt);
                 float sx = Mathf.Sin(yaw * Mathf.Deg2Rad), sz = -Mathf.Cos(yaw * Mathf.Deg2Rad);   // the look direction on the map
                 cam(centre, d, yaw, pitch); Light(yaw);
                 yield return settle(.4f);   // in view, so its men are drawn (and placed) man for man
@@ -310,7 +313,7 @@ namespace SE.Runtime.App
                     View(at, .5f, faceYaw + 35f, 20f);
                     yield return WhenPosture(id, p, held, 30f);
                     yield return Still(name + "_" + pname + "_front");
-                    View(at, .42f, faceYaw + 90f, 8f, true); yield return settle(.2f); yield return Still(name + "_" + pname + "_side");
+                    View(at, .42f, faceYaw + 65f, 8f, faceYaw - 65f); yield return settle(.2f); yield return Still(name + "_" + pname + "_side");
                 }
             }
             // the interface off for the recording (the HUD's own F10 hide, Hud.Navigation.cs)
@@ -328,13 +331,38 @@ namespace SE.Runtime.App
             Vector3 sp = stanceAt;
             if (slope != null) { sp = P(slope); float sf = (float)slope["facing"]; sface = Mathf.Atan2(-Mathf.Sin(sf), Mathf.Cos(sf)) * Mathf.Rad2Deg; }
             Debug.Log($"FB-SHOTS infantry trees within .5: dig {TreesNear(digAt, .5f)} stance {TreesNear(stanceAt, .5f)} walk {TreesNear(walkAt, .5f)} slope {TreesNear(sp, .5f)} lane {TreesNear(laneAt, 1.2f)}; shrubs within .3: dig {ShrubsNear(digAt, .3f)} stance {ShrubsNear(stanceAt, .3f)} walk {ShrubsNear(walkAt, .3f)} slope {ShrubsNear(sp, .3f)} sand {(sand != null ? ShrubsNear(P(sand), .3f) : -1)}");
+            if (opts.Has("ia-lighttest"))
+            {
+                // which way the sun's azimuth turns against the camera's yaw: four stills a quarter turn apart, with the vectors
+                float y = Clear(stanceAt, face + 35f, .5f, 20f, false);
+                cam(stanceAt, .5f, y, 20f);
+                Light dir = null;
+                foreach (var l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) { dir = l; break; }
+                foreach (int k in new[] { 0, 90, 180, 270 })
+                {
+                    atmosphere.SunAzimuth = y + k; yield return settle(.8f);
+                    var cf = Camera.main != null ? Camera.main.transform.forward : Vector3.zero;
+                    Debug.Log($"FB-SHOTS infantry light test yaw {y:0} +{k}: camera fwd {cf} sun fwd {(dir != null ? dir.transform.forward.ToString() : "none")} azimuth {atmosphere.SunAzimuth:0}");
+                    yield return Still("lt_" + k);
+                }
+                foreach (float dd in new[] { .3f, .2f, .14f })
+                {
+                    yield return Man("lt_man_" + (int)(dd * 100), stance, 1f, face + 60f, dd);
+                    var c = Camera.main;
+                    if (c != null && units.TryGetMan(session.Units, stance, 0, out var m0, out _))
+                        Debug.Log($"FB-SHOTS infantry light test d {dd}: rts {rts.Distance:0.000} fov {c.fieldOfView:0.0} near {c.nearClipPlane:0.000} eye {c.transform.position} man0 map {m0} ground {session.World.GroundHeight(m0.x, m0.y):0.000}");
+                    yield return Still("lt_man_" + (int)(dd * 100));
+                }
+                HideHud(false);
+                yield break;
+            }
             if (quick)
             {
                 // the framing check: each subject at close and combat zoom
                 foreach (var (n, at, y) in new[] { ("q_stance", stanceAt, face + 35f), ("q_dig", digAt, face + 25f), ("q_walk", walkAt, face + 20f), ("q_slope", sp, sface + 35f), ("q_lane", laneAt, across + 25f) })
                 {
                     View(at, .5f, y, 20f); yield return settle(1.5f); yield return Still(n + "_close");
-                    View(at, .42f, y + 55f, 8f, true); yield return settle(.3f); yield return Still(n + "_side");
+                    View(at, .42f, y + 55f, 8f, y - 55f); yield return settle(.3f); yield return Still(n + "_side");
                     View(at, 1.2f, y, 34f); yield return settle(.3f); yield return Still(n + "_combat");
                 }
                 if (sand != null) { var sa = P(sand); View(sa, 1.2f, face + 25f, 34f); yield return settle(2f); yield return Still("q_sand_combat"); }
@@ -359,14 +387,14 @@ namespace SE.Runtime.App
             yield return Man("man_stance", stance, 48.5f, face + 60f);
             View(stanceAt, .55f, face + 35f, 18f); yield return settle(.3f);
             yield return Hold("stance_front", 25f, stance);
-            View(stanceAt, .42f, face + 90f, 8f, true); yield return settle(.3f);
+            View(stanceAt, .42f, face + 65f, 8f, face - 65f); yield return settle(.3f);
             yield return Hold("stance_side", 25f, stance);
             // the same round on the slope (its squad takes the small hits: a few men flinch at each)
             if (slope != null)
             {
                 Debug.Log($"FB-SHOTS infantry slope rise {(float)slope["rise"]:0.000} a hex");
-                yield return Man("man_slope", slopeSquad, 25f, sface + 70f, .3f, 12f, true);
-                View(sp, .42f, sface + 90f, 8f, true); yield return settle(.3f);
+                yield return Man("man_slope", slopeSquad, 25f, sface + 70f, .3f, 12f, sface - 70f);
+                View(sp, .42f, sface + 65f, 8f, sface - 65f); yield return settle(.3f);
                 yield return Hold("slope_side", 25f, slopeSquad);
                 View(sp, .55f, sface + 35f, 18f); yield return settle(.3f);
                 yield return Hold("slope_front", 25f, slopeSquad);
@@ -403,10 +431,10 @@ namespace SE.Runtime.App
                 }
                 if (ground == "snow")
                 {
-                    yield return Man("man_stance_snow", stance, 25f, face + 75f, .3f, 12f, true);
-                    View(stanceAt, .42f, face + 90f, 8f, true); yield return settle(.3f);
+                    yield return Man("man_stance_snow", stance, 25f, face + 75f, .3f, 12f, face - 75f);
+                    View(stanceAt, .42f, face + 65f, 8f, face - 65f); yield return settle(.3f);
                     yield return Hold("stance_side_snow", 25f, stance);
-                    if (slope != null) { View(sp, .42f, sface + 90f, 8f, true); yield return settle(.3f); yield return Hold("slope_side_snow", 25f, slopeSquad); }
+                    if (slope != null) { View(sp, .42f, sface + 65f, 8f, sface - 65f); yield return settle(.3f); yield return Hold("slope_side_snow", 25f, slopeSquad); }
                 }
             }
             Debug.Log("FB-SHOTS " + ShowcaseWeather("clear"));

@@ -38,6 +38,8 @@ namespace SE.Runtime.Military
 
         /// <summary>How deep a man stands in his hole at dig level 1 / 2 (world units; a man is ~.07 tall).</summary>
         public const float DigDepth1 = .009f, DigDepth2 = .019f;
+        /// <summary>How far from the squad's point a dug-in man may stand (his hole: the holes spread past the team ring).</summary>
+        const float DugReach = .34f;
 
         void EnsureInfantryAnim(int s, int n)
         {
