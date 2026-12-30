@@ -2964,6 +2964,13 @@ namespace SE.Runtime.App
                     commander.SelectObjective(homeId); yield return Wait(.4f);
                     hud.FbOpenBase(homeId); yield return Wait(2.5f);
                     yield return WindowShot("baseui_wheel_card");
+                    // 2026-12-30: the bottom wedges and the engineers' upgrade in the hub (the walls are "perimeter" or "walls")
+                    foreach (var (id, shot) in new[] { ("perimeter", "walls"), ("walls", "walls2"), ("upgrade:tier", "tier"), ("centre", "gun"), ("ug:engineer", "engineers") })
+                    {
+                        hud.FbHover(id); yield return Wait(.7f);
+                        yield return WindowShot("baseui_wheel_" + shot);
+                    }
+                    hud.FbHover(null);
                     hud.FbClose(); commander.ClearSelection(); yield return Wait(.6f);
                     var clicks = new System.Text.StringBuilder("FB-SHOTS baseui clicks (radius@bearing=selected):");
                     Vector2 ground = Vector2.zero; bool haveGround = false;
