@@ -284,6 +284,7 @@
   "The map Mirefen Gap is now Tarfen Gap.",
   "Screenshots show leaf edges smoothed as the game draws them, not hard-edged.",
   "The download no longer carries leftovers of the old browser and Electron clients: the game is the Unity client and the Node server only.",
-  "Infantry and the Repair Drone Team no longer leave tyre-like marks on the ground; infantry fighting vehicles now leave tracks, and the Black Tide's creatures no longer leave tank ruts and exhaust."
+  "Infantry and the Repair Drone Team no longer leave tyre-like marks on the ground; infantry fighting vehicles now leave tracks, and the Black Tide's creatures no longer leave tank ruts and exhaust.",
+  "A burning Humvee, technical or scout buggy no longer keeps its gunner standing at the gun: he is gone as soon as it catches fire, and back once it is repaired."
  ]
 }

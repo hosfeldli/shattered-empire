@@ -114,6 +114,7 @@ namespace SE.Runtime.Military
                     Kind.ArmoredCar => VLod.ArmoredCar, Kind.Buggy => VLod.Scout, Kind.Technical => VLod.Technical, Kind.Truck => VLod.CargoTruck,
                     Kind.Launcher => VLod.RocketTruck, Kind.AirDefense => VLod.AirDefense, Kind.FieldGun => VLod.FieldGun, _ => VLod.Count
                 };
+                if (whole != VLod.Count) whole = GunnerDownLod(whole, s);   // fb/gunner
                 if (whole == VLod.Count || merged[(int)whole] == null)
                 {
                     float d = q.Size;
