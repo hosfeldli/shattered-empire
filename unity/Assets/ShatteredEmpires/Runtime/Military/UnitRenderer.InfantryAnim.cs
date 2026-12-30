@@ -197,7 +197,6 @@ namespace SE.Runtime.Military
             digW[s] = Mathf.MoveTowards(digW[s], want ? 1f : 0f, dt * (want ? .55f : 2.5f));
         }
 
-        /// <summary>The dig frame of squad <paramref name="id"/> while it is dug in: raw map centre, heading and full strength.</summary>
         /// <summary>How sandy the ground at map point (x, z) is for the foxholes' spoil: 1 desert, .85 open ground on the sea (the
         /// beach band), 0 other soil.</summary>
         public static float SandyGround(WorldModel w, float x, float z)
@@ -212,12 +211,28 @@ namespace SE.Runtime.Military
             return 0f;
         }
 
+        /// <summary>The dig frame of squad <paramref name="id"/> while it is dug in: raw map centre, heading and full strength.</summary>
         public bool TryGetDigFrame(UnitStore store, int id, out Vector2 xz, out float yaw, out int men)
         {
             xz = default; yaw = 0f; men = 0;
             if (!store.SlotOf.TryGetValue(id, out int s) || s >= digLevel.Length || ids[s] != id || digLevel[s] <= 0) return false;
             xz = new Vector2(digX[s], digZ[s]); yaw = digYaw[s];
             men = Math.Max(1, Math.Min(MaxFigures, (int)menMax[s]));
+            return true;
+        }
+
+        /// <summary>
+        /// Captures (GameBootstrap.InfantryShots): man f of squad <paramref name="id"/> where he stands (map, drawn image) and how
+        /// long ago his last flinch began (large when never); false when the squad is not drawn man for man this frame.
+        /// </summary>
+        public bool TryGetMan(UnitStore store, int id, int f, out Vector2 xz, out float flinchAge)
+        {
+            xz = default; flinchAge = 1e6f;
+            if (f < 0 || f >= MaxFigures || !store.SlotOf.TryGetValue(id, out int s) || s >= ids.Length || ids[s] != id) return false;
+            int i = s * MaxFigures + f;
+            if (i >= figPx.Length || s >= figFrame.Length || figFrame[s] < frameNo - 2 || f >= figKnown[s]) return false;
+            xz = new Vector2(figPx[i], figPz[i]);
+            if (i < figFlinchAt.Length) flinchAge = frameTime - figFlinchAt[i];
             return true;
         }
     }

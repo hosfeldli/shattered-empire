@@ -34,13 +34,16 @@ namespace SE.Runtime.App
             bool quick = opts.Has("ia-quick");
             var trees = new Unity.Mathematics.float3[512];
             var shrubs = new Unity.Mathematics.float4[1024];
+            float stagedAt = Time.realtimeSinceStartup;   // the staging's clock (the stance round, the dig, the walk legs run from it)
+            string stageKey = "fbinfantry";
             yield return PickClearest();
             var row = P(fbStage?["row"]);   // the heading the squads face (map x, z)
             float face = Mathf.Atan2(-row.x, row.z) * Mathf.Rad2Deg;     // the camera looking back at their faces
             float across = Mathf.Atan2(row.x, -row.z) * Mathf.Rad2Deg;   // looking along it: the lane runs across the frame
             var digAt = P(fbStage?["digAt"]); var stanceAt = P(fbStage?["stanceAt"]); var walkAt = P(fbStage?["walkAt"]); var laneAt = P(fbStage?["laneAt"]);
             var slope = fbStage?["slope"] as JObject; var sand = fbStage?["sand"] as JObject;
-            int stance = Id("stance"), slopeSquad = Id("kneel");
+            int stance = Id("stance"), slopeSquad = Id("kneel"), digSquad = Id("dig"), walkSquad = Id("walk");
+            void Ids() { stance = Id("stance"); slopeSquad = Id("kneel"); digSquad = Id("dig"); walkSquad = Id("walk"); }
             float t0 = Time.realtimeSinceStartup;
             // the heading near `want` (±90° in 15° steps; a side view also round the far side) whose line of sight to `at`
             // passes the fewest tree trunks and shrubs standing above it
@@ -79,7 +82,10 @@ namespace SE.Runtime.App
                 }
                 return best;
             }
-            void View(Vector3 at, float d, float want, float pitch, bool mirror = false) => cam(at, d, Clear(at, want, d, pitch, mirror), pitch);
+            void View(Vector3 at, float d, float want, float pitch, bool mirror = false) { float y = Clear(at, want, d, pitch, mirror); cam(at, d, y, pitch); Light(y); }
+            // the sun (the moon at night) from over the camera's shoulder, 40° to its right: the men lit from the front-side, never
+            // against the light (the captures' own lighting; the cycle is off in captures)
+            void Light(float camYaw) { if (atmosphere != null) atmosphere.SunAzimuth = camYaw + 40f; }
             // the shrubs near `at` (x, z, radius, height): the terrain's understory batches, read by reflection (captures only)
             int ShrubPoints(Vector3 at, float r)
             {
@@ -130,8 +136,8 @@ namespace SE.Runtime.App
             IEnumerator PickClearest()
             {
                 if (!(fbStage?["cands"] is JObject cands) || !(fbStage?["picks"] is JArray picks) || opts.Has("ia-nopick")) yield break;
-                float wait = Time.realtimeSinceStartup + 30f;
-                while (terrain != null && terrain.DirtyCount > 0 && Time.realtimeSinceStartup < wait) yield return null;
+                float chunksBy = Time.realtimeSinceStartup + 30f;
+                while (terrain != null && terrain.DirtyCount > 0 && Time.realtimeSinceStartup < chunksBy) yield return null;
                 Vector3 Side(Vector3 c, Vector3 d, float s) => new Vector3(c.x - d.z * s, 0, c.z + d.x * s);
                 var log = new System.Text.StringBuilder("FB-SHOTS infantry clutter (dirty chunks " + (terrain != null ? terrain.DirtyCount : -1) + ") row");
                 int bestRow = 0; float bestCost = float.MaxValue;
@@ -164,20 +170,31 @@ namespace SE.Runtime.App
                     if (cost < bestCost) { bestCost = cost; bestSand = i; }
                 }
                 Debug.Log(log.ToString());
-                if (bestRow == (int)picks[0] && bestSlope == (int)picks[1] && bestSand == (int)picks[2]) yield break;
-                string key = $"fbinfantry@{bestRow},{Mathf.Max(0, bestSlope)},{bestSand}";
+                // restaged even when the picks stand, so the clock here starts with the staging's
+                stageKey = $"fbinfantry@{bestRow},{Mathf.Max(0, bestSlope)},{bestSand}";
+                yield return Restage();
+            }
+            // the scene staged afresh on the picked places (every squad new: the dig, the walk legs and the round from the top)
+            IEnumerator Restage()
+            {
                 bool done = false;
+                string key = stageKey;
                 net?.Command(new JObject { ["c"] = "sandbox", ["op"] = "scenario", ["key"] = key }, r =>
                 {
-                    if (r.Raw?["scenario"]?["fb"] is JObject f) fbStage = f;
+                    if (r.Raw?["scenario"]?["fb"] is JObject f) { fbStage = f; stagedAt = Time.realtimeSinceStartup; }
                     else Debug.Log("FB-SHOTS infantry restage " + key + ": " + r.Raw);
                     done = true;
                 });
-                wait = Time.realtimeSinceStartup + 10f;
+                float wait = Time.realtimeSinceStartup + 10f;
                 while (!done && Time.realtimeSinceStartup < wait) yield return null;
                 Debug.Log("FB-SHOTS infantry restaged " + key);
                 yield return settle(3f);
             }
+            float Since() => Time.realtimeSinceStartup - stagedAt;
+            // until the staging's clock reads at least t
+            IEnumerator Until(float t) { while (Since() < t) yield return null; }
+            // until the 24 s stance round is at phase p (at most a round)
+            IEnumerator AtPhase(float p) { float until = Time.realtimeSinceStartup + 24.5f; while (Mathf.Abs(Mathf.Repeat(Since() - p, 24f)) > .25f && Time.realtimeSinceStartup < until) yield return null; }
             int TreesNear(Vector3 at, float r) => terrain != null ? terrain.TreePoints(at.x, at.z, r, trees) : 0;
             string Full(string name) => "ia_" + name + "_" + tag;
             void Mark(string name, bool begin) => Debug.Log($"FB-SHOTS clip {(begin ? "begin" : "end")} {Full(name)} utc {DateTime.UtcNow:O} t {Time.realtimeSinceStartup - t0:0.00}");
@@ -186,7 +203,7 @@ namespace SE.Runtime.App
             {
                 Mark(name, true);
                 float until = Time.realtimeSinceStartup + s;
-                int lastPosture = -1, lastHp = -1, frames = 0;
+                int lastPosture = -1, lastHp = -1, lastDug = -1, frames = 0;
                 while (Time.realtimeSinceStartup < until)
                 {
                     if (watch >= 0 && session.Units.TryGet(watch, out var r))
@@ -194,7 +211,9 @@ namespace SE.Runtime.App
                         int p = (int)UnitFlags.PostureOf(r.Flags);
                         if (lastPosture >= 0 && p != lastPosture) Debug.Log($"FB-SHOTS event {Full(name)} posture {(UnitFlags.Posture)lastPosture}>{(UnitFlags.Posture)p} utc {DateTime.UtcNow:O}");
                         if (lastHp >= 0 && r.Hp < lastHp) Debug.Log($"FB-SHOTS event {Full(name)} hit {lastHp - r.Hp} utc {DateTime.UtcNow:O}");
-                        lastPosture = p; lastHp = r.Hp;
+                        int dug = UnitFlags.Dug(r.Flags);
+                        if (lastDug >= 0 && dug != lastDug) Debug.Log($"FB-SHOTS event {Full(name)} dig {lastDug}>{dug} utc {DateTime.UtcNow:O}");
+                        lastPosture = p; lastHp = r.Hp; lastDug = dug;
                     }
                     frames++;
                     yield return null;
@@ -203,6 +222,62 @@ namespace SE.Runtime.App
                 Debug.Log($"FB-SHOTS clip fps {Full(name)} {frames / s:0.0}");
             }
             IEnumerator Still(string name) => shot(Full(name));
+            // close on one man of squad id (the one nearest the camera) for s seconds, his middle on the view's axis: the camera
+            // follows him (eased) and his own moments are logged as events for the per-event clips and sheets: the squad's
+            // posture changes, hits and dig level, his flinch starting (with the stance he is in), his setting off and pulling up
+            IEnumerator Man(string name, int id, float s, float want, float d = .3f, float pitch = 15f, bool mirror = false)
+            {
+                if (units == null || !units.TryGetPosition(session.Units, id, out var c2)) { Debug.Log("FB-SHOTS infantry: no squad " + id + " for " + name); yield break; }
+                var centre = new Vector3(c2.x, 0, c2.y);
+                float yaw = Clear(centre, want, d, pitch, mirror);
+                float sx = Mathf.Sin(yaw * Mathf.Deg2Rad), sz = -Mathf.Cos(yaw * Mathf.Deg2Rad);   // the look direction on the map
+                int man = -1; float best = float.MinValue;
+                for (int f = 0; f < 12; f++)
+                {
+                    if (!units.TryGetMan(session.Units, id, f, out var mf, out _)) continue;
+                    float toward = -((mf.x - c2.x) * sx + (mf.y - c2.y) * sz);
+                    if (toward > best) { best = toward; man = f; }
+                }
+                if (man < 0) { Debug.Log("FB-SHOTS infantry: no man drawn in " + id + " for " + name); yield break; }
+                float ahead = .035f / Mathf.Tan(pitch * Mathf.Deg2Rad);   // the focus beyond his feet that puts his middle mid-frame
+                Vector3 Aim(Vector2 m) => new Vector3(m.x + sx * ahead, 0, m.y + sz * ahead);
+                units.TryGetMan(session.Units, id, man, out var m0, out _);
+                Vector3 focus = Aim(m0);
+                cam(focus, d, yaw, pitch); Light(yaw);
+                yield return settle(.3f);
+                Debug.Log($"FB-SHOTS infantry {Full(name)}: man {man} of squad {id}, yaw {yaw:0}");
+                Mark(name, true);
+                float until = Time.realtimeSinceStartup + s, lastAge = 1e6f, still = 0f, moved = 0f;
+                int lastPosture = -1, lastHp = -1, lastDug = -1;
+                bool walking = false;
+                Vector2 prev = m0;
+                while (Time.realtimeSinceStartup < until)
+                {
+                    float dt = Mathf.Max(Time.unscaledDeltaTime, 1e-4f);
+                    string utc = DateTime.UtcNow.ToString("O");
+                    if (session.Units.TryGet(id, out var r))
+                    {
+                        int p = (int)UnitFlags.PostureOf(r.Flags), dug = UnitFlags.Dug(r.Flags);
+                        if (lastPosture >= 0 && p != lastPosture) Debug.Log($"FB-SHOTS event {Full(name)} posture {(UnitFlags.Posture)lastPosture}>{(UnitFlags.Posture)p} utc {utc}");
+                        if (lastHp >= 0 && r.Hp < lastHp) Debug.Log($"FB-SHOTS event {Full(name)} hit {lastHp - r.Hp} utc {utc}");
+                        if (lastDug >= 0 && dug != lastDug) Debug.Log($"FB-SHOTS event {Full(name)} dig {lastDug}>{dug} utc {utc}");
+                        lastPosture = p; lastHp = r.Hp; lastDug = dug;
+                    }
+                    if (units.TryGetMan(session.Units, id, man, out var m, out float age))
+                    {
+                        if (age < lastAge - .05f && age < .25f) Debug.Log($"FB-SHOTS event {Full(name)} flinch {PostureOf(id)} utc {utc}");
+                        lastAge = age;
+                        float speed = (m - prev).magnitude / dt; prev = m;
+                        if (speed > .03f) { moved += dt; still = 0f; } else { still += dt; moved = 0f; }
+                        if (!walking && moved > .15f) { walking = true; Debug.Log($"FB-SHOTS event {Full(name)} start utc {utc}"); }
+                        else if (walking && still > .3f) { walking = false; Debug.Log($"FB-SHOTS event {Full(name)} stop utc {utc}"); }
+                        focus = Vector3.Lerp(focus, Aim(m), 1f - Mathf.Exp(-dt / .3f));
+                        cam(focus, d, yaw, pitch);
+                    }
+                    yield return null;
+                }
+                Mark(name, false);
+            }
             UnitFlags.Posture PostureOf(int id) => session.Units.TryGet(id, out var r) ? UnitFlags.PostureOf(r.Flags) : UnitFlags.Posture.Stand;
             // until squad id has held a posture `held` seconds (its transition played out), at most `max`
             IEnumerator WhenPosture(int id, UnitFlags.Posture p, float held, float max)
@@ -222,7 +297,7 @@ namespace SE.Runtime.App
             {
                 View(at, .5f, yaw, 30f); yield return settle(1f); yield return Still(name + "_close"); if (perf) Perf("close");
                 View(at, 1.2f, yaw, 36f); yield return settle(.5f); yield return Still(name + "_combat"); if (perf) Perf("combat");
-                cam(at, 4f, yaw, -1f); yield return settle(1f); yield return Still(name + "_middle"); if (perf) Perf("middle");
+                Light(yaw); cam(at, 4f, yaw, -1f); yield return settle(1f); yield return Still(name + "_middle"); if (perf) Perf("middle");
                 cam(at, 12f, yaw, -1f); yield return settle(1f); yield return Still(name + "_far"); if (perf) Perf("far");
             }
             // a squad on the stance round: each posture front-quarter and side, once it has settled in it
@@ -261,32 +336,41 @@ namespace SE.Runtime.App
                     View(at, 1.2f, y, 34f); yield return settle(.3f); yield return Still(n + "_combat");
                 }
                 if (sand != null) { var sa = P(sand); View(sa, 1.2f, face + 25f, 34f); yield return settle(2f); yield return Still("q_sand_combat"); }
+                yield return Man("q_man_stance", stance, 2f, face + 60f); yield return Still("q_man_stance");
+                yield return Man("q_man_walk", walkSquad, 2f, face + 20f); yield return Still("q_man_walk");
                 HideHud(false);
                 yield break;
             }
 
-            // a squad moving and halting, from the side (it walks 1.2 sideways and back every 8 s)
-            View(walkAt, .85f, face + 20f, 14f); yield return settle(1.5f);
-            yield return Hold("walk_halt", 17f);
-            // the dig squad's first foxholes come about 18 s in: the men walk to their holes and dig
-            View(digAt, .6f, face + 25f, 26f); yield return settle(.5f);
-            yield return Hold("dig_in", 16f);
-            // the stance squad on flat ground, one 24 s round front-quarter and one from the side
-            View(stanceAt, .55f, face + 35f, 18f); yield return settle(.5f);
+            // one man close (the staging's clock: the dig squad's first holes about 18.5 s in, deeper about 48.5 s in; the walk
+            // squad sets off every 8 s; the stance round every 24 s): digging in, setting off and pulling up
+            yield return Man("man_dig", digSquad, Mathf.Max(20f, 31f - Since()), face + 30f);
+            yield return Man("man_walk", walkSquad, 15f, face + 20f);
+            // the dig squad's holes deepening (about 48.5 s), the squad at close zoom
+            View(digAt, .55f, face + 25f, 24f); yield return settle(.3f);
+            yield return Hold("dig_deepen", Mathf.Max(8f, 57f - Since()), digSquad);
+            // the walk squad setting off and halting, the whole squad, until the next round begins
+            View(walkAt, .85f, face + 20f, 14f); yield return settle(.3f);
+            yield return Hold("walk_halt", Mathf.Max(9f, Mathf.Ceil(Since() / 24f) * 24f - .6f - Since()));
+            // one man of the stance squad through two rounds (stand, kneel, prone, kneel, stand, a dive; two hits in each stance,
+            // about half the men flinching at each), front-side; then the whole squad, front-quarter and side
+            yield return Man("man_stance", stance, 48.5f, face + 60f);
+            View(stanceAt, .55f, face + 35f, 18f); yield return settle(.3f);
             yield return Hold("stance_front", 25f, stance);
             View(stanceAt, .42f, face + 90f, 8f, true); yield return settle(.3f);
             yield return Hold("stance_side", 25f, stance);
-            // the same round on the slope
+            // the same round on the slope (its squad takes the small hits: a few men flinch at each)
             if (slope != null)
             {
                 Debug.Log($"FB-SHOTS infantry slope rise {(float)slope["rise"]:0.000} a hex");
-                View(sp, .42f, sface + 90f, 8f, true); yield return settle(2f);
+                yield return Man("man_slope", slopeSquad, 25f, sface + 70f, .3f, 12f, true);
+                View(sp, .42f, sface + 90f, 8f, true); yield return settle(.3f);
                 yield return Hold("slope_side", 25f, slopeSquad);
                 View(sp, .55f, sface + 35f, 18f); yield return settle(.3f);
                 yield return Hold("slope_front", 25f, slopeSquad);
             }
 
-            // stills: the grass foxholes (deeper since ~48 s) at four zooms and low, each posture flat and on the slope
+            // stills: the grass foxholes (deep by now) at four zooms and low, each posture flat and on the slope
             yield return Zooms("dig_grass", digAt, face + 25f, true);
             View(digAt, .4f, face + 70f, 12f); yield return settle(.5f); yield return Still("dig_grass_low");
             yield return Postures("flat", stance, stanceAt, face);
@@ -300,13 +384,14 @@ namespace SE.Runtime.App
                 View(sa, .4f, face + 70f, 12f); yield return settle(.5f); yield return Still("dig_sand_low");
             }
 
-            // the foot-marks lane (a squad, the repair drone team, an IFV; 15 s a leg) and the foxholes on grass, mud and snow;
-            // under the lying snow the stance round again from the side, flat and on the slope (the grass gives way: feet and knees show)
+            // the foot-marks lane (a squad, the repair drone team and an IFV crossing 3.2 and back, 15 s a leg: tracks behind the
+            // IFV only) and the foxholes on grass, mud and snow; under the lying snow one man and the squad through the round
+            // again (the grass gives way: the feet and the knee show)
             foreach (var (weather, ground) in new[] { ("clear", "grass"), ("rain", "mud"), ("snowclear", "snow") })
             {
                 Debug.Log("FB-SHOTS " + ShowcaseWeather(weather));
-                View(laneAt, 1.6f, across + 25f, 30f); yield return settle(2f);
-                yield return Hold("lane_" + ground, 16f);
+                View(laneAt, 1.8f, across + 25f, 30f); yield return settle(2f);
+                yield return Hold("lane_" + ground, 20f);
                 View(laneAt, .8f, across + 25f, 34f); yield return settle(.5f); yield return Still("lane_" + ground + "_close");
                 View(laneAt, 1.6f, across + 25f, 30f); yield return settle(.5f); yield return Still("lane_" + ground + "_combat");
                 if (ground != "grass")
@@ -316,12 +401,18 @@ namespace SE.Runtime.App
                 }
                 if (ground == "snow")
                 {
-                    View(stanceAt, .42f, face + 90f, 8f, true); yield return settle(1f);
+                    yield return Man("man_stance_snow", stance, 25f, face + 75f, .3f, 12f, true);
+                    View(stanceAt, .42f, face + 90f, 8f, true); yield return settle(.3f);
                     yield return Hold("stance_side_snow", 25f, stance);
-                    if (slope != null) { View(sp, .42f, sface + 90f, 8f, true); yield return settle(1f); yield return Hold("slope_side_snow", 25f, slopeSquad); }
+                    if (slope != null) { View(sp, .42f, sface + 90f, 8f, true); yield return settle(.3f); yield return Hold("slope_side_snow", 25f, slopeSquad); }
                 }
             }
             Debug.Log("FB-SHOTS " + ShowcaseWeather("clear"));
+
+            // the whole dig squad digging in (staged afresh: its first holes about 18.5 s in)
+            yield return Restage(); Ids();
+            View(digAt, .6f, face + 25f, 26f); yield return settle(.3f);
+            yield return Hold("dig_in", Mathf.Max(20f, 34f - Since()), digSquad);
 
             // night
             atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
@@ -329,6 +420,7 @@ namespace SE.Runtime.App
             yield return Hold("stance_night", 25f, stance);
             yield return WhenPosture(stance, UnitFlags.Posture.Cover, 1.4f, 30f);
             yield return Still("flat_kneel_front_night");
+            yield return Man("man_stance_night", stance, 25f, face + 60f);
             yield return Zooms("dig_grass_night", digAt, face + 25f, false);
             View(laneAt, .8f, across + 25f, 34f); yield return settle(.5f); yield return Still("lane_grass_close_night");
             atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();

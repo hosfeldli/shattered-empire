@@ -5,8 +5,9 @@
 // row across heading d,
 //   dig     a rifle squad halted there: it digs in at the ordinary rule (infantryBehaviour.js DIG), foxholes about 18 s in,
 //           deeper about 48 s in
-//   stance  a rifle squad a dev task walks through stand, kneel, prone, kneel, stand and a dive every 24 s, with small
-//           hits of 1-2.5 hp (a third of the men or so flinch) and, every third round, one man killed (the casualty's beat)
+//   stance  a rifle squad a dev task walks through stand, kneel, prone, kneel, stand and a dive every 24 s, with hits of
+//           6-7 hp, two in each stance (about half the men flinch at each; each wound healed .6 s later) and, every third
+//           round, one man killed (the casualty's beat); the slope squad takes the small hits of 1-2.5 hp (a third or so flinch)
 //   walk    a rifle squad shuttling 1.2 sideways and back: moving and halting every 8 s (the gait to idle blend)
 // 2.0-3.1 beyond the row, the marks lane: a rifle squad, the repair drone team and an IFV (mech_infantry) driving 3 across
 // and back every 15 s (foot units leave no tread or tyre marks; the IFV keeps its tracks); on the steepest open ground within
@@ -28,6 +29,9 @@ const LANE = [{ type: 'rifle_squad', along: 2.0 }, { type: 'repair_drone_team', 
 // the stance squad's round (seconds into the 24 s round): its posture and the hits it takes (hp)
 const STANCE = [[0, 'STAND'], [4, 'COVER'], [9, 'PRONE'], [14, 'COVER'], [18, 'STAND'], [20, 'DIVE'], [21.2, 'STAND']];
 const HITS = [[1.5, 2], [6, 1.5], [7.2, 2.5], [11, 1.5], [16, 1]];   // 8.5 hp a round: under one man's share (9), so the round's heal keeps them all
+// the stance squad's: two heavier hits in each stance (about half the men flinch at each, so a man the camera follows
+// flinches standing, kneeling and prone in a round or two), each wound healed .6 s later so no one dies of them
+const HEAVY = [[1.5, 7], [2.8, 6], [6, 7], [7.2, 6], [11, 7], [12.2, 6], [16, 7]], HEAL_AFTER = .6;
 const ROUND = 24, KILL_AT = 19;
 
 export function stageInfantry(game, key = 'fbinfantry') {
@@ -135,8 +139,8 @@ export function stageInfantry(game, key = 'fbinfantry') {
   const alive = (u) => u && game.units.get(u.id) === u && u.hp > 0;
   const still = (u) => { u.haltAt = game.time; u.dug = 0; };   // no digging in for these
   /** The stance round for squad u (its own phase, hits and heal). */
-  const rounder = (u) => {
-    let phase = -1, hit = -1, round = -1;
+  const rounder = (u, hits = HITS, heal = false) => {
+    let phase = -1, hit = -1, round = -1, healAt = -1;
     return (t) => {
       if (!alive(u)) return;
       const inRound = t % ROUND, r = Math.floor(t / ROUND);
@@ -149,11 +153,13 @@ export function stageInfantry(game, key = 'fbinfantry') {
       let p = 0; while (p + 1 < STANCE.length && STANCE[p + 1][0] <= inRound) p++;
       const want = POSTURE[STANCE[p][1]], until = (p + 1 < STANCE.length ? STANCE[p + 1][0] : ROUND) - inRound;
       if (p !== phase || u.posture !== want) { phase = p; u.postureUntil = 0; setPosture(game, u, want, until + .3); }
-      while (hit + 1 < HITS.length && HITS[hit + 1][0] <= inRound) { hit++; u.hp = Math.max(per * 3, u.hp - HITS[hit][1]); }
-      if (r % 3 === 2 && hit === HITS.length - 1 && inRound >= KILL_AT) { hit++; u.hp = Math.max(per * 3, u.hp - per); }
+      const wounds = () => { u.hp = Math.min(u.maxHp, Math.ceil(u.hp / per - 1e-6) * per); };   // the hurt men's hp back, the dead stay dead
+      if (heal && healAt >= 0 && inRound >= healAt) { healAt = -1; wounds(); }
+      while (hit + 1 < hits.length && hits[hit + 1][0] <= inRound) { hit++; u.hp = Math.max(per * 3, u.hp - hits[hit][1]); if (heal) healAt = inRound + HEAL_AFTER; }
+      if (r % 3 === 2 && hit === hits.length - 1 && inRound >= KILL_AT) { hit++; if (heal) { healAt = -1; wounds(); } u.hp = Math.max(per * 3, u.hp - per); }
     };
   };
-  const rounds = [rounder(stance), rounder(kneel)];
+  const rounds = [rounder(stance, HEAVY, true), rounder(kneel)];
   const old = game.sched?.tasks?.findIndex((x) => x.name === 'fbinfantry') ?? -1;
   if (old >= 0) game.sched.tasks.splice(old, 1);   // a restage: the last staging's round goes with its squads
   addDevTask(game, { name: 'fbinfantry', every: 1, phase: 0, budget: 5, deferrable: false, fn: () => {
