@@ -41,21 +41,30 @@ export function stageInfantry(game) {
   const elevAt = (x, z) => w.elev[tileAt(wrapX(x), z)] ?? 0;
   const stand = (p) => game.nav.canStand(p.x, p.z, ACTION_UNITS.mech_infantry);
   const at = (c, d, along, side = 0) => ({ x: wrapX(c.x + d.x * along - d.z * side), z: c.z + d.z * along + d.x * side });
-  // the row and the lane, all on open ground: of the headings and distances round the HQ, the levellest (grass first)
-  let best = null, bestScore = Infinity;
-  for (let a = 0; a < 24; a++) for (const r of [4, 5, 6, 7.5, 9, 11]) {
-    const ang = a / 24 * Math.PI * 2, d = { x: Math.cos(ang), z: Math.sin(ang) };
-    const c = { x: wrapX(home.x + d.x * r), z: home.z + d.z * r };
-    const pts = ROW.map((s) => at(c, d, 0, s));
-    for (const l of LANE) for (const s of [-1.6, 0, 1.6]) pts.push(at(c, d, l.along, s));
-    if (!pts.every((p) => open(tileAt(p.x, p.z)) && stand(p))) continue;
-    const e = pts.map((p) => elevAt(p.x, p.z));
-    const grass = pts.filter((p) => w.terr[tileAt(p.x, p.z)] === T.GRASS).length / pts.length;
-    const score = Math.max(...e) - Math.min(...e) + r * .01 + (1 - grass) * .5;
-    if (score < bestScore) { bestScore = score; best = { c, d }; }
-  }
-  if (!best) best = { c: { x: wrapX(home.x + 6), z: home.z }, d: { x: 1, z: 0 } };
+  const ok = (p) => open(tileAt(p.x, p.z)) && stand(p);
+  // of the places round `near` (36 headings, out to maxR) whose points are all open ground, the levellest (grass first)
+  const levellest = (near, maxR, pointsOf, heading) => {
+    let best = null, bestScore = Infinity;
+    for (let a = 0; a < 36; a++) for (let r = 0; r <= maxR; r += 1) {
+      const ang = a / 36 * Math.PI * 2, d = heading || { x: Math.cos(ang), z: Math.sin(ang) };
+      const c = { x: wrapX(near.x + Math.cos(ang) * r), z: near.z + Math.sin(ang) * r };
+      const pts = pointsOf(c, d);
+      if (!pts.every(ok)) continue;
+      const e = pts.map((p) => elevAt(p.x, p.z));
+      const grass = pts.filter((p) => w.terr[tileAt(p.x, p.z)] === T.GRASS).length / pts.length;
+      const score = Math.max(...e) - Math.min(...e) + r * .01 + (1 - grass) * .3;
+      if (score < bestScore) { bestScore = score; best = { c, d }; }
+    }
+    return best;
+  };
+  // the row (each squad with .4 of open ground round it, the walk squad's whole leg), then the lane beside it on the same heading
+  const rowPoints = (c, d) => [...ROW, ROW[2] + 1.2].flatMap((s) => [-.4, 0, .4].flatMap((a) => [at(c, d, a, s - .4), at(c, d, a, s), at(c, d, a, s + .4)]));
+  const rowSpot = levellest(home, 30, rowPoints), best = rowSpot || { c: { x: wrapX(home.x + 6), z: home.z }, d: { x: 1, z: 0 } };
   const { c, d } = best;
+  const lanePoints = (lc) => LANE.flatMap((l) => [-1.6, -.8, 0, .8, 1.6].map((s) => at(lc, d, l.along - LANE[1].along, s)));
+  const laneSpot = levellest(at(c, d, LANE[1].along, 0), 8, lanePoints, d);
+  const lc = laneSpot ? laneSpot.c : at(c, d, LANE[1].along, 0);   // the lane's centre (its middle squad's line)
+  const laneAt = (i, side) => at(lc, d, LANE[i].along - LANE[1].along, side);
   const yaw = Math.atan2(d.x, d.z);
   // the steepest open ground within 30 of the HQ, away from the row: the kneel on a slope
   let slope = null, steep = 0;
@@ -93,14 +102,14 @@ export function stageInfantry(game) {
   const put = (type, p) => { for (const r of [.05, .3, .6, 1]) { const u = game.spawn(me, type, p, r); if (u) return u; } return null; };
   const face = (u, a) => { if (u) Object.assign(u, { mode: 'guard', yaw: a }); return u; };
   const [dig, stance, walk] = ROW.map((s) => face(put('rifle_squad', at(c, d, 0, s)), yaw));
-  const lane = LANE.map((l) => face(put(l.type, at(c, d, l.along, -1.6)), yaw - Math.PI / 2));
+  const lane = LANE.map((l, i) => face(put(l.type, laneAt(i, -1.6)), yaw - Math.PI / 2));
   const kneel = slope ? face(put('rifle_squad', slope), slope.facing) : null;
   const sandDig = sand ? face(put('rifle_squad', sand), yaw) : null;
   const t0 = game.time;
   if (dig) dig.haltAt = t0 - 2;
   if (sandDig) sandDig.haltAt = t0 - 2;   // its first foxholes about 18 s in, the deeper ones about 48 s in (DIG.first 20, second 50)
   const walkEnds = [at(c, d, 0, ROW[2]), at(c, d, 0, ROW[2] + 1.2)];
-  const laneEnds = (i) => [at(c, d, LANE[i].along, -1.6), at(c, d, LANE[i].along, 1.6)];
+  const laneEnds = (i) => [laneAt(i, -1.6), laneAt(i, 1.6)];
   let walkLeg = -1, laneLeg = -1;
   const alive = (u) => u && game.units.get(u.id) === u && u.hp > 0;
   const still = (u) => { u.haltAt = game.time; u.dug = 0; };   // no digging in for these
@@ -141,7 +150,7 @@ export function stageInfantry(game) {
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: c, row: { x: d.x, z: d.z }, yaw,
         dig: id(dig), stance: id(stance), walk: id(walk), kneel: id(kneel), sandDig: id(sandDig), sand, lane: lane.map(id),
         digAt: at(c, d, 0, ROW[0]), stanceAt: at(c, d, 0, ROW[1]), walkAt: at(c, d, 0, ROW[2] + .6),
-        laneAt: at(c, d, 2.5, 0), slope: slope ? { x: slope.x, z: slope.z, facing: slope.facing, rise: steep } : null, round: ROUND },
+        laneAt: lc, found: { row: !!rowSpot, lane: !!laneSpot }, slope: slope ? { x: slope.x, z: slope.z, facing: slope.facing, rise: steep } : null, round: ROUND },
     } },
   };
 }

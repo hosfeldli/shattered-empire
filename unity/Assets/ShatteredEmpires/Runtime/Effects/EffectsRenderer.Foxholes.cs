@@ -84,10 +84,10 @@ namespace SE.Runtime.Effects
         /// Squad <paramref name="id"/> is dug in to <paramref name="level"/> (1 foxholes, 2 a scrape line) at map point
         /// <paramref name="at"/>; stamps its pits once (again only when it digs deeper or has moved). wet: ground wetness 0..1.
         /// </summary>
-        public void Foxholes(int id, float2 at, int level, float wet, float yaw = 0f, int men = 0)
+        public void Foxholes(int id, float2 at, int level, float wet, float yaw = 0f, int men = 0, float sandy = 0f)
         {
             if (level <= 0) return;
-            if (!PerfFlags.OffFoxholes && men > 0) { ManFoxholes(id, at, level, wet, yaw, men); return; }
+            if (!PerfFlags.OffFoxholes && men > 0) { ManFoxholes(id, at, level, wet, yaw, men, sandy); return; }
             if (dugSquads.TryGetValue(id, out var had) && had.Level >= level && math.distancesq(had.At, at) < .15f * .15f) return;
             EnsureFoxholes();
             if (foxholes == null) return;
@@ -125,7 +125,7 @@ namespace SE.Runtime.Effects
 
         /// <summary>fb/infantryanim: one foxhole per man of squad id (men at full strength), at his DugSpot in the dig frame (map
         /// centre at, heading yaw); again deeper at level 2 (the shallow ones swept away first).</summary>
-        void ManFoxholes(int id, float2 at, int level, float wet, float yaw, int men)
+        void ManFoxholes(int id, float2 at, int level, float wet, float yaw, int men, float sandy)
         {
             bool known = dugSquads.TryGetValue(id, out var had) && math.distancesq(had.At, at) < .05f * .05f;
             if (known && had.Level >= level) return;
@@ -144,8 +144,9 @@ namespace SE.Runtime.Effects
                 var p = new float2(at.x + o.x * cs + o.y * sn, at.y - o.x * sn + o.y * cs);
                 uint h = math.hash(new int2(id, f));
                 float v = (h & 255u) / 255f, turn = (((h >> 8) & 255u) / 255f - .5f) * .5f, size = .9f + .2f * (((h >> 16) & 255u) / 255f);
-                // the soil a little different in each (it also seeds the shader's lumps); wet ground darker
-                var earth = new float4(.40f * shade * (.92f + .16f * v), .33f * shade * (.94f + .1f * v), .25f * shade, .95f);
+                // the soil a little different in each (it also seeds the shader's lumps); wet ground darker; sand paler and yellower
+                var soil = math.lerp(new float3(.40f, .33f, .25f), new float3(.66f, .57f, .42f), sandy) * new float3(.92f + .16f * v, .94f + .1f * v, 1f);
+                var earth = new float4(soil * shade, .95f);
                 HoleStamp(p, yaw + turn, new float3(across * size, depth, along * size), earth);
             }
         }

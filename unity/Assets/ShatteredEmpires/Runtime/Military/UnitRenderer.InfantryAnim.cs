@@ -196,6 +196,20 @@ namespace SE.Runtime.Military
         }
 
         /// <summary>The dig frame of squad <paramref name="id"/> while it is dug in: raw map centre, heading and full strength.</summary>
+        /// <summary>How sandy the ground at map point (x, z) is for the foxholes' spoil: 1 desert, .85 open ground on the sea (the
+        /// beach band), 0 other soil.</summary>
+        public static float SandyGround(WorldModel w, float x, float z)
+        {
+            if (w == null || !w.Ready) return 0f;
+            int t = w.Grid.TileAt(x, z);
+            if (t < 0 || t >= w.Terrain.Length) return 0f;
+            int k = w.Terrain[t];
+            if (k == 5) return 1f;   // desert (server T.DESERT)
+            if (k != 2 && k != 3) return 0f;   // only grass and plains have a beach
+            for (int d = 0; d < 6; d++) { int n = w.Grid.Nb[t * 6 + d]; if (n >= 0 && w.IsSea(n)) return .85f; }
+            return 0f;
+        }
+
         public bool TryGetDigFrame(UnitStore store, int id, out Vector2 xz, out float yaw, out int men)
         {
             xz = default; yaw = 0f; men = 0;

@@ -1713,7 +1713,7 @@ namespace SE.Runtime.App
                             // R51: a squad dug in leaves its foxholes (EffectsRenderer.Foxholes.cs; stamped once per level and spot)
                             int dug = SE.Core.Units.UnitFlags.Dug(unit.Flags);
                             if (oldMarks && unit.Motion.Present && budget < 24 && units.TryGetPosition(store, unit.Id, out var walk)) { var wp = new float3(walk.x, world.GroundHeight(walk.x, walk.y), walk.y); if (Near(wp, 12)) { fx.TrampleMark(unit.Id, wp, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), atmosphere.Wet); budget++; } }
-                            if (dug > 0 && units.TryGetDigFrame(store, unit.Id, out var hole, out float digYaw, out int digMen) && Near(new float3(hole.x, 0, hole.y), 24)) fx.Foxholes(unit.Id, hole, dug, atmosphere.Wet, digYaw, digMen);
+                            if (dug > 0 && units.TryGetDigFrame(store, unit.Id, out var hole, out float digYaw, out int digMen) && Near(new float3(hole.x, 0, hole.y), 24)) fx.Foxholes(unit.Id, hole, dug, atmosphere.Wet, digYaw, digMen, UnitRenderer.SandyGround(world, hole.x, hole.y));
                             if (suppression >= 2 && kicks < 12 && units.TryGetPosition(store, unit.Id, out var sq))
                             {
                                 var at = new float3(sq.x, world.GroundHeight(sq.x, sq.y), sq.y);
