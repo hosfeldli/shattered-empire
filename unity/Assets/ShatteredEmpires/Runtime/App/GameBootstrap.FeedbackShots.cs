@@ -1661,9 +1661,13 @@ namespace SE.Runtime.App
             }
             // fb/buildingfire (2026-12-29): the 'fbbldfire' staging (server devBuildingFireScenario.js; tools/fb-shots.mjs
             // --scenario=bldfire). Facilities held at damage bands 1-3 while burning, one burning through every band (the stage
-            // time-lapse), one brought down by its fire (the collapse), vehicles smouldering and on fire, a burning wreck. Stills at
-            // close / mid / far by day and by night, real-time tempo clips (bf_vid*_###, the game clock locked to 30 frames a
-            // second) and the time-lapses (bf_lapse*_###, one frame as fast as the game renders). FB-SHOTS perf lines at the zooms.
+            // time-lapse), one brought down by its fire and raised again after (a collapse by day and one by night), vehicles
+            // smouldering and on fire, a burning wreck, the level-III flamethrower turret burning two made-to-last squads (its
+            // jet, landing fire and napalm). Stills at close / mid / far by day and by night; for each subject (band 2, band 3,
+            // the burning tank, the flamethrower, the napalm, the collapse) an 8 fps contact-sheet run (bf_sheet_*_###, a still
+            // camera, a shot every 1/8 s of game time) and a real-tempo orbit (bf_orbit_*_###, 30 a second of game time: the
+            // rework found the old clips ran the game clock at 30 frames a second over two-frame shots, so they played back at
+            // twice the real speed); the stage time-lapse (bf_lapse_day_###). FB-SHOTS perf lines at the zooms.
             if (Want("bldfire"))
             {
                 int Id(string role) => fbStage?[role] is JObject o && o["id"] != null ? (int)o["id"] : -1;
@@ -1672,11 +1676,68 @@ namespace SE.Runtime.App
                 int BandOf(int id) => session.Structures.Buildings.TryGetValue(id, out var sb) ? SE.Core.World.StructureStore.DamageBand(sb.Hp) : -1;
                 var veh = fbStage?["vehicles"] as JObject;
                 Vector3 VehAt(string key) { var id = veh?[key]; var p = id != null && id.Type == JTokenType.Integer ? UnitAt((int)id) : null; return p ?? P(veh?["field"]); }
-                IEnumerator Clip(string tag, Vector3 at, float dist, float yaw, float pitch, int frames)
+                int[] targets = Ids("hostile");
+                var flamerAt = P(fbStage?["flamer"]);
+                Vector3 TargetAt() { foreach (var h in targets) { var p = UnitAt(h); if (p.HasValue) return p.Value; } return flamerAt + new Vector3(1.5f, 0, 0); }
+                // each shot is two rendered frames: the game clock at 2 x fps frames a second gives one shot every 1/fps s
+                IEnumerator Clip(string tag, Vector3 at, float dist, float yaw, float pitch, int frames, int fps, float spin = 0f)
                 {
-                    Time.captureFramerate = 30;
-                    for (int f = 0; f < frames; f++) { Cam(at, dist, yaw, pitch); yield return Shot(tag + f.ToString("000")); }
+                    Time.captureFramerate = fps * 2;
+                    for (int f = 0; f < frames; f++) { Cam(at, dist, yaw + spin * f, pitch); yield return Shot(tag + f.ToString("000")); }
                     Time.captureFramerate = 0;
+                }
+                // a subject: 32 shots at 8 fps (4 s) from a still camera, then a 5 s orbit through 90 degrees at 30 fps
+                IEnumerator Subject(string name, string tod, Vector3 at, float dist, float yaw, float pitch)
+                {
+                    Cam(at, dist, yaw, pitch); yield return Settle(1.2f);
+                    yield return Clip("bf_sheet_" + name + "_" + tod + "_", at, dist, yaw, pitch, 32, 8);
+                    yield return Clip("bf_orbit_" + name + "_" + tod + "_", at, dist, yaw, pitch, 150, 30, .6f);
+                }
+                IEnumerator Subjects(string tod)
+                {
+                    if (Standing(Id("band2"))) yield return Subject("band2", tod, At("band2"), 2.2f, 200f, 28f);
+                    if (Standing(Id("band3"))) yield return Subject("band3", tod, At("band3"), 2.2f, 200f, 28f);
+                    yield return Subject("tank", tod, VehAt("burning"), 1.4f, 140f, 30f);
+                    // the flamethrower from the side of its jet (yaw 0 looks along Unity +z, map -z)
+                    var tp = TargetAt(); var jd = tp - flamerAt;
+                    float side = Mathf.Atan2(-jd.z, -jd.x) * Mathf.Rad2Deg;
+                    yield return Subject("flamer", tod, (flamerAt + tp) * .5f, Mathf.Clamp(jd.magnitude * 1.5f, 2.2f, 3.6f), side, 30f);
+                    yield return Subject("napalm", tod, TargetAt(), 1.5f, side + 35f, 34f);
+                }
+                // the collapse: the burning facility held at 15 % (the server raises a new one after each fall) watched until
+                // it comes down, from 5 s before the fall to 10 s after at 30 a second (the sheet is cut from it at 8), then
+                // an orbit of the rubble fire; framed on the building's own position, cached before it falls
+                IEnumerator Collapse(string tod)
+                {
+                    int cyc = Id("cycle"); var home0 = P(fbStage?["home"]);
+                    int Doomed(out Vector3 at)
+                    {
+                        at = Vector3.zero; int best = -1;
+                        foreach (var kv in session.Structures.Buildings)
+                        {
+                            var sb = kv.Value;
+                            if (kv.Key == cyc || !sb.HasPosition || sb.State == "ruin" || !sb.Fire || sb.Hp <= 0 || sb.Hp > 15) continue;
+                            if ((new Vector2(sb.X - home0.x, sb.Z - home0.z)).sqrMagnitude > 25f) continue;
+                            best = kv.Key; at = new Vector3(sb.X, 0, sb.Z);
+                        }
+                        return best;
+                    }
+                    float w0 = Time.realtimeSinceStartup; int dId = -1; var dp = home0;
+                    while (dId < 0 && Time.realtimeSinceStartup - w0 < 150f) { dId = Doomed(out dp); if (dId < 0) { Cam(home0, 6f, 200f, -1f); yield return null; } }
+                    if (dId < 0) { Debug.Log("FB-SHOTS bldfire collapse " + tod + ": no doomed building in 150 s"); yield break; }
+                    // keep it in view (its flames only form near the view) until 5 s from the fall (1.2 % a second)
+                    while (Standing(dId) && Time.realtimeSinceStartup - w0 < 240f && session.Structures.Buildings.TryGetValue(dId, out var db) && db.Hp > 6)
+                    { if (db.HasPosition) dp = new Vector3(db.X, 0, db.Z); Cam(dp, 3.2f, 200f, 26f); yield return null; }
+                    Time.captureFramerate = 60;
+                    int f = 0, fell = -1;
+                    while (f < 600 && (fell < 0 || f - fell < 300))
+                    {
+                        if (fell < 0 && !Standing(dId)) fell = f;
+                        Cam(dp, 3.2f, 200f, 26f); yield return Shot("bf_collapse_" + tod + "_" + (f++).ToString("000"));
+                    }
+                    Time.captureFramerate = 0;
+                    Debug.Log("FB-SHOTS bldfire collapse " + tod + " " + f + " frames, fell at " + fell + " (" + (Time.realtimeSinceStartup - w0).ToString("0") + " s)");
+                    yield return Clip("bf_orbit_collapse_" + tod + "_", dp, 3.2f, 200f, 26f, 120, 30, .75f);
                 }
                 IEnumerator Lapse(string tag, Vector3 at, float dist, float yaw, float pitch)
                 {
@@ -1709,6 +1770,8 @@ namespace SE.Runtime.App
                     var wp = P(veh?["wreck"]);
                     Cam(wp, 1.3f, 140f, 32f); yield return Settle(1f); yield return Shot("bf_veh_wreck_" + tod);
                     Cam(P(veh?["field"]), 4f, 140f, -1f); yield return Settle(1f); yield return Shot("bf_veh_mid_" + tod);
+                    var tq = TargetAt();
+                    Cam(tq, 1.8f, 200f, 32f); yield return Settle(1f); yield return Shot("bf_napalm_" + tod);
                 }
                 // perf: the burning base at the three zooms
                 var home = P(fbStage?["home"]);
@@ -1717,29 +1780,19 @@ namespace SE.Runtime.App
                     Cam(home, zd, 30f, -1f); yield return Settle(2f); yield return Wait(3f);
                     Debug.Log("FB-SHOTS perf bldfire " + zn + " " + waitFps.ToString("0.0") + " fps, fx " + fx.Live);
                 }
+                float r0 = Time.realtimeSinceStartup;
                 yield return Stills("day");
-                yield return Clip("bf_vidbld_day_", At("band3"), 2.2f, 200f, 28f, 120);
-                yield return Clip("bf_vidb1_day_", At("band1"), 2.2f, 200f, 28f, 90);
-                yield return Clip("bf_vidveh_day_", VehAt("burning"), 1.4f, 140f, 30f, 120);
-                // the collapse: watch the doomed building until it comes down, then 6 s more
-                {
-                    int dId = Id("doomed"); var dp = At("doomed"); float d0 = Time.realtimeSinceStartup, gone = -1f; int f = 0;
-                    while (Standing(dId) && Time.realtimeSinceStartup - d0 < 90f && BandOf(dId) == 3 && session.Structures.Buildings.TryGetValue(dId, out var db) && db.Hp >= 15) { Cam(dp, 2.6f, 200f, 28f); yield return null; }
-                    d0 = Time.realtimeSinceStartup;
-                    while (Time.realtimeSinceStartup - d0 < 40f && (gone < 0f || Time.realtimeSinceStartup - gone < 6f))
-                    {
-                        if (gone < 0f && !Standing(dId)) gone = Time.realtimeSinceStartup;
-                        Cam(dp, 2.6f, 200f, 28f); yield return Shot("bf_collapse_" + (f++).ToString("000"));
-                    }
-                }
+                yield return Subjects("day");
+                Debug.Log("FB-SHOTS bldfire day subjects done at " + (Time.realtimeSinceStartup - r0).ToString("0") + " s");
+                yield return Collapse("day");
                 yield return Lapse("bf_lapse_day_", At("cycle"), 2.4f, 200f, 28f);
                 int keepTod = atmosphere.TimeOfDay;
                 atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
                 yield return Settle(2f);
                 yield return Stills("night");
-                yield return Clip("bf_vidbld_night_", At("band3"), 2.2f, 200f, 28f, 120);
-                yield return Clip("bf_vidveh_night_", VehAt("burning"), 1.4f, 140f, 30f, 90);
-                yield return Lapse("bf_lapse_night_", At("cycle"), 2.4f, 200f, 28f);
+                yield return Subjects("night");
+                yield return Collapse("night");
+                Debug.Log("FB-SHOTS bldfire done at " + (Time.realtimeSinceStartup - r0).ToString("0") + " s");
                 atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
                 rts.PitchOverride = -1f;
             }

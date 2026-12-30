@@ -3,9 +3,13 @@
 // facilities on fire:
 //   * 'cycle': burns through every damage band (100 % down to 4 % over 96 s, then back to 100 %: the stages video);
 //   * 'held': three facilities held at 70 %, 45 % and 20 % (bands 1, 2, 3) while they burn, for the stills;
-//   * 'doomed': held at 15 % until `doomAfter` seconds, then left to the fire, which brings it down (the collapse);
+//   * 'doomed': held at 15 % until `doomAfter` seconds, then left to the fire, which brings it down (the collapse); the
+//     rework: `doomGap` seconds after it falls a new one is raised on its plot, burning, held, and doomed again, so the
+//     captures can film a collapse by day and another by night whenever they get there;
 // and out on open ground three of your vehicles held still: a tank at 55 % (the smoulder), a tank and an armoured car at
 // 22 % (on fire), plus a burning tank wreck. Hit points are held by a dev task (the fire's own damage is undone each tick).
+// The rework (2026-12-29): two made-to-last hostile rifle squads, holding fire, in reach of the level-III flamethrower turret
+// (slot 5), so it keeps firing (the jet and its landing fire) and its napalm catches (the pool fire).
 // Ordinary gameplay data, sandbox only; nothing changes a rule.
 import { isWater, T } from './constants.js';
 import { tileAt, wrapX } from './actionNavigation.js';
@@ -40,6 +44,9 @@ export function stageBuildingFire(game) {
   take('band2', .45);
   take('band3', .2);
   take('doomed', (t) => t < doomAfter ? .15 : null);
+  // the next collapse: raised doomGap after the last fell, held at 15 % for doomHold, then left to burn down
+  const doomGap = 8, doomHold = 25, doomType = roles.doomed?.type || 'barracks';
+  let doomId = roles.doomed?.id ?? null, doomAt = doomAfter, fellAt = null;
   // open dry ground about five units out from the headquarters for the vehicles
   const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && !game.buildingAtTile?.(t); };
   let field = null, dir = { x: 1, z: 0 };
@@ -61,6 +68,16 @@ export function stageBuildingFire(game) {
     }
     return null;
   };
+  // the flamethrower's targets: two hostile squads in its reach, made to last (as 'fbflames' does)
+  const foe = game.civs.find((c) => c.id !== me.id && !c.eliminated), flamer = fb.ai3, hostile = [];
+  if (foe && flamer) {
+    const ox = flamer.x - home.x, oz = flamer.z - home.z, ol = Math.hypot(ox, oz) || 1;
+    for (const [along, side] of [[1.6, -.45], [1.9, .45]]) {
+      const p = { x: wrapX(flamer.x + ox / ol * along - oz / ol * side), z: flamer.z + oz / ol * along + ox / ol * side };
+      const u = game.spawn(foe, 'rifle_squad', p, .3) || game.spawn(foe, 'rifle_squad', p, .8);
+      if (u) { u.mode = 'guard'; u.stance = 'holdFire'; u.maxHp *= 40; u.hp = u.maxHp; hostile.push(u.id); }
+    }
+  }
   const smoulder = place('tank', at(0, -.5), .55), burning = place('tank', at(0, .5), .22), car = place('armored_car', at(.9, 0), .22);
   const wp = at(-.9, 0), wt = tileAt(wp.x, wp.z);
   if (wt >= 0) {
@@ -78,9 +95,21 @@ export function stageBuildingFire(game) {
       b.hp = b.maxHp * f; b.fire = Math.max(b.fire, 100);
     }
     for (const [u, frac] of keep) if (game.units.get(u.id) === u) { u.hp = u.maxHp * frac; u.attack = null; }
+    if (doomId !== null && !game.buildings.has(doomId)) {
+      if (fellAt === null) fellAt = t;
+      const tile = t - fellAt >= doomGap ? openSlots(game, home)[0] : undefined;
+      if (tile !== undefined) {
+        const nb = addFacility(game, me, home, doomType, tile, { instant: true });
+        hold.delete(doomId);
+        doomId = nb.id; doomAt = t + doomHold; fellAt = null;
+        nb.fire = 1e5; nb.hp = nb.maxHp * .15;
+        const at0 = doomAt;
+        hold.set(nb.id, (tt) => tt < at0 ? .15 : null);
+      }
+    }
   } });
   game.refreshVisibility();
-  Object.assign(fb, { ...roles, doomAfter, cycle, vehicles: { field, smoulder: smoulder?.id ?? null, burning: burning?.id ?? null, car: car?.id ?? null, wreck: wp } });
+  Object.assign(fb, { ...roles, doomAfter, doomGap, doomHold, cycle, flamer: flamer ?? null, hostile, vehicles: { field, smoulder: smoulder?.id ?? null, burning: burning?.id ?? null, car: car?.id ?? null, wreck: wp } });
   staged.reply.scenario.name = 'fbbldfire';
   return staged;
 }
