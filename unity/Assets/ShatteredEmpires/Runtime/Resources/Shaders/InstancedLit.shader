@@ -591,9 +591,12 @@ Shader "SE/InstancedLit"
                             albedo = lerp(albedo, albedo * half3(.3h, .26h, .23h) + half3(.012h, .01h, .008h), scorch * .85h);
                             albedo = lerp(albedo, half3(.03h, .024h, .02h) * (.6h + .8h * rag2), hole);
                             smoothness *= 1.0h - scorch;
-                            half gap = (half)SE_CloudNoise(mp.xz * 31.0 + float2(_Time.y * .05, -_Time.y * .08) + 5.5);
+                            // (rework8 review: the glow in the gaps read as big smooth tan blobs, peach at night) only small embers show
+                            // between the fallen boards, clustered where they lie thinnest; the fire itself is the flamelets above
+                            half gap = (half)SE_CloudNoise(mp.xz * 88.0 + float2(_Time.y * .04, -_Time.y * .06) + 5.5);
+                            half gapL = (half)SE_CloudNoise(mp.xz * 23.0 + mp.y * float2(.9, -1.3) + 2.2);
                             half flickB = .75h + .25h * (half)sin(_Time.y * 2.1 + rag * 11.0);
-                            burnGlow += bb.heat * (hole * smoothstep(.55h, .82h, gap) * .5h * flickB + rim * .4h * (.8h + .2h * flickB));
+                            burnGlow += bb.heat * (hole * smoothstep(.74h, .9h, gap) * smoothstep(.45h, .7h, gapL) * .4h * flickB + rim * .4h * (.8h + .2h * flickB));
                             burnTint = lerp(burnTint, half3(1.0h, .28h, .045h), hole);
                             breachLit = bb.heat * roofK * (1.0h - hole) * saturate(1.0h - (dd - .95h) / .35h) * smoothstep(.3h, .7h, rimN)
                                 * (half)lerp(.2, 1.0, saturate(_SE_BurnFront.w));
