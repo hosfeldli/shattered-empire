@@ -38,6 +38,7 @@ Shader "SE/FireBody"
         float4 _SE_FxWind;
         float _SE_SoftParticles;
         float _SE_FireShape;
+        float4 _SE_TimeOfDay;   // Atmosphere: y the night weight
         TEXTURE3D(_SE_FireNoise); SAMPLER(sampler_SE_FireNoise);
 
         float FBH(float3 p) { p = frac(p * .1031); p += dot(p, p.zyx + 31.32); return frac((p.x + p.y) * p.z); }
@@ -116,7 +117,7 @@ Shader "SE/FireBody"
             o.data3 = float4(ft.baseH.x, ft.baseH.z, R, phi);
             o.data4 = float4(lean.x, lean.z, seed, ft.anim.w > 0 ? ft.anim.w : 1.6 / max(R0, .06));
             o.data5 = float4(ax, Rt, ft.shape.w);
-            o.data6 = float4(shaped ? .14 + .16 * h1 : .2 + .2 * h1, shaped ? .7 + .3 * h2 : .55 + .35 * h2, shaped ? .8 + .45 * h3 : 1, wide);
+            o.data6 = float4(shaped ? .14 + .16 * h1 : .2 + .2 * h1, shaped ? .66 + .26 * h2 : .55 + .35 * h2, shaped ? .8 + .45 * h3 : 1, wide);
             return o;
         }
 
@@ -249,7 +250,7 @@ Shader "SE/FireBody"
                     // half and cooling into soot
                     if (clump)
                     {
-                        float hc = .92 + .6 * u;
+                        float hc = .9 + .5 * u;
                         float2 cxz = i.data3.xy + Lt * (.1 + .9 * pow(hc, 1.5));
                         float rc = R * (.5 - .25 * u) * (.6 + .4 * sqrt(saturate(1 - ((.62 - cy) / ry) * ((.62 - cy) / ry))));
                         float3 dc3 = float3(p.x - cxz.x, (p.y - root - hc * H) / 1.7, p.z - cxz.y);
@@ -291,7 +292,13 @@ Shader "SE/FireBody"
                 col = lerp(col, float3(1.0, .36, .04), saturate((heat - .3) / .25));
                 col = lerp(col, float3(1.0, .60, .16), saturate((heat - .55) / .25));
                 col = lerp(col, float3(1.0, .82, .50), saturate((heat - .82) / .18) * max(saturate(1 - hv / .3), saturate(clumpHeat * 2 - 1)));
-                emis = .45 + .95 * heat;
+                // the night grade cools and greys the frame (saturation -18, white balance -14): the flame is pushed back
+                // to a deep orange against it, its tips darker, so it does not read pale peach in the dark
+                float nightK = saturate(_SE_TimeOfDay.y);
+                col.g *= 1 - .1 * nightK * (1 - heat * .5);
+                float lumC = dot(col, float3(.3, .55, .15));
+                col = max(lerp(lumC.xxx, col, 1 + .3 * nightK), 0);
+                emis = lerp(.45, .3, nightK) + .95 * heat;
             }
             else
             {
