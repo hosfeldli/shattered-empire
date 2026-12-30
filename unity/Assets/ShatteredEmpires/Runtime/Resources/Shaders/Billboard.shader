@@ -610,6 +610,20 @@ Shader "SE/Billboard"
                         r = abs(d.x) * (.8 + (lobe - .5) * 1.1) + (roll - .5) * 1.15 + (fine - .5) * .55;
                         body = (1 - smoothstep(.3, 1.0, r)) * smoothstep(.05, .35, fine + (1 - abs(d.x)) * .5);
                     }
+                    // fb/buildingfire rework (the research report: noise advected along the stream at the jet's speed, not
+                    // rising): a jet laid by FlamerJet2 carries its place along the stream (shape.x, in its segment's
+                    // half-lengths) and the fuel's speed (shape.z - 1000, the same units a second), so its tears ride down the
+                    // stream at the jet's own speed and run on from one segment into the next instead of scrolling in each card
+                    float sFlow = 0;
+                    if (i.shape.z >= 1000)
+                    {
+                        sFlow = d.y + i.shape.x - fmod(t, 600.0) * (i.shape.z - 1000);
+                        roll = fbm(float2(d.x * 1.3, sFlow * 1.1));
+                        fine = fbm(float2(d.x * 3.1 + 5.2, sFlow * 2.35));
+                        float lobe2 = fbm(float2(d.x * .8 + 2.7, sFlow * .65));
+                        r = abs(d.x) * (.8 + (lobe2 - .5) * 1.1) + (roll - .5) * 1.15 + (fine - .5) * .55;
+                        body = (1 - smoothstep(.3, 1.0, r)) * smoothstep(.05, .35, fine + (1 - abs(d.x)) * .5);
+                    }
                     float ends = smoothstep(-1.0, -.55, d.y) * (1 - smoothstep(.55, 1.0, d.y));
                     if (_SE_FireGrade.x > .5) ends *= 1 - smoothstep(.62, .97, abs(d.x));   // fb/firelook: no straight card edge along the stream
                     a = body * ends * i.color.a;
@@ -622,7 +636,7 @@ Shader "SE/Billboard"
                     {
                         // fb/firelook: the stream from the same procedural fire: a warped noise tears its sides into licks and
                         // its colour is the blackbody ramp of its heat (the particle's colour still cools it down the jet)
-                        float wn = SE_PFbm(float2(d.x * 2.1 + i.shape.z * 3.0, d.y * 2.6 - fmod(t, 900.0) * 8.5));
+                        float wn = SE_PFbm(i.shape.z >= 1000 ? float2(d.x * 2.1 + 3.3, sFlow * 1.3) : float2(d.x * 2.1 + i.shape.z * 3.0, d.y * 2.6 - fmod(t, 900.0) * 8.5));
                         a *= smoothstep(.12, .45, body * 1.05 + (wn - .5) * .9);
                         float ph = saturate(body * (1.12 - r * .75) * (.8 + wn * .45));
                         color = SE_FireRamp(ph, hot) * lerp(i.color.rgb, 1, .45) * (1 + i.shape.w * .5);

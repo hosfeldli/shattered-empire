@@ -543,6 +543,7 @@ namespace SE.Runtime.Effects
             UpdateBattle(dt * simulationRate);   // battle heat and haze (EffectsRenderer.Battle.cs)
             UpdateDamage(dt * simulationRate, wrap);   // battle-damage mask (EffectsRenderer.Damage.cs)
             markClock += Mathf.Max(0f, dt * simulationRate);
+            TickFlameGround(Mathf.Max(0f, dt * simulationRate));   // fb/buildingfire: flamethrower landings and napalm pools (EffectsRenderer.FlameGround.cs)
             TickBodies(Mathf.Max(0f, dt * simulationRate));   // fb/firelook: the persistent flame bodies' heat (EffectsRenderer.FireBodies.cs)
             craters.Refresh(markClock); RefreshFieldCraters(); wrecks.Refresh(markClock); rubble.Refresh(markClock); RefreshDecals(markClock); RefreshTracks(markClock); RefreshFoxholes(markClock); UpdateBlightFx();
             UpdateFlashes(dt);   // effect lights (EffectsRenderer.Lights.cs)

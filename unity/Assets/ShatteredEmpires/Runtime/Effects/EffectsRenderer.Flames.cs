@@ -146,6 +146,7 @@ namespace SE.Runtime.Effects
         /// <summary>The spots' glow quads into the fire-glow batch (after the wildfire's own hexes).</summary>
         void AddFlameSpotGlow(float reach2)
         {
+            if (!PerfFlags.OffFlameJet2 && FireMapOn) return;   // fb/buildingfire rework (the review: an orange wash on the ground): the light map lights the ground instead
             for (int i = 0; i < spotCount && fireGlow.Count < MaxFireGlow; i++)
             {
                 var s = spotAt[i];
@@ -258,6 +259,7 @@ namespace SE.Runtime.Effects
         public void FlamerJet(float3 from, float3 to, float halfAngle, float seconds = .9f, bool lead = true, float maxReach = 0f, float bulk = 1f)
         {
             if (!FlameLook) { FlamerJetLegacy(from, to, halfAngle, seconds, lead); return; }
+            if (!PerfFlags.OffFlameJet2) { FlamerJet2(from, to, halfAngle, seconds, lead, maxReach, bulk); return; }   // fb/buildingfire rework: the torn stream (FlameJet2.cs)
             var d = to - from;
             d.y = 0;
             float len = math.length(d);
@@ -460,6 +462,7 @@ namespace SE.Runtime.Effects
         public void Ignite(float3 p, float radius)
         {
             if (!FlameLook) { IgniteLegacy(p, radius); return; }
+            if (!PerfFlags.OffNapalm2 && BodiesOn) { Ignite2(p, radius); return; }   // fb/buildingfire rework: the napalm pool (FlameGround.cs)
             float y = GroundOr(p);
             var at = new float3(p.x, y, p.z);
             Scorch(at, radius * .9f);
@@ -481,6 +484,17 @@ namespace SE.Runtime.Effects
         public void BurningGround(float3 p, float radius, float strength)
         {
             if (!FlameLook) { BurningGroundLegacy(p, radius, strength); return; }
+            if (!PerfFlags.OffNapalm2 && BodiesOn)
+            {
+                // fb/buildingfire rework: a lasting pool fire (FlameGround.cs PoolFire: low flamelets, a downwind sheet, black columns, then a smoulder)
+                FeedPool(p, radius, strength);
+                if (R() < .25f * strength)
+                {
+                    var ev = new float3(R() - .5f, 1f + R(), R() - .5f) * .25f;
+                    Emit(p + new float3((R() - .5f) * radius, .04f, (R() - .5f) * radius), ev, .004f, 0, 1f + R(), new float3(1f, .6f, .2f), new float3(.8f, .2f, .05f), 1f, true, 2f, .3f, .2f, Streak, default, true);
+                }
+                return;
+            }
             float y = GroundOr(p);
             FlameSpot(new float3(p.x, y, p.z), radius * (.3f + .25f * strength), .3f);
             bool detail = FireDetail();
