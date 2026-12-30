@@ -158,6 +158,7 @@ namespace SE.Runtime.Rendering
         static readonly int ShiftId = Shader.PropertyToID("_Shift"), ClumpId = Shader.PropertyToID("_Clump"), MapResId = Shader.PropertyToID("_MapRes");
         static readonly int TrampleInId = Shader.PropertyToID("_TrampleIn"), TrampleOutId = Shader.PropertyToID("_TrampleOut"), StampsId = Shader.PropertyToID("_Stamps");
         static readonly int GroundNoiseId = Shader.PropertyToID("_GroundNoise"), GroundDetailId = Shader.PropertyToID("_GroundDetail");
+        static readonly int FrontTexId = Shader.PropertyToID("_SE_FrontTex"), FrontRectId = Shader.PropertyToID("_SE_FrontRect");   // fb/firelook
         static readonly int FireTexId = Shader.PropertyToID("_SE_FireTex"), GroundTexId = Shader.PropertyToID("_SE_GroundTex"), DamageTexId = Shader.PropertyToID("_SE_DamageTex");
         static readonly int BaseGroundTexId = Shader.PropertyToID("_SE_BaseGroundTex"), BlightTexId = Shader.PropertyToID("_SE_BlightTex"), ReliefTexId = Shader.PropertyToID("_SE_ReliefTex");
         static readonly int SEWindId = Shader.PropertyToID("_SE_Wind"), SEFogParamsId = Shader.PropertyToID("_SE_FogParams"), SEDamageOnId = Shader.PropertyToID("_SE_DamageOn");
@@ -443,6 +444,7 @@ namespace SE.Runtime.Rendering
                 cs.SetTexture(kGenerate, GroundNoiseId, Tex(terrain != null ? terrain.GetTexture(GroundNoiseId) : null, Texture2D.grayTexture));
                 cs.SetTexture(kGenerate, GroundDetailId, Tex(terrain != null ? terrain.GetTexture(GroundDetailId) : null, Texture2D.grayTexture));
                 cs.SetTexture(kGenerate, FireTexId, Tex(Shader.GetGlobalTexture(FireTexId), Texture2D.blackTexture));
+                cs.SetTexture(kGenerate, FrontTexId, Tex(Shader.GetGlobalTexture(FrontTexId), Texture2D.blackTexture)); cs.SetVector(FrontRectId, Shader.GetGlobalVector(FrontRectId));   // fb/firelook: no blades over a fire front's edge
                 cs.SetTexture(kGenerate, GroundTexId, Tex(Shader.GetGlobalTexture(GroundTexId), Texture2D.blackTexture));
                 cs.SetTexture(kGenerate, DamageTexId, Tex(Shader.GetGlobalTexture(DamageTexId), Texture2D.blackTexture));
                 cs.SetTexture(kGenerate, BaseGroundTexId, Tex(Shader.GetGlobalTexture(BaseGroundTexId), Texture2D.blackTexture));

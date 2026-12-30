@@ -125,6 +125,20 @@ float SE_WeatherSnow(float2 xz, float ny)
     return saturate(smoothstep(.15, .75, cover + (noise - .5) * .45) * facing);
 }
 float4 SE_FireAt(float2 xz) { return _SE_FireTex.SampleLevel(s_linear_repeat_sampler, SE_MapUVc(xz), 0); }
+// fb/firelook checkpoint 2: the front line map (EffectsRenderer.FireStrips.cs; r the glowing edge, g the char behind it), a
+// window in world xz (_SE_FrontRect: xy corner, z 1 / texel, w 1 while live), so no blade stands over the painted edge
+Texture2D<float4> _SE_FrontTex;
+float4 _SE_FrontRect;
+float SE_FrontAt(float2 xz)
+{
+    if (_SE_FrontRect.w < .5) return 0;
+    float2 q = (xz - _SE_FrontRect.xy) * _SE_FrontRect.z - .5;
+    if (any(q < 0) || any(q > 254)) return 0;
+    int2 c = (int2)floor(q); float2 f = q - c;
+    float2 a = lerp(lerp(_SE_FrontTex.Load(int3(c, 0)).rg, _SE_FrontTex.Load(int3(c.x + 1, c.y, 0)).rg, f.x),
+                    lerp(_SE_FrontTex.Load(int3(c.x, c.y + 1, 0)).rg, _SE_FrontTex.Load(int3(c + 1, 0)).rg, f.x), f.y);
+    return max(a.x * 1.5, a.y);
+}
 
 [numthreads(8, 1, 1)]
 void Clear(uint3 id : SV_DispatchThreadID)
@@ -326,6 +340,7 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         dens *= 1.0 - saturate(fireG.g * 3.0);
         dens *= 1.0 - smoothstep(.05, .5, fireG.b) * .5;
     }
+    dens *= 1.0 - smoothstep(.04, .22, SE_FrontAt(xz));   // fb/firelook: the fire front's glowing edge and the char behind it
     // the Blight: ground its slick has held is dead and pressed flat (Horde/MireCorruption.cs)
     float rotK = 0;
     if (_Masks.z > .5)

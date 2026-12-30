@@ -162,10 +162,10 @@ namespace SE.Runtime.Effects
                 float half = StripHalf(b.Length) / StripFrameOverFuel;   // the burning fuel's length, not the card's margin
                 var out2 = new float2(b.Axis.y, -b.Axis.x);   // toward the ground still to burn (Axis = (-dir.y, dir.x))
                 // the glowing line: about half a flame's height wide, brightest where the flames stand tallest
-                float w = math.clamp(b.Height * .3f, .05f, .16f);
-                SplatLine(frontR, b.Pos.xz, b.Axis, half, w, math.saturate(b.Heat * (.55f + .9f * b.Height)), minX, minZ, texel);
+                float w = math.clamp(b.Height * .12f, .03f, .07f);
+                SplatLine(frontR, b.Pos.xz, b.Axis, half, w, math.saturate(b.Heat * (.45f + .8f * b.Height)), minX, minZ, texel);
                 // the char right behind it (the burning side)
-                SplatLine(frontG, b.Pos.xz - out2 * (w * 1.6f), b.Axis, half, w * 1.8f, 1f, minX, minZ, texel);
+                SplatLine(frontG, b.Pos.xz - out2 * (w + .07f), b.Axis, half, .12f, 1f, minX, minZ, texel);
                 any++;
             }
             for (int k = 0; k < frontR.Length; k++)
