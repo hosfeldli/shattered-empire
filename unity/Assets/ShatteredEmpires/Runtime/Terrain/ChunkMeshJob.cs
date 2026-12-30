@@ -139,6 +139,10 @@ namespace SE.Runtime.Landscape
         /// <summary>fb/treelook (2026-12-29): 1 for the tree variety (a small lean per tree, dead and winter-bare broadleaves, saplings
         /// and shrubs along the wood's open edge); off with -perf-off treeshape.</summary>
         public int TreeLook;
+        /// <summary>fb/treepass (2026-12-30): 1 with the F4 trees and bushes: autumn colours by species, bare winter bushes, snow on
+        /// crowns and bushes where the ground lies white, and no ferns or straw there; off with -perf-off treepass.</summary>
+        public int TreePass;
+        float plantSnow;   // the lying-snow weight of the hex being planted (Execute; 0 off snowy looks)
         public NativeArray<int> Counts;                    // trees A/B, grass, understory, trees C/D
         public NativeArray<float> BoundsOut;               // min xyz, max xyz
 
@@ -634,7 +638,27 @@ namespace SE.Runtime.Landscape
             float sy = v.GroundHeight(sx, sz);
             float k = .75f + Hash(i * 79 + t, Seed + 24) * .5f;
             Understory[understory++] = InstanceData.TRS(MapSpace.W(sx, sy - .004f, sz), MapSpace.Yaw(h * 41f), new float3(s * .52f, s * .44f, s * .52f) * k,
-                new float4(.31f + h * .08f, .40f + h * .06f, .23f, 0));
+                TreePass != 0 && Season == 2 ? ShrubColor(i, 200 + t, h, dense) : WithSnow(new float4(.31f + h * .08f, .40f + h * .06f, .23f, 0)));
+        }
+
+        /// <summary>fb/treepass: the hex's lying-snow weight into a plant's instance alpha, in whole steps of 1/16: above the shrub
+        /// variant (0-.8), below a bare tree's -1 (SE/Foliage SE_PlantSnow).</summary>
+        float4 WithSnow(float4 col)
+        {
+            int k = TreePass == 0 ? 0 : (int)math.round(math.saturate(plantSnow) * 16f);
+            if (k > 0) col.w = col.w < -.5f ? -1f - k : math.min(col.w, .9f) + k;
+            return col;
+        }
+
+        /// <summary>fb/treepass: the colour of a turned tree, by species (0 broadleaf, 2 oak, 3 poplar): limes and maples gold, orange
+        /// and red, oaks russet and brown gold, poplars and birches clear yellow; one in ten still green.</summary>
+        float3 AutumnColor(int i, int t, int species, float3 green, float tone)
+        {
+            float pick = Hash(i * 43 + t, Seed + 14), h = Hash(i * 83 + t, Seed + 26);
+            float3 c = species == 2 ? (pick < .45f ? new float3(.60f, .40f, .17f) : pick < .80f ? new float3(.66f, .49f, .19f) : new float3(.55f, .30f, .15f))
+                : species == 3 || Look == BiomeLook.Boreal ? (pick < .75f ? new float3(.78f, .64f, .20f) : new float3(.68f, .60f, .24f))
+                : pick < .36f + tone * .2f ? new float3(.76f, .58f, .18f) : pick < .72f + tone * .1f ? new float3(.76f, .42f, .14f) : new float3(.62f, .21f, .12f);
+            return h > .90f ? math.lerp(green, c, .25f) : math.lerp(green, c, .72f + h * .22f);
         }
 
         /// <summary>R13: tree size by biome look: scrubby in the rocky desert, tall spruce in the boreal woods.</summary>
@@ -648,7 +672,7 @@ namespace SE.Runtime.Landscape
         /// R2: a broad tonal drift across the canopy (stands darker or lighter, warmer or cooler over a few hexes), so a forest
         /// seen from the strategic camera is never one flat green.
         /// </summary>
-        float4 TreeColor(int i, int t, float cx, float cz, float g, bool conifer, bool dense)
+        float4 TreeColor(int i, int t, float cx, float cz, float g, bool conifer, bool dense, int species = 0)
         {
             int groveId = (int)math.floor(cx / 12f) + (int)math.floor(cz / 12f) * 4099;
             float groveHash = Hash(groveId, Seed + 11);
@@ -657,7 +681,9 @@ namespace SE.Runtime.Landscape
                 : new float4(.36f + g * .07f + autumn * .14f, .44f + g * .06f - autumn * .04f, .29f + g * .025f, 0);
             if (Look == BiomeLook.Boreal && conifer) col.xyz = new float3(.19f + g * .03f, .27f + g * .04f, .22f + g * .02f);
             else if (Look == BiomeLook.Desert) col.xyz = conifer ? new float3(.31f + g * .04f, .34f + g * .04f, .23f) : new float3(.46f + g * .05f, .45f + g * .04f, .29f);
-            if (Look == BiomeLook.Autumn && Season != 1 && Season != 2 && !conifer && autumn > 0)
+            if (TreePass != 0 && !conifer && Season != 2 && autumn > 0 && (Season == 1 || Look == BiomeLook.Autumn && Season == 0))
+                col.xyz = AutumnColor(i, t, species, new float3(.36f + g * .07f, .44f + g * .06f, .29f), Hash(groveId, Seed + 15)) * (.92f + g * .16f);   // fb/treepass
+            else if (Look == BiomeLook.Autumn && Season != 1 && Season != 2 && !conifer && autumn > 0)
             {
                 float pick = Hash(i * 43 + t, Seed + 14), tone = Hash(groveId, Seed + 15);
                 float3 turn = pick < .32f + tone * .2f ? new float3(.74f, .56f, .17f) : pick < .68f + tone * .1f ? new float3(.76f, .38f, .12f) : new float3(.63f, .17f, .10f);
@@ -685,12 +711,22 @@ namespace SE.Runtime.Landscape
         {
             float3 c;
             if (Look == BiomeLook.Desert) c = new float3(.56f + g * .05f, .53f + g * .04f, .38f + g * .02f);
-            else if (Look == BiomeLook.Boreal && Season == 2) return new float4(.88f + g * .08f, .91f + g * .06f, .95f + g * .04f, 0);
+            else if (Look == BiomeLook.Boreal && Season == 2 && TreePass == 0) return new float4(.88f + g * .08f, .91f + g * .06f, .95f + g * .04f, 0);
             else
             {
                 c = new float3(.34f + g * .07f, .44f + g * .06f, .27f + g * .03f);
                 if (Look == BiomeLook.Boreal) c *= new float3(.86f, .9f, .92f);
                 float h = Hash(i * 71 + t, Seed + 81);
+                if (TreePass != 0 && (Season == 2 || Season == 1 || Look == BiomeLook.Autumn))
+                {
+                    // fb/treepass. Winter: half of them bare twigs, the rest evergreens (juniper, holly) and brown-leaved beech scrub.
+                    // Autumn: hazel gold, bramble russet, spindle and dogwood crimson, some still green
+                    float w = 0f, pick = Hash(i * 89 + t, Seed + 82);
+                    if (Season == 2) { if (h < .52f) w = -1f; c = h < .52f ? new float3(.42f, .36f, .30f) : h < .84f ? new float3(.27f + g * .04f, .35f + g * .04f, .25f) : new float3(.46f, .36f, .24f); }
+                    else if (h < (Season == 1 ? .82f : .5f)) c = math.lerp(c, pick < .42f ? new float3(.68f, .55f, .20f) : pick < .78f ? new float3(.64f, .40f, .17f) : new float3(.58f, .22f, .15f), .60f + g * .30f);
+                    if (dense) c *= .8f;
+                    return WithSnow(new float4(c, w));
+                }
                 if (Season == 1 || Look == BiomeLook.Autumn && h < .3f)
                     c = math.lerp(c, h < .5f ? new float3(.66f, .40f, .14f) : new float3(.62f, .52f, .20f), Season == 1 ? .6f : .75f);
                 else if (Season == 2) c = new float3(.42f + g * .05f, .38f + g * .04f, .31f);
@@ -707,7 +743,8 @@ namespace SE.Runtime.Landscape
                 variant = vh < (spring ? .22f : .10f) ? .2f : vh < (spring ? .30f : .17f) ? .4f : vh < (spring ? .36f : .22f) ? .6f : vh < (Look == BiomeLook.Autumn || Season == 1 ? .40f : .29f) ? .8f : 0f;
                 if (Look == BiomeLook.Boreal && variant > .1f && variant < .7f) variant = vh < .05f ? .6f : 0f;   // the north: a little heather only
             }
-            return new float4(c, variant);
+            if (TreePass != 0 && plantSnow > .2f) variant = 0f;   // fb/treepass: nothing flowers in the snow
+            return WithSnow(new float4(c, variant));
         }
 
         /// <summary>
@@ -799,6 +836,7 @@ namespace SE.Runtime.Landscape
         {
             bool wood = Wooded(i);
             if (!wood && b != 7) return;
+            if (TreePass != 0 && plantSnow > .12f) return;   // fb/treepass: no ferns where snow lies
             int wooded = 0;
             for (int d = 0; d < 6; d++) { int n = Nb[i * 6 + d]; if (n < 0 || Known[n] == 0 || Wooded(n)) wooded++; }
             float count = !wood ? 2f : dense ? 8f : wooded < 6 ? 6f + (6 - wooded) * .8f : 4f;
@@ -1412,6 +1450,8 @@ namespace SE.Runtime.Landscape
                     // fb/citywalls: a server rock blocks movement even where no trees grow (a plaza's edge), so it is drawn there too
                     if ((Blocked[lr * Cs + lq] & TreeBlockBits) != 0) { if (v.ServerRocks != 0) PlaceRocks(v, i, Biome[i], cx, cz, false, ref rocks, ref outcrops, ref screes); continue; }
                     int b = Biome[i];
+                    plantSnow = 0f;   // fb/treepass
+                    if (TreePass != 0 && (Look == BiomeLook.Boreal || Look == BiomeLook.Highland)) { BlurAttrs(v, i, cx, cz, out _, out var snowBio); plantSnow = snowBio.w; }
                     float groveNoise = noise.snoise(new float2(cx, cz) * .095f + Seed * .013f) * .5f + .5f;
                     float grove = math.smoothstep(.40f, .72f, groveNoise);
                     float count = TreeCount(i, b, cx, cz, grove);   // R12 / R13: dense stands, thinned at the edges, by biome
@@ -1481,13 +1521,14 @@ namespace SE.Runtime.Landscape
                         // R13: the biome's species mix (boreal spruce, desert juniper and pine) and size; the colour by season,
                         // biome (autumn patches) and stand (R2: broad tonal drift across the canopy)
                         conifer = LookConifer(i, t, b, conifer);
-                        var col = TreeColor(i, t, cx, cz, g, conifer, dense);
+                        var col = TreeColor(i, t, cx, cz, g, conifer, dense, TreePass != 0 && !conifer ? BroadleafSpecies(i, t, b, dense, lined) : 0);
                         s *= LookTreeScale(b);
                         float th = TreeHeight > 0 ? TreeHeight : 1f, tw = 1f + (th - 1f) * .5f;   // Ticket 4: taller trees grow a little wider too
                         if (Foliage2 != 0) tw *= .88f + Hash(i * 53 + t, Seed + 17) * .26f;   // foliage round 2: crowns of different widths, so a stand's outline varies
                         if (fdCut != 0) { if (fdFall) EmitFall(x, y, z, fdAngle, s * tw, conifer, col); continue; }   // fb/forestdrive
                         var inst = InstanceData.TRS(MapSpace.W(x, y - 0.01f, z), MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f), new float3(s * tw, s * (0.9f + g * 0.4f) * th, s * tw), col);
                         if (TreeLook != 0) TreeVariety(v, i, t, b, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref understory);   // fb/treelook
+                        if (!conifer && plantSnow > 0f) inst.Color = WithSnow(inst.Color);   // fb/treepass
                         int species = conifer ? 1 : BroadleafSpecies(i, t, b, dense, lined);
                         if (species == 1) { if (treeB < TreesB.Length) TreesB[treeB++] = inst; }
                         else if (species == 2) { if (treeC < TreesC.Length) TreesC[treeC++] = inst; }
@@ -1568,7 +1609,7 @@ namespace SE.Runtime.Landscape
                             if (al > 1e-4f) plantRot = math.mul(quaternion.AxisAngle(axis / al, math.asin(math.min(al, 1f))), plantRot);
                         }
                         var plant = InstanceData.TRS(MapSpace.W(x, y - .0007f, z), plantRot, new float3(scale), color);
-                        if (grass < Grass.Length && NoGrassCards == 0) Grass[grass++] = plant;   // fb/grassgpu: none under the blade field
+                        if (grass < Grass.Length && NoGrassCards == 0 && (TreePass == 0 || plantSnow < .12f)) Grass[grass++] = plant;   // fb/grassgpu: none under the blade field
                         if (dense) color.xyz *= .78f;   // shaded forest floor
                         // 2026-12-19: the understory is the Blender shrub now (about 1 unit across: 3-6 m bushes; it was a 1/2-unit
                         // tuft of six bare stalks drawn at .55-.95)

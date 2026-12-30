@@ -53,8 +53,8 @@ Shader "SE/Foliage"
         _LeafNTex ("Leaf spray normal xy, thinness (FoliageLeafN)", 2D) = "bump" {}
         _TPLeaf ("Sprays: crown normal, leaf normal, leaf detail, edge-on erosion", Vector) = (1, .85, .85, .72)
         _TPLight ("Sprays: wrap, sun left in the heart, shadow lift (tree heights), scatter", Vector) = (.30, .22, .14, .045)
-        _TPAmbLow ("Sprays: sky light in the heart, w tone far away", Vector) = (.62, .66, .52, .84)
-        _TPAmbHigh ("Sprays: sky light on the shell, w tone close by", Vector) = (1.05, 1.08, .96, .95)
+        _TPAmbLow ("Sprays: sky light in the heart, w tone far away", Vector) = (.62, .66, .52, .70)
+        _TPAmbHigh ("Sprays: sky light on the shell, w tone close by", Vector) = (1.05, 1.08, .96, .88)
         _TPThru ("Sprays: colour of light through a leaf, w toward a low sun", Vector) = (1.10, 1.06, .42, .45)
         _TPMisc ("Sprays: light from behind, ground bounce, rim, sheen", Vector) = (.40, .26, .25, .02)
     }
@@ -125,11 +125,14 @@ Shader "SE/Foliage"
             half facing = (half)abs(dot(cardPlane * rsqrt(l2), normalize(_WorldSpaceCameraPos - positionWS)));
             return (half)_TPLeaf.w * (1.0h - smoothstep(.10h, .46h, facing));
         }
-        bool SE_SpraySet(float set) { return abs(set - 2.0) < .5; }   // the impostor sets baked from F4 models (TreeImpostors: 2 oak)
+        bool SE_SpraySet(float set) { return set < .5 || set > 1.5; }   // the impostor sets baked from F4 models (TreeImpostors: every one but the fir)
+        // a bare tree's or bush's cards show the winter twigs of their branchlet (build_trees4.py TWIGS: cell 0, the birch's cell 1)
+        float2 SE_TwigUV(float2 uv) { return float2(uv.x > .25 && uv.y < .75 ? .15625 : 0.0, .34375) + frac(uv * 4.0) * .15625; }
+        half3 SE_TwigColor(float2 twigUV) { return twigUV.x > .15625 ? half3(.45h, .37h, .34h) : half3(.52h, .45h, .37h); }   // sRGB
         // woods lie darker than the meadow they stand in, the more so from afar, where the gaps between the leaves are no longer drawn
         half SE_SprayTone(float3 positionWS, half ao)
         {
-            half far = (half)smoothstep(1.5, 14.0, distance(_WorldSpaceCameraPos, positionWS));
+            half far = (half)smoothstep(1.5, 9.0, distance(_WorldSpaceCameraPos, positionWS));
             return lerp((half)_TPAmbHigh.w, (half)_TPAmbLow.w, far) * lerp(lerp(.80h, .40h, far), 1.0h, ao);
         }
         half SE_SprayDiffuse(half nl, half ao) { return saturate((nl + (half)_TPLight.x) / (1.0h + (half)_TPLight.x)) * lerp((half)_TPLight.y, 1.0h, ao); }
@@ -157,6 +160,30 @@ Shader "SE/Foliage"
         TEXTURE2D(_LeavesTex); SAMPLER(sampler_LeavesTex);
         TEXTURE2D(_RockTex); SAMPLER(sampler_RockTex);
         float4 _RockTex_TexelSize;
+
+        // ---------------------------------------------------------------- fb/treepass: snow on crowns and bushes
+        // A plant carries snow where the ground round it does: its place's lying-snow weight comes in the instance alpha (whole
+        // steps of 1/16 above the shrub variant, or below the bare trees' -1; ChunkMeshJob.WithSnow) and is held against the same
+        // macro field as Terrain.shader's lying snow. 0..1 at the root.
+        half SE_PlantSnow(float3 rootWS, float a)
+        {
+            float w = (a < -.5 ? floor(-a - .999) : floor(a + .001)) / 16.0;
+            if (_TreePass < .5 || w < .03 || w > 1.5) return 0;
+            float inv = _SE_FogParams.x, f = inv > 1e-5 ? max(1.0, round(.0105 / inv)) * inv : .0105;
+            float4 m = SAMPLE_TEXTURE2D_LOD(_GroundNoise, sampler_GroundNoise, rootWS.xz * f + float2(.13, .71), 0);
+            float field = m.r * .55 + m.b * .30, thresh = lerp(.80, .26, w);
+            return (half)(smoothstep(thresh - .09, thresh + .05, field) * smoothstep(0, .25, w));
+        }
+        half SE_PlantVariant(half a) { return a < 0 ? a : frac(a + .001h); }
+        // the cover itself: soft and white on what faces the sky, broken along its edge, thin in the crown's hollows
+        half3 SE_SnowOn(half3 albedo, half up, half ao, half paint, half amount, float3 positionWS)
+        {
+            float3 q = positionWS * 23.0;
+            half lump = (half)(sin(q.x + sin(q.z * 1.3) * 1.7) * sin(q.z * .9 + q.y * 1.4) * .5 + .5);
+            half k = smoothstep(.22h, .72h, up * .80h + (ao - .5h) * .45h + (lump - .5h) * .30h + (paint - .6h) * .30h) * amount;
+            return lerp(albedo, lerp(half3(.60h, .66h, .75h), half3(.82h, .85h, .89h), saturate(up * .6h + lump * .5h)), k * .92h);
+        }
+        // ---------------------------------------------------------------- end fb/treepass
 
         float SE_NHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
         // bodycam2: with the body cam open, a tree's or shrub's leaves and twigs within a few metres of the lens dither away
@@ -426,6 +453,7 @@ Shader "SE/Foliage"
                     o.fogCoord = ComputeFogFactor(o.positionCS.z);
                     o.objectPos = 0; o.surface = surface; o.uv = imp.uvA;
                     o.impUV = imp.uvBC; o.impW = imp.w; o.impX.xyz = imp.rx; o.impZ = imp.rz;
+                    o.grassTip.x = SE_PlantSnow(root, c.a);   // fb/treepass
                     return o;
                 }
                 UNITY_BRANCH if (_Grass > .5)
@@ -445,6 +473,8 @@ Shader "SE/Foliage"
                     o.objectPos = 0; o.surface = surface; o.uv = v.uv;
                     return o;
                 }
+                // fb/treepass: a bare tree's branchlet cards show their winter twigs (surface 17) instead of collapsing
+                if (surface == 12u && _Wind < 1.5 && SE_SprayCard(v.uv) && _Instances[SE_InstanceIndex(instanceID)].color.a < -.5) { surface = 17u; v.uv = SE_TwigUV(v.uv); }
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, surface == 12u, p, n, c, root, s);
                 o.positionWS = p; o.normalWS = n; o.rootWS = root;
                 o.fireI = _Rock < .5 ? (half4)SE_FireOwn(root) : 0;
@@ -452,13 +482,13 @@ Shader "SE/Foliage"
                 if (_Rock < .5) o.fireI.r = (half)SE_CorruptionOwn(root);
                 // bark keeps its own warm albedo rather than inheriting a green canopy tint (as InstancedLit)
                 bool bark = _Rock < .5 && (surface == 13u || surface != 12u && v.vcolor.r > v.vcolor.g * 1.15);   // 13: bark (build_trees.py)
-                half3 tint = bark ? half3(1, 1, 1) : (half3)c.rgb;
+                half3 tint = bark ? half3(1, 1, 1) : surface == 17u ? SE_TwigColor(v.uv) : (half3)c.rgb;
                 // ground contact: the foot of a trunk, shrub stem or rock darkens into the soil over its first metre or so
                 half foot = _Wind > 1.5 ? 1.0h : (half)saturate(v.positionOS.y * s.y / max(.0001, (_Rock > .5 ? .09 : .06) * max(s.y, .05)) + .08);
                 o.color = half4(tint * (half3)v.vcolor.rgb, foot);
                 float hv = SE_NHash(root.xz * 3.17), hh = SE_NHash(root.zx * 5.31 + 1.7);
                 o.vary = half4((half)hv, (half)hh, (half)(s.y), (half)c.a);   // w: the instance alpha (shrub variant, foliage round 2)
-                o.grassTip = float2(0, _Foliage2 > .5 ? v.vcolor.a : 1.0);    // y: the model's canopy occlusion (F2 vertex alpha)
+                o.grassTip = float2(_Rock < .5 && _Wind < 1.5 ? SE_PlantSnow(root, c.a) : 0, _Foliage2 > .5 ? v.vcolor.a : 1.0);    // x: fb/treepass, the snow it carries; y: the model's canopy occlusion (F2 vertex alpha)
                 o.positionCS = TransformWorldToHClip(p);
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 o.objectPos = v.positionOS * s;
@@ -504,6 +534,7 @@ Shader "SE/Foliage"
                 else if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
                 albedo *= lerp(half3(1, 1, 1), value * hue, leafK);
                 half4 fireV = i.fireI;
+                UNITY_BRANCH if (i.grassTip.x > .01h) albedo = SE_SnowOn(albedo, n.y, ao, .6h, (half)i.grassTip.x * lerp(.75h, 1.0h, leafK) * saturate(1.0h - fireV.a * 3.0h), i.positionWS);   // fb/treepass
                 UNITY_BRANCH if (fireV.a > .01h)
                 {
                     half ch = fireV.a;
@@ -527,7 +558,7 @@ Shader "SE/Foliage"
                 half3 light = sun.color * diffuse * lit;
                 if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, n) + SE_FxLights(i.positionWS, half3(0, 1, 0)) * 1.4h * leafK;
                 half3 ambient = SE_Ambient(n) * lerp(half3(1, 1, 1), lerp(half3(.22h, .26h, .32h), half3(1.04h, 1.04h, 1.0h), ao), leafK);
-                if (spray) ambient = lerp(ambient, SE_SprayAmbient(SE_Ambient(n), n, ao, sun.color, sun.direction.y), leafK);
+                if (spray) ambient = lerp(ambient * half3(1.45h, 1.25h, .90h) + half3(.10h, .10h, .05h) * sun.color * saturate(sun.direction.y), SE_SprayAmbient(SE_Ambient(n), n, ao, sun.color, sun.direction.y), leafK);
                 half3 color = albedo * (light + ambient);
                 half3 viewDir = (half3)normalize(GetWorldSpaceViewDir(i.positionWS));
                 if (spray) color += SE_SprayGlow(albedo, n, n, viewDir, ambient, sun.color, sun.direction, ao, .55h, lit) * leafK;
@@ -571,6 +602,7 @@ Shader "SE/Foliage"
                 float3 dpx = ddx(i.positionWS), dpy = ddy(i.positionWS);
                 float2 dux = ddx(i.uv), duy = ddy(i.uv);
                 // (leaves smaller than about two pixels: their normals have averaged out, so the sample is left away)
+                bool twig = i.surface == 17u;   // a bare tree's twigs
                 half leafN = spray ? (half)saturate(2.83 - .4166 * log2(max(max(dot(dux, dux), dot(duy, duy)) * 4194304.0, 1.0))) : 0;   // full to mip 2.2, gone at 3.4 of the 1024 map
                 UNITY_BRANCH if (leafN > .02h)
                 {
@@ -640,7 +672,7 @@ Shader "SE/Foliage"
                         half tops = saturate((spray ? nc.y : n.y) * 1.4h - .25h) * ao2 * ao2;
                         detail *= lerp(half3(1, 1, 1), half3(1.14h, 1.13h, .82h), tops * .38h);
                         // shrubs (instance alpha, ChunkMeshJob.ShrubColor): blossom flecks on the outer shell, or red leaves
-                        half variant = i.vary.w;
+                        half variant = SE_PlantVariant(i.vary.w);   // fb/treepass: without the snow steps
                         UNITY_BRANCH if (variant > .05h)
                         {
                             if (variant > .7h) detail *= half3(1.30h, .78h, .74h);   // red-leaved (dogwood, barberry)
@@ -661,6 +693,14 @@ Shader "SE/Foliage"
                         half warmT = saturate((i.color.r - i.color.g * 1.05h) * 6.0h);
                         detail *= lerp(half3(1, 1, 1), lerp(half3(1.10h, .82h, .70h), half3(.92h, 1.10h, 1.12h), ch), warmT * .55h);
                     }
+                }
+                else if (twig)
+                {
+                    // fb/treepass: winter twigs, cut like the leaves (the mips keep their share of the card), a little lighter at the tips
+                    half a = (tex.a - (half)_Cutoff - fireV.a * .3h - SE_SprayEdge(cardPlane, i.positionWS) * .5h) / alphaWidth + .5h;
+                    clip(a - .02h);
+                    coverage = saturate(a);
+                    detail = lerp(1.0h, tex.rgb / SE_SPRAY_MEAN, .7h) * (.82h + i.vary.x * .30h) * lerp(.72h, 1.06h, (half)i.grassTip.y);
                 }
                 else if (rock)
                 {
@@ -692,6 +732,9 @@ Shader "SE/Foliage"
                 // ground contact: soil-dark at the foot
                 half foot = i.color.a;
                 if (!grass) albedo *= lerp(rock ? .55h : .42h, 1.0h, smoothstep(0.0h, 1.0h, foot));
+                UNITY_BRANCH if (!rock && !grass && i.grassTip.x > .01h)   // fb/treepass: snow on the crown, the limbs and the bushes
+                    albedo = SE_SnowOn(albedo, spray || twig ? nc.y : n.y, leaf ? (half)i.grassTip.y : .5h, spray ? dot(tex.rgb, half3(.3h, .59h, .11h)) / SE_SPRAY_MEAN * .6h : .6h,
+                        (half)i.grassTip.x * (spray ? 1.0h : twig ? .60h : .85h) * saturate(1.0h - fireV.a * 3.0h), i.positionWS);
                 half ember = 0;
                 UNITY_BRANCH if (!rock && fireV.a > .01h)
                 {
@@ -752,7 +795,7 @@ Shader "SE/Foliage"
                 half3 ambient = SE_Ambient(n);
                 if (leaf && v2) ambient *= lerp(half3(.22h, .26h, .32h), half3(1.04h, 1.04h, 1.0h), canopyAO);   // foliage round 2: canopy occlusion, cool in the shade
                 if (spray) ambient = SE_SprayAmbient(SE_Ambient(n), nc, canopyAO, sun.color, sun.direction.y);   // fb/treepass
-                else if (barkV2 && _TreePass > .5) ambient = ambient * half3(1.45h, 1.25h, .90h) + half3(.10h, .10h, .05h) * sun.color * saturate(sun.direction.y);   // fb/treepass: bark in the shade stays brown (light off the ground and the leaves)
+                else if ((barkV2 || twig) && _TreePass > .5) ambient = ambient * half3(1.45h, 1.25h, .90h) + half3(.10h, .10h, .05h) * sun.color * saturate(sun.direction.y);   // fb/treepass: bark in the shade stays brown (light off the ground and the leaves)
                 half3 color = albedo * (light + ambient);
                 half3 viewDir = (half3)normalize(GetWorldSpaceViewDir(i.positionWS));
                 if (grass)
@@ -906,16 +949,21 @@ Shader "SE/Foliage"
                 z = 1.0 - z;
                 #endif
                 o.positionCS = float4(uv.x * 2.0 - 1.0, (uv.y * 2.0 - 1.0) * _SE_BakeCell.w, z, 1.0);
-                if (_SE_BakeBare > .5 && o.surface == 12u) o.positionCS = float4(2, 2, 2, 1);
+                if (_SE_BakeBare > .5 && o.surface == 12u)
+                {
+                    if (SE_SprayCard(v.uv)) { o.surface = 17u; o.uv = SE_TwigUV(v.uv); o.vcolor.rgb = SE_TwigColor(o.uv); }   // fb/treepass: the winter twigs
+                    else o.positionCS = float4(2, 2, 2, 1);
+                }
                 return o;
             }
             BakeOut frag(BakeV i)
             {
                 bool leaf = i.surface == 12u;
                 half4 tex = SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv);
-                if (leaf) clip(tex.a - (half)_Cutoff);
+                if (leaf || i.surface == 17u) clip(tex.a - (half)_Cutoff);
                 half3 lin = SRGBToLinear(saturate(i.vcolor.rgb));
-                if (leaf && SE_SprayCard(i.uv)) lin *= lerp(1.0h, tex.rgb / SE_SPRAY_MEAN, (half)_TPLeaf.z);   // fb/treepass
+                if (i.surface == 17u) lin *= lerp(1.0h, tex.rgb / SE_SPRAY_MEAN, .7h) * lerp(.72h, 1.06h, i.vcolor.a);   // fb/treepass
+                else if (leaf && SE_SprayCard(i.uv)) lin *= lerp(1.0h, tex.rgb / SE_SPRAY_MEAN, (half)_TPLeaf.z);   // fb/treepass
                 else if (leaf) lin *= lerp(1.0h, tex.rgb / max((half)_LeafMean, .02h), .55h);
                 else if (_Foliage2 > .5 && i.surface == 13u)
                 {

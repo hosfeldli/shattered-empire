@@ -136,7 +136,7 @@ namespace SE.Runtime.Landscape
         /// <summary>foliage2: grass patches past this eye distance are not drawn (they have shrunk away in the shader by 5.6); the two-card Lo past 3.6.</summary>
         public float GrassDistance = 7.2f;   // foliage round 2: the shrink runs to 6.4 (was 6.5 / 5.6)
         readonly float[] grassLodDistances = { 4.0f };
-        int ShrubKindNow() => Look == BiomeLook.Desert ? 1 : Look == BiomeLook.Boreal && Season == 2 ? 2 : 0;
+        int ShrubKindNow() => Look == BiomeLook.Desert ? 1 : Look == BiomeLook.Boreal && Season == 2 && !FoliageSprays.On ? 2 : 0;   // fb/treepass: the snow lies on the bush itself (SE/Foliage), not in its model
         static void LoadShrubs()
         {
             if (shrubsLoaded) return;
@@ -483,6 +483,7 @@ namespace SE.Runtime.Landscape
                 ClearFerns = PerfFlags.OffSiteFerns ? 0 : 1,   // fb/polishfx: and of ferns
                 Grass2 = RenderResources.Grass2 ? 1 : 0, Foliage2 = RenderResources.Foliage2 ? 1 : 0,   // foliage2: grass patches
                 TreeLook = PerfFlags.OffTreeShape ? 0 : 1,   // fb/treelook
+                TreePass = FoliageSprays.On ? 1 : 0,   // fb/treepass
                 NoGrassCards = SE.Runtime.Rendering.GrassField.Supported ? 1 : 0,   // fb/grassgpu
             };
             ForestDriveSchedule(p, ref job, cx, cy, cs);   // fb/forestdrive: worn lanes and felled trees

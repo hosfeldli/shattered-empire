@@ -15,6 +15,8 @@ namespace SE.Runtime.Rendering
     public static class FoliageSprays
     {
         public const float Cutoff = .35f;
+        /// <summary>The sprays are in the tree material (the F4 trees, their seasons and their snow are on).</summary>
+        public static bool On { get; private set; }
         static string devDir;
         static bool devLooked;
         static string DevDir
@@ -57,6 +59,7 @@ namespace SE.Runtime.Rendering
             m.SetTexture("_LeavesTex", atlas);
             m.SetTexture("_LeafNTex", leafN);
             m.SetFloat("_TreePass", 1f);
+            On = true;
             Tune(m, "tune.txt");
         }
 
@@ -88,6 +91,7 @@ namespace SE.Runtime.Rendering
             const int cell = 512;
             var src = t.GetPixels(0);
             for (int k = 0; k < src.Length; k++) src[k] = new Color(Lin(src[k].r), Lin(src[k].g), Lin(src[k].b), src[k].a);
+            var t0 = src; var twigWant = new float[2];
             int cx = Mathf.Max(1, w / cell), cy = Mathf.Max(1, h / cell);
             var want = new float[cx * cy];
             for (int c = 0; c < want.Length; c++) want[c] = Coverage(src, w, c % cx * cell, c / cx * cell, Mathf.Min(cell, w), 1f);
@@ -120,12 +124,25 @@ namespace SE.Runtime.Rendering
                         float s = (lo + hi) * .5f;
                         for (int y = y0; y < y0 + size; y++) for (int x = x0; x < x0 + size; x++) outp[y * w + x].a = Mathf.Clamp01(dst[y * w + x].a * s);
                     }
+                // the winter twigs (build_trees4.py TWIGS): thin lines, so their share of the cell may grow a little with distance
+                foreach (var rc in Twigs)
+                {
+                    int s0 = rc.z >> mip, x0 = rc.x >> mip, y0 = rc.y >> mip;
+                    if (s0 < 5 || t.width != 2048) continue;
+                    if (mip == 1) twigWant[rc.x > 0 ? 1 : 0] = Coverage(t0, 2048, rc.x, rc.y, rc.z, 1f);
+                    float goal = twigWant[rc.x > 0 ? 1 : 0] * Mathf.Lerp(1f, 1.8f, mip / 4f), lo = .25f, hi = 8f;
+                    for (int it = 0; it < 14; it++) { float mid = (lo + hi) * .5f; if (Coverage(dst, w, x0, y0, s0, mid) < goal) lo = mid; else hi = mid; }
+                    float s = (lo + hi) * .5f;
+                    for (int y = y0; y < y0 + s0; y++) for (int x = x0; x < x0 + s0; x++) outp[y * w + x].a = Mathf.Clamp01(dst[y * w + x].a * s);
+                }
                 src = dst;   // the next mip averages the true coverage, not the scaled one
                 var px = new Color[outp.Length];
                 for (int k = 0; k < px.Length; k++) px[k] = new Color(Gam(outp[k].r), Gam(outp[k].g), Gam(outp[k].b), outp[k].a);
                 t.SetPixels(px, mip);
             }
         }
+
+        static readonly Vector3Int[] Twigs = { new Vector3Int(0, 704, 320), new Vector3Int(320, 704, 320) };   // x, y, size
 
         static float Coverage(Color[] p, int w, int x0, int y0, int size, float scale)
         {

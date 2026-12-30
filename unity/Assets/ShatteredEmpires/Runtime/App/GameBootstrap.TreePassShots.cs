@@ -27,6 +27,85 @@ namespace SE.Runtime.App
             void Update() { foreach (var b in Show) b.Draw(); }
         }
 
+        /// <summary>
+        /// Group 'treeseason' on the same staging: the real forest edge nearest your base in summer, autumn, a bare winter and the snowy
+        /// north (ts_&lt;season&gt;_&lt;zoom&gt;: close 2.2, combat 5.5, far 18, high 45: the hi, Lo and impostor bands), summer also by night, and a
+        /// selected squad under the crowns (ts_cutout). Run it with and without -perf-off treepass for the comparison set. With
+        /// -tp-perfonly: the frame time over the wood at close, middle and far instead ("FB-SHOTS perf treeseason" lines).
+        /// </summary>
+        IEnumerator TreeSeasonShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle)
+        {
+            var w = session.World; var g = w.Grid;
+            Vector3 P(Newtonsoft.Json.Linq.JToken t) => t is Newtonsoft.Json.Linq.JObject o ? new Vector3((float)o["x"], 0, (float)o["z"]) : Vector3.zero;
+            var home = P(fbStage?["home"]);
+            bool OpenNear(int t) { for (int d = 0; d < 6; d++) { int n = g.Nb[t * 6 + d]; if (n >= 0 && w.Known[n] != 0 && (w.Biome[n] == 2 || w.Biome[n] == 3)) return true; } return false; }
+            int WoodsRound(int t) { int c = 0; for (int d = 0; d < 6; d++) { int n = g.Nb[t * 6 + d]; if (n >= 0 && w.Biome[n] == 4) c++; } return c; }
+            int ft = -1; float best = float.MaxValue;
+            for (int t = 0; t < g.N; t++)
+            {
+                if (w.Known[t] == 0 || w.Biome[t] != 4 || !OpenNear(t)) continue;
+                float dx = g.DxWrap(home.x, g.CenterX(t)), dz = g.CenterZ(t) - home.z, dd = Mathf.Sqrt(dx * dx + dz * dz) - 4f * WoodsRound(t);
+                if (dd < best) { best = dd; ft = t; }
+            }
+            if (ft < 0) { Debug.Log("FB-SHOTS treeseason: no forest edge"); yield break; }
+            var at = new Vector3(g.CenterX(ft), 0, g.CenterZ(ft));
+            Debug.Log($"FB-SHOTS treeseason forest edge hex {ft} at {at.x:0.0},{at.z:0.0}, sprays {FoliageSprays.On}");
+            if (opts.Has("tp-perfonly"))
+            {
+                var timing = new FrameTiming[1];
+                foreach (var (zoom, d) in new[] { ("close", 5.5f), ("middle", 18f), ("far", 60f), ("close", 5.5f), ("middle", 18f), ("far", 60f) })
+                {
+                    cam(at, d, 150f, -1f); yield return settle(1.2f);
+                    float t0 = Time.realtimeSinceStartup; int frames = 0, timed = 0; double sum = 0;
+                    while (Time.realtimeSinceStartup - t0 < 3f)
+                    {
+                        frames++; FrameTimingManager.CaptureFrameTimings();
+                        if (FrameTimingManager.GetLatestTimings(1, timing) > 0 && timing[0].gpuFrameTime > 0) { sum += timing[0].gpuFrameTime; timed++; }
+                        yield return null;
+                    }
+                    Debug.Log($"FB-SHOTS perf treeseason {zoom}: gpu {(timed > 0 ? sum / timed : 0):0.00} ms, {frames / (Time.realtimeSinceStartup - t0):0.0} fps, trees {terrain.TreeInstancesDrawn}");
+                }
+                yield break;
+            }
+            int keepSeason = terrain.Season, keepLook = terrain.Look, keepTod = atmosphere.TimeOfDay;
+            float keepHeight = terrain.TreeHeight;
+            IEnumerator Zooms(string name)
+            {
+                foreach (var (zoom, d, pitch) in new[] { ("close", 2.2f, 24f), ("combat", 5.5f, -1f), ("far", 18f, -1f), ("high", 45f, -1f) })
+                {
+                    cam(at, d, 150f, pitch); yield return settle(1f); cam(at, d, 150f, pitch);
+                    yield return shot("ts_" + name + "_" + zoom);
+                }
+            }
+            string only = "," + opts.Get("ts-only", "") + ",";
+            foreach (var (name, season, look) in new[] { ("summer", 0, BiomeLook.Temperate), ("autumn", 1, BiomeLook.Temperate), ("winter", 2, BiomeLook.Temperate), ("snow", 2, BiomeLook.Boreal) })
+            {
+                if (only != ",," && !only.Contains("," + name + ",")) continue;
+                terrain.SetMapStyle(season, keepHeight, look);
+                atmosphere.Biome = look; atmosphere.Season = season; atmosphere.GameplayMood();
+                cam(at, 45f, 150f, -1f); yield return settle(2f); cam(at, 5.5f, 150f, -1f); yield return settle(3f);
+                yield return Zooms(name);
+                if (season == 0)
+                {
+                    atmosphere.TimeOfDay = 3; atmosphere.GameplayMood(); yield return settle(1.5f);
+                    yield return Zooms("night");
+                    atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                    if (fbStage?["forestEdge"] is Newtonsoft.Json.Linq.JObject fe && fbStage?["edgeUnits"] is Newtonsoft.Json.Linq.JArray us && us.Count > 0)
+                    {
+                        var fp = new Vector3((float)fe["x"], 0, (float)fe["z"]); var op = new Vector3((float)fe["ox"], 0, (float)fe["oz"]);
+                        float into = Mathf.Atan2(g.DxWrap(op.x, fp.x), op.z - fp.z) * Mathf.Rad2Deg;
+                        units.Selected.Clear(); foreach (var id in us) units.Selected.Add((int)id);
+                        cam(Vector3.Lerp(fp, op, .1f), 4f, into + 180f, 34f); yield return settle(2.5f);
+                        yield return shot("ts_cutout");
+                        units.Selected.Clear();
+                    }
+                }
+            }
+            terrain.SetMapStyle(keepSeason, keepHeight, keepLook);
+            atmosphere.Biome = keepLook; atmosphere.Season = keepSeason; atmosphere.GameplayMood();
+            rts.PitchOverride = -1f;
+        }
+
         IEnumerator TreePassShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle)
         {
             var w = session.World; var g = w.Grid;
