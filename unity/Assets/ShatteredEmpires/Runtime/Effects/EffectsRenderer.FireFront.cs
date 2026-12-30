@@ -94,8 +94,9 @@ namespace SE.Runtime.Effects
             float2 o = math.normalizesafe(mk.Grad, new float2(1, 0));   // toward the ground still to burn
             float2 tan = new float2(-o.y, o.x);
             float half = fronts.Len * .5f;
-            float2 a = mk.P - tan * half, b = mk.P + tan * half;
-            for (int k = 0; k < 2; k++) { FireMarkers.OntoFront(field, ref a, t, out _, out _); FireMarkers.OntoFront(field, ref b, t, out _, out _); }
+            // on the line: the ends walked along it; off it (fading where two fronts met): straight, where it stood
+            float2 a = mk.Seen ? FireMarkers.Walk(field, mk.P, mk.Grad, -half, t) : mk.P - tan * half;
+            float2 b = mk.Seen ? FireMarkers.Walk(field, mk.P, mk.Grad, half, t) : mk.P + tan * half;
             var root = new float3(mk.P.x, 0, mk.P.y); root.y = GroundOr(root);
             var ea = new float3(a.x, 0, a.y); ea.y = GroundOr(ea);
             var eb = new float3(b.x, 0, b.y); eb.y = GroundOr(eb);

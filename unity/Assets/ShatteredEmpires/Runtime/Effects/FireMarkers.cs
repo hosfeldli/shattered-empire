@@ -45,6 +45,35 @@ namespace SE.Runtime.Effects
             return straddles || math.abs(f) < .5f;
         }
 
+        /// <summary>A strip's end: walked along the contour from p (its gradient grad) for len (its sign the side), in two steps
+        /// each laid back on the contour, so the strip bends with the line; where the line turns hard (a finger's tip, a bay
+        /// closing, two fronts meeting) the end stops short on the line instead of sticking off it as a lone tongue.</summary>
+        public static float2 Walk(FireField field, float2 p, float2 grad, float len, float t)
+        {
+            float2 o = math.normalizesafe(grad, new float2(1, 0));
+            float2 dir = new float2(-o.y, o.x) * math.sign(len), q = p;
+            float step = math.abs(len) * .5f;
+            for (int s = 0; s < 2; s++)
+            {
+                q += dir * step;
+                OntoFront(field, ref q, t, out var g, out _);
+                OntoFront(field, ref q, t, out g, out _);
+                if (math.lengthsq(g) < 1e-6f) break;
+                float2 go = math.normalize(g), tn = new float2(-go.y, go.x);
+                dir = math.dot(tn, dir) < 0f ? -tn : tn;
+            }
+            // still off the line (it ended or turned back within the strip's length): pull the end in toward p
+            for (int k = 0; k < 2; k++)
+            {
+                if (!field.Sample(q.x, q.y, t, out float f, out var gq, out _, out _)) break;
+                float gl = math.length(gq);
+                if (gl > 1e-3f && math.abs(f) / gl < .06f) break;
+                q = math.lerp(p, q, .5f);
+                OntoFront(field, ref q, t, out _, out _);
+            }
+            return q;
+        }
+
         /// <summary>Ride, thin and fill round the view (focus map xz, reach its radius, period the map's wrap or 0).</summary>
         public void Update(FireField field, float t, float dt, float2 focus, float reach, float period)
         {

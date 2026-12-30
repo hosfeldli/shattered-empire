@@ -705,7 +705,8 @@ Shader "SE/Terrain"
                     // little by fine noise), singed just ahead of it; its age says how fresh the ash is
                     // (the coordinator: "the burnt edge is blocky ... the field's texel grid showing"): smoothed on the time itself (a
                     // B-spline, SECommon) and warped a little per pixel, so the edge, its bays and islands are natural curves
-                    UNITY_BRANCH if (ffd.w > 0) ffd = SE_FireFieldSmooth(wp + float3(SE_Noise(wp.xz * 6.3 + 2.1) - .5, 0, SE_Noise(wp.xz * 6.3 - 4.4) - .5) * .07);
+                    // (only near the line: deep in the black and far ahead the four-tap reads the same, at half the cost)
+                    UNITY_BRANCH if (ffd.w > 0 && ffd.x > -.6) ffd = SE_FireFieldSmooth(wp + float3(SE_Noise(wp.xz * 6.3 + 2.1) - .5, 0, SE_Noise(wp.xz * 6.3 - 4.4) - .5) * .07);
                     half cover = (half)ffd.w;
                     float fdist = ffd.x + (fine - .5h) * .025 + (an - .5h) * .035 + ((half)SE_NoiseRound(wp.xz * 23.0 + 1.9) - .5h) * .02;
                     half ageF = (half)max(ffd.y, 0);

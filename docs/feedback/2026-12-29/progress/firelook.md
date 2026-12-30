@@ -278,7 +278,7 @@ spread stays per hex.
   ten times a second the crowded give way (the younger fades over ~1 s) and stretched gaps fill (fading in), through a
   spatial hash. Each strip's two ends are laid on the contour, so strips bend with the line and overlap by a third. Spacing
   .55 close in, 1.5/2.5/4x from higher up, wider again while the markers crowd the bodies' budget.
-* **The field window** (`EffectsRenderer.FireFront.cs`): 384x384 RGBA-half texels round the view (contour: seconds to the
+* **The field window** (`EffectsRenderer.FireFront.cs`): 256x256 RGBA-half texels round the view (contour: seconds to the
   front clamped to +-5; heat; age), a cell apart close in and 2/4/8 cells apart from higher up, so every zoom reads the same
   front. Terrain.shader, GrassField.compute and the trees' char read it: `SE_FireFieldSmooth` (a quadratic B-spline over 3x3
   texels on the time itself, a little per-pixel warp) makes the burn's edge, bays and islands curves, never the cells' steps.

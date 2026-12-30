@@ -369,7 +369,7 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         // checkpoint 2b: where the field covers, no blade behind the front or in its flames' foot (a hair ahead of the contour),
         // singed just ahead; the blaze no longer clears a whole burning hex before the front reaches it
         // (smoothed and warped a little, as the ground's: the same edge; the singed rim ahead uneven in width, .1 to .3)
-        if (ffd.w > 0) ffd = SE_FireFieldSmooth(xz + (float2(SE_N(xz * 6.3 + 2.1), SE_N(xz * 6.3 - 4.4)) - .5) * .07);
+        if (ffd.w > 0 && ffd.x > -.6) ffd = SE_FireFieldSmooth(xz + (float2(SE_N(xz * 6.3 + 2.1), SE_N(xz * 6.3 - 4.4)) - .5) * .07);
         float fdist = ffd.x + (an - .5) * .035 + (SE_NR(xz * 23.0 + 1.9) - .5) * .02;
         float rimW = .06 + .2 * smoothstep(.25, .75, SE_N(xz * 1.6 + 7.3));
         burnt = lerp(burnt, smoothstep(.05, -.01, fdist) * (1.0 - apron), ffd.w);

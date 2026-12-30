@@ -14,8 +14,9 @@ namespace SE.Runtime.Effects
     ///     that never burn, faster downwind) and a CLOCK running at the cell's RATE, and burns when its clock passes its schedule.
     ///     The field f (schedule - clock ahead, burn time - now behind, in seconds) is continuous in time and space: its zero
     ///     contour is the front, which never jumps and never retreats;
-    ///   * the rate holds the front back where the server has not lit the hex ahead (slowing over the last ~.2 unit before that
-    ///     hex's noise-warped edge and waiting there, alive), and hurries it through a hex lit long ago, so it arrives at about
+    ///   * the rate holds the front back where the server has not lit the hex ahead (slowing to a crawl where a smooth blend of
+    ///     the hexes' lit states, noise-warped, falls below a noisy level, so it waits, alive, on a ragged curve inside the lit
+    ///     ground, never along a hex side or round its corner), and hurries it through a hex lit long ago, so it arrives at about
     ///     the moment the next hex ignites; its pace is a little under wildfire.js's (~30 s a hex in a calm, ~20 s downwind in a
     ///     moderate wind, ~12 s in a gale), so it seldom waits;
     ///   * a hex lit with no front near it (a new fire) starts a lobe of zero size at a jittered point in it; one already burning
@@ -174,12 +175,35 @@ namespace SE.Runtime.Effects
                  + new float2(noise.snoise(p * 1.4f + 1.3f), noise.snoise(p * 1.4f + 5.9f)) * .24f
                  + new float2(noise.snoise(p * 3.3f - 2.6f), noise.snoise(p * 3.3f + 8.4f)) * .09f;
         }
-        static float Profile(float sigma) => 1f - (1f - HoldRate) * math.smoothstep(-.22f, .06f, sigma);
+        /// <summary>How lit the ground round a (warped) point is, 0..1: the hexes' lit states blended over the point's hex and the
+        /// six round it with a compact kernel (1 - d^2/4)^3, which reaches 2 units, so those seven are every hex that touches
+        /// any point of the hex and the blend is continuous across hex edges. It is .5 on an edge between a lit and an unlit hex,
+        /// 1/3 and 2/3 at the corners, ~.9 in the middle of a lone lit hex: its level lines are smooth curves, never a hex's
+        /// straight side or its corner (which a warp of the hexes' own edges keeps, only bent).</summary>
+        float SmoothLit(int tile, float xw, float zw, float t)
+        {
+            float sw = 0f, sl = 0f;
+            for (int d = -1; d < 6; d++)
+            {
+                int h = d < 0 ? tile : grid.Neighbor(tile, d);
+                if (h < 0) continue;
+                float dx = grid.DxWrap(grid.CenterX(h), xw), dz = zw - grid.CenterZ(h);
+                float q = 1f - (dx * dx + dz * dz) * .25f;
+                if (q <= 0f) continue;
+                float k = q * q * q;
+                sw += k; sl += k * LitK(h, t);
+            }
+            return sw > 0f ? sl / sw : 0f;
+        }
 
-        /// <summary>The clock's rate at a point: 1 in lit ground, slowing to a crawl over the last ~.2 unit before ground the
-        /// server has not lit (its hex edges warped by noise at two scales, so a waiting front is ragged, never a straight hex
-        /// side), up to 2.1 in a hex lit long ago that the front has not crossed yet. tile: the warped point's hex; lit how lit
-        /// it is; heatHex the hex whose blaze feeds the front there.</summary>
+        /// <summary>The level of <see cref="SmoothLit"/> the front waits at, varied along the line by noise (.42-.64), so it
+        /// stops well short of an unlit hex in places and reaches its edge in others.</summary>
+        static float HoldLevel(float x, float z) => .42f + .22f * (noise.snoise(new float2(x, z) * .8f + 4.4f) * .5f + .5f);
+
+        /// <summary>The clock's rate at a point: 1 in lit ground, slowing to a crawl where the smooth lit level falls below the
+        /// noisy hold level (over ~.2 unit), so a waiting front is a smooth, ragged curve inside the lit ground, never a hex side
+        /// or corner; up to 2.1 in a hex lit long ago that the front has not crossed yet. tile: the warped point's hex; lit how
+        /// lit it is; heatHex the hex whose blaze feeds the front there; ahead the hex the front waits for.</summary>
         float Rate(float x, float z, float t, out int tile, out float lit, out int heatHex, out int ahead)
         {
             float2 w = Warp(x, z);
@@ -189,17 +213,18 @@ namespace SE.Runtime.Effects
             if (tile < 0) return HoldRate;
             float dx = grid.DxWrap(grid.CenterX(tile), xw), dz = zw - grid.CenterZ(tile);
             lit = LitK(tile, t);
-            float toLit = 2f, toUnlit = 2f, best = -1f;
+            float toUnlit = 2f, best = -1f;
             int unlitNb = -1;
             for (int d = 0; d < 6; d++)
             {
                 float e = .8660254f - (dx * HexMath.DirX[d] + dz * HexMath.DirZ[d]);   // to that side's edge
                 int nb = grid.Neighbor(tile, d);
                 float ln = nb >= 0 ? LitK(nb, t) : 0f;
-                if (ln > .5f) { if (e < toLit) toLit = e; if (lit < .5f && blaze[nb] > best) { best = blaze[nb]; heatHex = nb; } }
+                if (ln > .5f) { if (lit < .5f && blaze[nb] > best) { best = blaze[nb]; heatHex = nb; } }
                 else if (e < toUnlit) { toUnlit = e; unlitNb = nb; }
             }
-            float r = math.lerp(Profile(toLit), Profile(-toUnlit), lit);
+            float lo = HoldLevel(x, z);
+            float r = HoldRate + (1f - HoldRate) * math.smoothstep(lo, lo + .2f, SmoothLit(tile, xw, zw, t));
             ahead = lit < .5f ? tile : unlitNb;   // the hex the front waits for
             if (lit > 0f) r *= 1f + 1.1f * lit * math.smoothstep(10f, 30f, t - litAt[tile]);
             return r;
@@ -337,23 +362,18 @@ namespace SE.Runtime.Effects
             }
         }
 
-        /// <summary>How far a point lies inside lit ground from the nearest edge facing unlit ground (warped as the rate's).</summary>
+        /// <summary>About how far a point lies inside lit ground from where a waiting front would stand (warped and levelled as
+        /// the rate's hold, so a fire joined mid-way has the same smooth, ragged edge as one watched from the start).</summary>
         float DistToUnlit(float x, float z, float t)
         {
             float2 w = Warp(x, z);
             float xw = x + w.x, zw = z + w.y;
             int tile = grid.TileAt(xw, zw);
             if (tile < 0) return 0f;
-            if (litAt[tile] < 0f) return 0f;
-            float dx = grid.DxWrap(grid.CenterX(tile), xw), dz = zw - grid.CenterZ(tile), m = 2f;
-            for (int d = 0; d < 6; d++)
-            {
-                int nb = grid.Neighbor(tile, d);
-                if (nb >= 0 && litAt[nb] >= 0f) continue;
-                m = math.min(m, .8660254f - (dx * HexMath.DirX[d] + dz * HexMath.DirZ[d]));
-            }
-            return m;
+            return (SmoothLit(tile, xw, zw, t) - HoldLevel(x, z) - .1f) / HoldSlope;
         }
+        /// <summary>SmoothLit's rise per unit across a straight edge between lit and unlit hexes.</summary>
+        const float HoldSlope = .75f;
 
         // ---- the front's march ----
         /// <summary>Advance the front to game time t (ten times a second; a longer gap in one step of at most 2 s).</summary>
