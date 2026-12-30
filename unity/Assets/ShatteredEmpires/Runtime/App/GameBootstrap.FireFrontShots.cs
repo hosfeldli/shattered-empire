@@ -33,7 +33,7 @@ namespace SE.Runtime.App
             while (session.ServerTime < from && Time.realtimeSinceStartup - w0 < 900f) { cam(fire, 11f, 20f, -1f); yield return null; }
             Debug.Log($"FB-SHOTS firelate starts at match time {session.ServerTime:0} s");
 
-            var pts = new List<float4>(); var trees = new float3[256];
+            var pts = new List<float4>(); var before = new List<float4>(); var trees = new float3[256];
             float H(float x, float z) => session.World.GroundHeight(x, z);
             int Trees(float x, float z, float r) => terrain != null ? terrain.TreePoints(x, z, r, trees) : 0;
             // the camera's turn that sees a line running at angle a (map xz) from its side, or along it (yaw 0 looks along map -z)
@@ -43,17 +43,20 @@ namespace SE.Runtime.App
             IEnumerator Pick(string what)
             {
                 cam(fire, 13f, 20f, -1f); yield return settle(3f);
-                fx.FrontPoints(pts);
+                // a stretch that burns on: not one that dies down (nothing left to burn) while it is filmed
+                fx.FrontPoints(before); yield return settle(4f); fx.FrontPoints(pts);
                 float best = float.MinValue; float info = 0f;
                 foreach (var p in pts)
                 {
                     if (p.z < .25f) continue;
+                    float then = 0f; foreach (var q in before) if (math.distance(p.xy, q.xy) < .7f) then = math.max(then, q.z);
                     float near = 0f;
                     foreach (var q in pts) { float d = math.distance(p.xy, q.xy); if (d < 1.6f) near += q.z * (1f - d / 1.6f); }
                     const float e = .3f;
                     float sl = math.length(new float2(H(p.x + e, p.y) - H(p.x - e, p.y), H(p.x, p.y + e) - H(p.x, p.y - e)) / (2 * e));
                     int nt = Trees(p.x, p.y, .9f);
                     float s = what == "slope" ? sl * (1f + .3f * near) : what == "trees" ? nt + near * .5f : near - .35f * nt - sl;
+                    if (p.z < then * .85f) s -= 50f;
                     if (s > best) { best = s; at = new Vector3(p.x, 0, p.y); line = p.w; info = what == "slope" ? sl : what == "trees" ? nt : near; }
                 }
                 Debug.Log($"FB-SHOTS firelate {what}: at {at.x:0.00},{at.z:0.00} line {line * Mathf.Rad2Deg:0} deg, {info:0.00} ({pts.Count} points), match time {session.ServerTime:0}");

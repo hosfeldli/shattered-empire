@@ -822,7 +822,10 @@ Shader "SE/Terrain"
                         half flameM = SE_FrontFlame(wp);
                         core *= lerp(smoothstep(.56h, .8h, emb) * 1.3h * smoothstep(.02h, .15h, flameM), 1.0h, smoothstep(.35h, .75h, flameM));
                         half coals = (half)(1 - smoothstep(.5, 6, ageF)) * (half)step(fdist, 0) * smoothstep(.62h, .8h, emb);
-                        frontGlow = (core * (.35h + .65h * smoothstep(.28h, .72h, emb)) * .6h + coals * .1h) * heatF * cover * fd * (1.0h - apron) * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
+                        // (the embers' brightness by the flame standing there, which rises and falls over a second: by the field's heat, which
+                        // steps from cell to cell and as a hex catches, a patch went from red to pale yellow in one frame)
+                        half heatC = lerp(.5h, 1.0h, smoothstep(.35h, 1.0h, flameM));
+                        frontGlow = (core * (.35h + .65h * smoothstep(.28h, .72h, emb)) * .6h * heatC + coals * .1h * heatF) * cover * fd * (1.0h - apron) * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
                         }
                     }
                 }
