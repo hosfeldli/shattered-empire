@@ -78,7 +78,7 @@ tracks, they should not".
 
 ### Off switches
 `-perf-off infantryanim` (the old motion and the old dig-in marks), `foxholes` (only the dig-in marks), `footmarks` (the old
-mark rule: squads trample a line of marks, the IFVs too). All off in a Burst job via a job field.
+mark rule: squads trample a line of marks and the IFVs leave none). All off in a Burst job via a job field.
 
 ### Cost
 No new GameObjects, materials per unit or per-frame allocations. Per man: a few floats of state (hit onset, weight, fade
@@ -113,7 +113,15 @@ crouch replaces the sink).
 - Drive an IFV and walk a squad and the repair drone team over grass, mud and snow: tracks behind the IFV only.
 
 ## Verification
-(to come)
+- Last build c15 (commit 3366323d, 0 errors): `D:/Projects/se_scratch/fb/player_infantryanim`. The merge of
+  feature/unity-client (7507c9cf) is not built by this lane.
+- Captures `D:/Projects/se_scratch/fb/infantryanim_shots/a5` (c14, seed 3: foxholes on grass and sand, all men in their holes)
+  and `a6` (c15, seed 3, the full run: stances flat / slope / snow / night, man clips, dig-in on grass, mud, sand, snow, the
+  marks lane, the burning death; `rec.mkv` uncut).
+- Foot marks: in code (foot units have no TrampleMark; the server's notePassage skips infantry). The a6 lane stills show twin
+  track lines and the worn lane only where the IFV drove; the squad and drone team are not in those frames, so the stills
+  support but do not prove it.
+- Not run by this lane: tests, the load test, the 8,000-unit FPS comparison (the coordinator runs them after the merge).
 
 ## Release notes
 
