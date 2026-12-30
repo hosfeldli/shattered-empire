@@ -14,13 +14,14 @@ namespace SE.Runtime.Landscape
     /// the main thread never waits for a mesh. Each visible chunk is drawn at the wrap images the
     /// camera sees, with a coarse LOD at distance and trees only where they can be told apart.
     /// </summary>
-    public sealed unsafe class TerrainRenderer : System.IDisposable
+    public sealed unsafe partial class TerrainRenderer : System.IDisposable
     {
         sealed class Chunk
         {
             public Mesh Hi, Lo, Water;
             public Bounds Bounds;
             public bool HasMesh, Dirty, Building, HasWater;
+            public int GrassSerial;   // fb/grassgpu: ChunksBuilt when this chunk last finished (the grass map redraws for its own square only)
             public float OriginX;
             public InstanceBatch TreesA, TreesB, Grass, Understory;
             public InstanceBatch TreesC, TreesD;   // oak, poplar (art round 2; empty when not authored)
@@ -46,6 +47,7 @@ namespace SE.Runtime.Landscape
             public NativeArray<float> Bounds;
             public NativeArray<InstanceData> Rocks;   // R13
             public NativeArray<Unity.Mathematics.float3> Clearings;   // fixall: tree-free discs (TerrainRenderer.SetClearings)
+            public ForestDriveArrays ForestDrive;   // fb/forestdrive (TerrainRenderer.ForestDrive.cs)
         }
 
         readonly WorldModel world;
@@ -468,6 +470,7 @@ namespace SE.Runtime.Landscape
                 Height = v.Height, Water = v.Water, Known = v.Known, GeoFlags = v.GeoFlags, Biome = v.Biome, Nb = v.Nb, Geo = world.GeoPtr, Dense = world.DensePtr,
                 Impacts = v.Impacts, ImpactCounts = v.ImpactCounts,
                 Trenches = v.Trenches, Pads = v.Pads, ServerRockSlots = v.Rocks, ServerRocks = v.ServerRocks,   // fb/citywalls
+                HardIndex = v.HardIndex, HardData = v.HardData,   // fb/groundfix
                 W = world.Grid.W, H = world.Grid.H, WrapFlag = world.Grid.Wrap ? 1 : 0, Period = world.Grid.Period,
                 Cx = cx, Cy = cy, Cs = cs, Seed = seed, OriginX = ch.OriginX, TreeDensity = PerfFlags.OffDensity ? TreeDensity * .5f : TreeDensity, Season = Season, TreeHeight = TreeHeight,
                 Meshes = p.Meshes, Layout = layout, Blocked = p.Blocked, Growth = p.Growth, TreeScars = p.TreeScars, GrassScars = p.GrassScars, StickyScars = PerfFlags.LegacyTrees ? 0 : 1, TreesA = p.TreesA, TreesB = p.TreesB, Grass = p.Grass, Understory = p.Understory, Counts = p.Counts, BoundsOut = p.Bounds,
@@ -476,7 +479,10 @@ namespace SE.Runtime.Landscape
                 Clearings = p.Clearings, ClearingCount = clearings.Length,   // fixall: defence slots kept clear of trees
                 ClearFerns = PerfFlags.OffSiteFerns ? 0 : 1,   // fb/polishfx: and of ferns
                 Grass2 = RenderResources.Grass2 ? 1 : 0, Foliage2 = RenderResources.Foliage2 ? 1 : 0,   // foliage2: grass patches
+                TreeLook = PerfFlags.OffTreeShape ? 0 : 1,   // fb/treelook
+                NoGrassCards = SE.Runtime.Rendering.GrassField.Supported ? 1 : 0,   // fb/grassgpu
             };
+            ForestDriveSchedule(p, ref job, cx, cy, cs);   // fb/forestdrive: worn lanes and felled trees
             p.Handle = job.Schedule();
             pending.Add(p);
         }
@@ -581,6 +587,7 @@ namespace SE.Runtime.Landscape
                 Fill(ch.TreesC, p.TreesC, p.Counts[4], bounds);
                 Fill(ch.TreesD, p.TreesD, p.Counts[5], bounds);
                 TreeVersion++;   // TreePoints readers (infantry avoidance) re-read
+                SplatCanopy(ch);   // fb/treelook: the crowns' shade on the far ground (CanopyField)
                 Fill(ch.Grass, p.Grass, p.Counts[2], bounds);
                 Fill(ch.Understory, p.Understory, p.Counts[3], bounds);
                 // keep what the job destroyed (scars only ever gain bits; this chunk owns these tiles)
@@ -598,8 +605,10 @@ namespace SE.Runtime.Landscape
                 }
                 ch.Building = false;
                 ChunksBuilt++;
+                ch.GrassSerial = ChunksBuilt;   // fb/grassgpu
             }
             else p.Meshes.Dispose();
+            ForestDriveFinish(p);   // fb/forestdrive: the trees that fell, then its arrays
             p.Blocked.Dispose(); p.Growth.Dispose(); p.TreeScars.Dispose(); p.GrassScars.Dispose(); p.TreesA.Dispose(); p.TreesB.Dispose(); p.Grass.Dispose(); p.Understory.Dispose(); p.TreesC.Dispose(); p.TreesD.Dispose(); p.Floor.Dispose(); p.Counts.Dispose(); p.Bounds.Dispose(); p.Clearings.Dispose();
         }
 
@@ -707,6 +716,7 @@ namespace SE.Runtime.Landscape
             DrawnChunks = 0; TreeInstancesDrawn = 0; TreeShadowInstances = 0; RockInstancesDrawn = 0; GrassInstancesDrawn = 0;
             treeLodDistances[0] = TreeLoDistance; treeLodDistances[1] = TreeFarDistance;
             if (ViewLod.Valid) cameraPos = ViewLod.Eye;   // detail bands follow the zoom, not the telephoto eye
+            canopy.Update(); TreeInteraction.Flush(cameraPos);   // fb/treelook
             var terrainParams = new RenderParams(RenderResources.Terrain) { shadowCastingMode = SE.Runtime.Rendering.InstanceBatch.ProbeNoShadows ? ShadowCastingMode.Off : ShadowCastingMode.On, receiveShadows = true };
             var waterParams = new RenderParams(RenderResources.WaterSurface) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
             if (farWaterMaterial == null)
@@ -750,18 +760,16 @@ namespace SE.Runtime.Landscape
                     // (TreeDistance now only ends the silhouette band early on low quality)
                     if (!PerfFlags.OffTrees)
                     {
-                        var shadows = dist < TreeShadowDistance && !PerfFlags.OffTreeShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
-                        if (dist >= TreeDistance) dist = Mathf.Max(dist, TreeSpeckDistance);
-                        ch.TreesA.Shadows = shadows; ch.TreesB.Shadows = shadows; ch.TreesC.Shadows = shadows; ch.TreesD.Shadows = shadows;
+                        // fb/treelook: per batch in TerrainRenderer.Trees.cs (impostors past the Lo band, per-tree crossfades)
+                        float dmax = FarthestDistance(b, cameraPos);
                         int trees = ch.TreesA.Count + ch.TreesB.Count + ch.TreesC.Count + ch.TreesD.Count;
-                        TreeInstancesDrawn += trees; if (shadows == ShadowCastingMode.On) TreeShadowInstances += trees;
-                        ch.TreesA.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? (ch.Birch ? birchLo : MeshKit.DeciduousLo) : dist < TreeSpeckDistance ? (ch.Birch ? birchFar : MeshKit.DeciduousFar) : MeshKit.DeciduousSpeck);
-                        ch.TreesB.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? MeshKit.ConiferLo : dist < TreeSpeckDistance ? MeshKit.ConiferFar : MeshKit.ConiferSpeck);
+                        TreeInstancesDrawn += trees;
+                        bool shA = DrawTreeBatch(ch.TreesA, off, k, ch.Birch ? 4 : 0, ch.Birch ? 8 : 5, ch.Birch ? birchLo : MeshKit.DeciduousLo, ch.Birch ? birchFar : MeshKit.DeciduousFar, MeshKit.DeciduousSpeck, dist, dmax);
+                        bool shB = DrawTreeBatch(ch.TreesB, off, k, 1, 1, MeshKit.ConiferLo, MeshKit.ConiferFar, MeshKit.ConiferSpeck, dist, dmax);
                         // oak and poplar (art round 2): the same bands with their own Lo and cross-card _lod2
-                        if (ch.TreesC.Count > 0)
-                            ch.TreesC.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? oakLo : dist < TreeSpeckDistance ? oakFar : MeshKit.DeciduousSpeck);
-                        if (ch.TreesD.Count > 0)
-                            ch.TreesD.Draw(off, k, meshOverride: dist < TreeLoDistance ? null : dist < TreeFarDistance ? poplarLo : dist < TreeSpeckDistance ? poplarFar : MeshKit.DeciduousSpeck);
+                        DrawTreeBatch(ch.TreesC, off, k, oak != null ? 2 : 0, oak != null ? 6 : 5, oakLo, oakFar, MeshKit.DeciduousSpeck, dist, dmax);
+                        DrawTreeBatch(ch.TreesD, off, k, poplar != null ? 3 : 0, poplar != null ? 7 : 5, poplarLo, poplarFar, MeshKit.DeciduousSpeck, dist, dmax);
+                        if (shA || shB) TreeShadowInstances += trees;
                     }
                     // R13: rocks share the trees' shadow band and stay to the strategic zoom (a rocky desert keeps its texture)
                     if (ch.Rocks != null && ch.Rocks.Count > 0 && dist < 260f && !PerfFlags.OffRocks)
@@ -785,7 +793,7 @@ namespace SE.Runtime.Landscape
                         RockInstancesDrawn += ch.Scree.Count;
                         ch.Scree.Draw(off, k, meshOverride: ch.Scree.GpuPath || dist < rockLodDistances[0] ? null : screeLo);
                     }
-                    if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f))
+                    if (dist < 28f * Mathf.Clamp(TreeDensity, .55f, 1.1f) && !SE.Runtime.Rendering.GrassField.Supported)   // fb/grassgpu: the blade field replaces the cards
                     { ch.Grass.Shadows = ShadowCastingMode.Off; GrassInstancesDrawn += ch.Grass.Count; ch.Grass.Draw(off, k); }
                     if (dist < ShrubDistance * Mathf.Clamp(TreeDensity, .6f, 1.1f) && !PerfFlags.OffShrubs)   // shrubs, understory, hedgerows (was 65)
                     {
@@ -828,6 +836,7 @@ namespace SE.Runtime.Landscape
             if (horizonMaterial != null) Object.Destroy(horizonMaterial);
             if (farWaterMaterial != null) Object.Destroy(farWaterMaterial);
             if (layout.IsCreated) layout.Dispose();
+            canopy.Dispose();   // fb/treelook
         }
     }
 }

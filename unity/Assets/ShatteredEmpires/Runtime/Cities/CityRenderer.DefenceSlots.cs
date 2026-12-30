@@ -98,7 +98,7 @@ namespace SE.Runtime.Cities
         /// <summary>
         /// Per frame (from Animate): an outline and a symbol for the empty slots of the player's own bases. Quiet by default
         /// (fixall 2026-12-27, the user: "clear but not so busy"): a ready slot is a faint, still blue mark and a locked or
-        /// road-blocked one is not drawn. Near the pointer, with the base's wheel or the build wheel open, or with the base
+        /// road-blocked one is not drawn. Near the pointer, with the base's wheel or the defense wheel open, or with the base
         /// selected, they come up in full: ready slots bright and breathing, locked ones grey, blocked ones red. A slot clicked
         /// shows alone; a turret clicked hides them all.
         /// </summary>

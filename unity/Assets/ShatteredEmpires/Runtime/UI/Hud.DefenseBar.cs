@@ -9,7 +9,7 @@ namespace SE.Runtime.UI
 {
     /// <summary>
     /// The old bottom defense bar is gone (2026-11-16, plan §2.G): every defense and improvement is placed from
-    /// the Build wheel (B or the dock's Build button, Hud.Base.cs). What remains here is the tool chip that
+    /// the Defense wheel (B or the dock's Defense button, Hud.Base.cs; the Build wheel until 2026-12-29). What remains here is the tool chip that
     /// replaces the selection card while a placement or target tool runs, and the invalid-placement reason
     /// shown at the cursor (field defenses, new bases, trenches, roads and terrain works: the server refuses
     /// anything outside your own territory and says why).
@@ -33,7 +33,7 @@ namespace SE.Runtime.UI
         JObject strokeChipPlan = StrokeUnset;
         Vector2 cursorReasonAt = new Vector2(float.NaN, float.NaN);
 
-        /// <summary>Kept for callers of the old defense bar (Hud.ActionContext): B now toggles the Build wheel.</summary>
+        /// <summary>Kept for callers of the old defense bar (Hud.ActionContext): B now toggles the Defense wheel.</summary>
         void ToggleDefenseBarArmed() => ToggleBuildWheel(true);
 
         /// <summary>"165 Materials · 45 Energy" (zero parts omitted).</summary>

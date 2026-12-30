@@ -64,7 +64,75 @@ namespace SE.Runtime.Military
         {
             if (flPitch.Length >= n) return;
             Array.Resize(ref flPitch, n); Array.Resize(ref flVx, n); Array.Resize(ref flVz, n); Array.Resize(ref flAccel, n); Array.Resize(ref flTurn, n); Array.Resize(ref flSide, n);
-            Array.Resize(ref flRef, n); Array.Resize(ref flLift, n);
+            Array.Resize(ref flRef, n); Array.Resize(ref flLift, n); Array.Resize(ref flAhead, n);
+            Array.Resize(ref flTrackH, n); Array.Resize(ref flTrackW, n); Array.Resize(ref flAim, n); Array.Resize(ref flAimFrame, n); Array.Resize(ref flAimW, n); Array.Resize(ref flAimPitch, n);
+        }
+
+        // ---------------------------------------------------------------- fixed-wing track (airflight 2026-12-29)
+        // user: "improve the flying paths of jets, they don't look like they are flying the way a plane does when they turn, their
+        // nose doesn't lead". The drawn jet used to dead-reckon on the server velocity and be pulled sideways onto the track,
+        // while its nose chased the velocity's direction through a lag (rate = 2.4 x the error, eased): in a hard turn the nose
+        // pointed ~20-30 degrees outside the turn and the airframe slid across its own heading. Now the drawn aircraft is a
+        // unicycle: it only ever moves along its nose. The nose steers onto a point a moment ahead on the server's track
+        // (pure pursuit, WingLook seconds of the track's velocity ahead), with the track's own turn rate fed forward, so in a
+        // steady turn it sits on the curve with the nose on the tangent and the bank comes from that turn rate. Along-track
+        // error is taken out by the speed. The server already flies a banked, roll-rate-limited turn (actionFlight.fixedWing),
+        // so the track has no corners to cut. Per-slot floats; no allocation.
+        float[] flTrackH = new float[0], flTrackW = new float[0];
+        const float WingLook = .35f, WingGain = 2.5f;
+
+        void WingTrack(int s, Kind kind, float tx, float tz, float vx, float vz, float v, float facing, SE.Core.World.HexGrid grid, float dt)
+        {
+            float ex = grid.DxWrap(airX[s], tx), ez = tz - airZ[s];
+            float th = v > .02f ? Mathf.Atan2(vx, vz) : facing;
+            float w = Mathf.DeltaAngle(flTrackH[s] * Mathf.Rad2Deg, th * Mathf.Rad2Deg) * Mathf.Deg2Rad / dt;
+            flTrackH[s] = th;
+            if (Mathf.Abs(w) > 6f) w = 0f;   // a seam or a jump in the track, not a turn
+            flTrackW[s] = Mathf.Lerp(flTrackW[s], w, 1f - Mathf.Exp(-dt * 8f));
+            float far = Mathf.Max(1.5f, v * 1.2f);
+            // parked, rolling slowly on the ground, or too far off (a respawn, a long gap): on the track, nose as the server has it
+            if (v < .08f || ex * ex + ez * ez > far * far)
+            {
+                airX[s] = tx; airZ[s] = tz; airH[s] = th; flTurn[s] = 0f; flTrackW[s] = 0f;
+                return;
+            }
+            float dx = ex + vx * WingLook, dz = ez + vz * WingLook;
+            float want = dx * dx + dz * dz > 1e-6f ? Mathf.Atan2(dx, dz) : th;
+            float err = Mathf.DeltaAngle(airH[s] * Mathf.Rad2Deg, want * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+            float limit = kind == Kind.Jet ? 3f : kind == Kind.Fighter ? 2.4f : 1.3f;   // a little over the server's tightest turns
+            float rateWant = Mathf.Clamp(flTrackW[s] + err * WingGain, -limit, limit);
+            flTurn[s] += (rateWant - flTurn[s]) * (1f - Mathf.Exp(-dt * 9f));
+            airH[s] += flTurn[s] * dt;
+            if (airH[s] > Mathf.PI) airH[s] -= 2f * Mathf.PI; else if (airH[s] < -Mathf.PI) airH[s] += 2f * Mathf.PI;
+            float hx = Mathf.Sin(airH[s]), hz = Mathf.Cos(airH[s]);
+            float along = ex * hx + ez * hz;
+            float spd = Mathf.Clamp(v + along * 1.8f, v * .7f, v * 1.4f + .1f);
+            airX[s] += hx * spd * dt; airZ[s] += hz * spd * dt;
+        }
+
+        // ---------------------------------------------------------------- nose on the impacts (airflight)
+        // The Warthog's gun run (GameBootstrap.GunRun.cs) points the nose at the walking impacts while the cannon fires: AimNose
+        // each frame of a burst; the pitch eases onto the line of sight there and back to the flight path afterwards.
+        float3[] flAim = new float3[0];
+        int[] flAimFrame = new int[0];
+        float[] flAimW = new float[0], flAimPitch = new float[0];
+
+        /// <summary>airflight: this frame aircraft <paramref name="id"/> points its nose at <paramref name="mapPoint"/> (its gun's impacts).</summary>
+        public void AimNose(UnitStore store, int id, float3 mapPoint)
+        {
+            if (PerfFlags.OffGunNose || !store.SlotOf.TryGetValue(id, out int s) || s >= flAim.Length || s >= ids.Length || ids[s] != id) return;
+            flAim[s] = mapPoint; flAimFrame[s] = frameNo;
+        }
+
+        void NoseAim(int s, float dt)
+        {
+            bool on = flAimFrame[s] > 0 && frameNo - flAimFrame[s] <= 2;
+            flAimW[s] = Mathf.Lerp(flAimW[s], on ? 1f : 0f, 1f - Mathf.Exp(-dt * (on ? 7f : 2.5f)));
+            if (!on) return;
+            float y = airGround.GroundHeight(airX[s], airZ[s]) + DrawnAlt(s, airAlt[s]);
+            var a = flAim[s];
+            float h = Mathf.Sqrt((a.x - airX[s]) * (a.x - airX[s]) + (a.z - airZ[s]) * (a.z - airZ[s]));
+            flAimPitch[s] = Mathf.Clamp(Mathf.Atan2(y - a.y, Mathf.Max(.2f, h)), -.2f, 1f);
         }
 
         // fb/cleanup (2026-12-22, user: "planes shouldn't so tightly sit at their height above the ground, they should slowly
@@ -83,6 +151,11 @@ namespace SE.Runtime.Military
         // points (bomb release, missiles, flak, flares, Spire globs). Weapon effects therefore leave the aircraft where it is
         // drawn.
         float[] flRef = new float[0], flLift = new float[0];
+        // fb/farfps: the highest ground along the track ahead (the four look-ahead samples), refreshed every fourth frame per
+        // aircraft, staggered by slot. GroundHeight is the full drawn-surface function (sectors, coast, pads, craters): five
+        // calls per aircraft per frame were ~2 ms at 8,000 units. The reference eases with a ~1 s time constant, so a target
+        // a few frames old does not show; the ground under the aircraft is still read every frame. -perf-legacy airlook.
+        float[] flAhead = new float[0];
         TerrainView airGround;   // set each frame in Update
         const float TerrainLook = 2.6f, TerrainReach = 7f, TerrainClimb = .55f, TerrainSink = .22f, TerrainClear = .3f, TerrainBlend = .5f;
         static readonly float[] TerrainAhead = { 0f, .2f, .4f, .65f, 1f };   // look-ahead sample points, as shares of the reach
@@ -96,15 +169,21 @@ namespace SE.Runtime.Military
             float v = Mathf.Sqrt(vx * vx + vz * vz);
             float reach = Mathf.Min(TerrainReach, v * TerrainLook);
             float target = here;
-            if (reach > .05f)
+            if (reset || dt <= 0f || PerfFlags.LegacyAirLook || ((frameNo + s) & 3) == 0)
             {
-                float dx = vx / v, dz = vz / v;
-                for (int k = 1; k < TerrainAhead.Length; k++)
+                float ahead = float.NegativeInfinity;
+                if (reach > .05f)
                 {
-                    float d = reach * TerrainAhead[k];
-                    target = Mathf.Max(target, view.GroundHeight(x + dx * d, z + dz * d));
+                    float dx = vx / v, dz = vz / v;
+                    for (int k = 1; k < TerrainAhead.Length; k++)
+                    {
+                        float d = reach * TerrainAhead[k];
+                        ahead = Mathf.Max(ahead, view.GroundHeight(x + dx * d, z + dz * d));
+                    }
                 }
+                flAhead[s] = ahead;
             }
+            target = Mathf.Max(target, flAhead[s]);
             if (reset || dt <= 0f) { flRef[s] = target; flLift[s] = target - here; return 0f; }
             float before = flRef[s];
             float gap = target - flRef[s];
@@ -133,6 +212,7 @@ namespace SE.Runtime.Military
         void ResetFlight(int s, float vx, float vz, float altitude)
         {
             flPitch[s] = 0; flVx[s] = vx; flVz[s] = vz; flAccel[s] = 0; flTurn[s] = 0; flSide[s] = 0;
+            flTrackH[s] = vx * vx + vz * vz > 1e-6f ? Mathf.Atan2(vx, vz) : airH[s]; flTrackW[s] = 0; flAimW[s] = 0; flAimFrame[s] = 0;
         }
 
         /// <summary>Update the pitch of the aircraft in slot s from its smoothed velocity and climb rate.</summary>
@@ -176,7 +256,7 @@ namespace SE.Runtime.Military
 
         float AirPitch(int slot, Kind kind)
         {
-            if (slot < flPitch.Length && airLive[slot]) return flPitch[slot];
+            if (slot < flPitch.Length && airLive[slot]) return flAimW[slot] > .002f ? Mathf.Lerp(flPitch[slot], flAimPitch[slot], flAimW[slot]) : flPitch[slot];   // airflight: nose on the gun's impacts
             return kind == Kind.Heli ? Mathf.Clamp(speed[slot] * .12f, 0, .22f) : 0f;
         }
 
@@ -214,14 +294,55 @@ namespace SE.Runtime.Military
         int[] poseFrame = new int[0];
         byte[] railNext = new byte[0];
 
+        int[] poseId = new int[0];
+        float[] poseSpeed = new float[0];
+
         void NoteAirPose(int s, float3 pos, quaternion rot, float scale)
         {
             if (s >= poseAt.Length)
             {
                 int n = Math.Max(s + 1, ids.Length);
                 Array.Resize(ref poseAt, n); Array.Resize(ref poseRot, n); Array.Resize(ref poseScale, n); Array.Resize(ref poseFrame, n); Array.Resize(ref railNext, n);
+                Array.Resize(ref poseId, n); Array.Resize(ref poseSpeed, n);
             }
             poseAt[s] = pos; poseRot[s] = rot; poseScale[s] = scale; poseFrame[s] = frameNo;
+            poseId[s] = ids[s]; poseSpeed[s] = s < speed.Length ? speed[s] : 0f;
+        }
+
+        /// <summary>
+        /// airflight: the last drawn pose of aircraft <paramref name="id"/> (map position at altitude, nose direction in map space,
+        /// drawn speed), drawn within the last half second; for its shoot-down, whose kill event may come after it left the
+        /// store. A scan of the pose slots (only on an aircraft's kill).
+        /// </summary>
+        public bool TryLastAirPose(int id, out float3 position, out float3 nose, out float drawnSpeed)
+        {
+            position = default; nose = default; drawnSpeed = 0f;
+            for (int s = 0; s < poseId.Length; s++)
+            {
+                if (poseId[s] != id || frameNo - poseFrame[s] > 30) continue;
+                position = poseAt[s];
+                nose = math.normalizesafe(MapSpace.W(math.rotate(poseRot[s], new float3(0, 0, 1))), new float3(0, 0, 1));
+                drawnSpeed = poseSpeed[s];
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// airflight (user: "the warthog doesn't shoot out of its nose like it should"): the muzzle of the Warthog's GAU-8 as drawn
+        /// this frame (tools/blender/build_military.py warthog: the barrel cluster under the nose at (-.010, .62, -.030), Blender x
+        /// side, y forward, z up) and the nose axis, in map space. False for other aircraft or when it is not drawn.
+        /// </summary>
+        public bool TryAirGun(UnitStore store, int id, out float3 mouth, out float3 axis)
+        {
+            mouth = default; axis = default;
+            if (PerfFlags.OffGunNose || !store.SlotOf.TryGetValue(id, out int s) || s >= ids.Length || ids[s] != id || s >= poseAt.Length || frameNo - poseFrame[s] > 2) return false;
+            if (kindOf[s] != Kind.Fighter) return false;
+            var rot = poseRot[s];
+            var at = MapSpace.W(poseAt[s]) + math.rotate(rot, new float3(-.010f, -.030f, .62f) * .48f * poseScale[s]);
+            mouth = MapSpace.W(at);
+            axis = math.normalizesafe(MapSpace.W(math.rotate(rot, new float3(0, 0, 1))), new float3(0, 0, 1));
+            return true;
         }
 
         /// <summary>

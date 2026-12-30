@@ -210,21 +210,16 @@ test('styles: a raider sends a raid party between pushes; the others do not', ()
   }
 });
 
-test('styles: the player is told on first contact which way an AI commander leans, once', () => {
+test('styles: an AI commander\'s leaning is no longer announced to the player', () => {
   const g = create([{ human: false, difficulty: 'normal' }, { human: true }]);
   const civ = g.civs[0], p = civ.aiPlan;
   p.adapt = { style: 'raider' };
   g.outbox.length = 0;
   const seen = [{ owner: 1, type: 'rifle_squad' }];
   styles.styleNotice(g, civ, p, []);
-  assert.equal(g.outbox.length, 0, 'nothing before contact');
   styles.styleNotice(g, civ, p, seen);
-  const notes = g.outbox.filter(([to, m]) => to === 1 && m.t === 'note');
-  assert.equal(notes.length, 1);
-  assert.match(notes[0][1].text, /favours raids/);
-  assert.ok(notes[0][1].text.length <= 120, 'short');
   styles.styleNotice(g, civ, p, seen);
-  assert.equal(g.outbox.filter(([to, m]) => to === 1 && m.t === 'note').length, 1, 'only once');
+  assert.equal(g.outbox.filter(([to, m]) => to === 1 && m.t === 'note').length, 0, 'no notes');
 });
 
 // ---------------------------------------------------------------- 4. map pacing

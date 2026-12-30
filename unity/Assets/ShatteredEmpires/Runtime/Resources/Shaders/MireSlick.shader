@@ -154,6 +154,17 @@ Shader "SE/MireSlick"
                 float edge = (MireFbm(m * 6.1 + float2(-t * .11, t * .08)) - .5) * .55;
                 float edgeD = i.data.z + edge - .5;
                 clip(edgeD);
+                // fb/tidemass (2026-12-29; the user: "more like a liquid than a mass of creatures"): with the crowd (_SE_MireFilm) the
+                // slick is the ground the horde has corrupted, not the horde: patches of tar and slime over the earth that close
+                // up where the mass is dense, the ground showing between them, matte but for wet puddles
+                bool filmOn = _SE_MireFilm > .5;
+                float filmPatch = 1;
+                [branch] if (filmOn)
+                {
+                    float dens0 = saturate(i.data.w / max(1, _MireParams.w * 1.2));
+                    filmPatch = MireFbm(m * 4.1 + float2(3.7, -1.3)) * .7 + MireNoise(m * 13.3 + 5.1) * .3;
+                    clip(filmPatch + dens0 * .85 + saturate(edgeD * 2) * .2 - .66);
+                }
                 float dens = saturate(i.data.w / max(1, _MireParams.w * 2));
                 float agit = saturate(.45 + dens * .8);
                 // the bodies: two layers of crawling shells over dark crevices (metres)
@@ -208,6 +219,8 @@ Shader "SE/MireSlick"
                 albedo = lerp(albedo, thinC, (half)(thin * .7));
                 albedo *= (half)(1 + streak * .8);
                 albedo = lerp(albedo, half3(.15h, .13h, .1h), (half)(lip * shrink * .75));   // fb/mire: the dried, receding rim
+                // fb/tidemass: corrupted earth: dark umber mud with olive slime, blacker tar in the low patches
+                if (filmOn) albedo = lerp(half3(.085h, .07h, .05h) * (half)(.85 + .3 * clump), albedo * 1.15h, (half)smoothstep(.55, .85, filmPatch)) * lerp(half3(1, 1, 1), half3(.92h, 1.05h, .9h), (half)n1.x);
                 // blightfx (2026-12-22): scorched slick (napalm, flamers, burnt ground) is charred black with embers in its
                 // cracks while fresh; hit flashes show which weapons land where (MireHeap.hlsl MireWoundShade)
                 float3 wem = 0; float steam = 0, charred = 0;
@@ -225,7 +238,8 @@ Shader "SE/MireSlick"
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 // mire2: glossy tar: a tight sun highlight over the whole surface (crests brightest), and a broad one
-                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * (half)(.75 * (.55 + .45 * body) * (1 - charred));
+                half filmGloss = filmOn ? (half)(.25 + .75 * smoothstep(.6, .9, filmPatch)) : 1.0h;   // fb/tidemass: matte earth, wet puddles
+                color += SE_Specular(n, viewDir, sun, (half)_Gloss, sun.shadowAttenuation) * (half)(.75 * (.55 + .45 * body) * (1 - charred)) * filmGloss;
                 // the wet bead along the edge: a raised meniscus catches a line of light (sized to stay a few pixels at any zoom)
                 float bead = saturate(edgeD * lerp(26.0, 7.0, saturate(camD * .035))) * (1 - saturate((edgeD - lerp(.05, .2, saturate(camD * .035))) * lerp(30.0, 8.0, saturate(camD * .035))));
                 color += SE_Specular(normalize(n + half3(0, .6h, 0)), viewDir, sun, .7h, sun.shadowAttenuation) * (half)(bead * .9 * (1 - charred)) + (half3)thinC * (half)(bead * .35);
@@ -236,6 +250,7 @@ Shader "SE/MireSlick"
                 // mirepolish: wet. The ichor between the bodies and the thin film catch the sun: a broad sheen over the
                 // clumps' sunward faces and sharp glints, brightest on the wet edge; none on the charred
                 half wet = (half)(saturate(.3 + .4 * (1 - body) + .55 * thin) * (1 - charred));
+                wet *= filmGloss;
                 color += SE_Specular(n, viewDir, sun, .5h, sun.shadowAttenuation) * wet * .55h * ao;
                 color += SE_Specular(n, viewDir, sun, .82h, sun.shadowAttenuation) * wet * .4h * half3(1.0h, .95h, .82h);
                 // ember: the eyes, and a faint smoulder deep in the crevices where the heap is compressed
@@ -243,7 +258,7 @@ Shader "SE/MireSlick"
                 float open = smoothstep(.55, .75, MireFbm(m * .7 + float2(-t * .012, t * .01)));
                 float smoulder = pow(saturate(1 - c.x * 2.2), 4) * open * saturate(compress) * .07 * c.w;
                 float pulse = .75 + .25 * sin(t * 2.1 + rnd * 17);
-                float ember = (eye * 2.2 + smoulder) * pulse;   // mire2: eye = a bubble popping
+                float ember = (eye * 2.2 + smoulder) * pulse * (filmOn ? .35 : 1);   // mire2: eye = a bubble popping
                 color += (half3)_Ember.rgb * (half)(ember * _EmberStrength);
                 // fb/trailer2 (the Mire reveal: "plain and confusing"): from a distance the eyes are sub-pixel and the heap read as a
                 // brown carpet; a dense, compressed heap now shows dim molten seams along its open crevices that fade in past a
@@ -251,7 +266,7 @@ Shader "SE/MireSlick"
                 float farK = saturate((distance(i.positionWS, _WorldSpaceCameraPos) - 1.2) * .25);
                 float seam = 0;
                 UNITY_BRANCH if (farK > .001) seam = open * smoothstep(.5, .72, MireFbm(m * 2.6 + float2(t * .02, -t * .015))) * saturate(compress * 1.5) * pow(saturate(1 - c.x * 1.6), 2) * farK * (1 - charred) * c.w;
-                color += (half3)_Ember.rgb * (half)(seam * .7 * pulse * _EmberStrength);
+                color += (half3)_Ember.rgb * (half)(seam * .7 * pulse * _EmberStrength * (filmOn ? .3 : 1));
                 // trailer pass 4 (user: "the Mire up close: a wet, glossy tar surface with specular highlights, ember emissive
                 // that blooms"): within a few tens of metres of the lens the ichor is a wet mirror (the sky and the sun in a
                 // tight highlight, by Fresnel, strongest in the gaps and on the thin film), and hot seams open in the crevices
@@ -277,7 +292,7 @@ Shader "SE/MireSlick"
                 // in the gaps between the shells up close (embers through the crust), the whole band far out where the shells have faded
                 float fronting = lip * lip * (.2 + .95 * grow) * lerp(1, .25 + .75 * (1 - body), c.w) * (1 - shrink) * (1 - charred);
                 float lipPulse = .7 + .3 * sin(t * 3.6 - dot(m, fs > .04 ? fl / fs : float2(0, 0)) * 7);
-                color += (half3)_Ember.rgb * (half)(fronting * lipPulse * _EmberStrength);
+                color += (half3)_Ember.rgb * (half)(fronting * lipPulse * _EmberStrength * (filmOn ? .45 : 1));
                 color += (half3)wem;
                 color = clamp(color, 0, 12.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), 1);

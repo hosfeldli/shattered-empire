@@ -209,12 +209,12 @@ export function coalitionStep(game, powers) {
   if (rivals.some((c) => !c.isAI || !c.aiPlan)) return null;   // only AIs join, and only when every rival is an AI
   if (lead.isAI && !COALITION.aiLeader) return null;   // only against a human leader (see the header)
   game.coalition = { leader: lead.id, members: rivals.map((c) => c.id), since: Math.round(game.time) };
-  game.notify(-1, `Rivals are allying against ${lead.name}: ${rivals.map((c) => c.name).join(', ')} stop fighting each other.`, { kind: 'diplo', level: 'major' });
+  /* quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked"): no message */
   return game.coalition;
 }
 function dissolve(game, text) {
   const k = game.coalition;
   game.coalition = null;
   game.coalitionEnded = game.time;
-  if (k && text) game.notify(-1, text.replace('{leader}', game.civs[k.leader]?.name || 'the leader'), { kind: 'diplo', level: 'major' });
+  if (k && text) {} /* quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked"): no message */
 }

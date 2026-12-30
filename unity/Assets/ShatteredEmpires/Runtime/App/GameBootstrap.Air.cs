@@ -131,6 +131,30 @@ namespace SE.Runtime.App
             audioDirector?.Play("flare", at, 0.5f, 5f, 1, rts.Distance);   // fb/music: a recorded flare pop (the launch take without one)
         }
 
+        static bool IsAircraftType(string t) => t == "fighter" || t == "jet_fighter" || t == "bomber" || t == "helicopter" || t.Contains("drone");
+
+        /// <summary>
+        /// airflight (2026-12-29, user: "I also don't see any explosions for the sam site missiles"): an aircraft's 'kill' event. It
+        /// used to draw nothing (the aircraft vanished). Now, where it was last drawn (UnitRenderer.TryLastAirPose; else the event
+        /// point at a cruise height), a fireball in the air, debris and its burning wreck falling along its last heading to the
+        /// ground (EffectsRenderer.AirBlast.cs). A grounded aircraft (destroyed on its pad) gets the ground burst only.
+        /// </summary>
+        void PresentShotDown(CombatEvent e, string type, float3 ground, float reach)
+        {
+            if (fx == null || PerfFlags.OffAirBlast) return;
+            float size = type == "bomber" ? .7f : type == "helicopter" ? .4f : type.Contains("drone") ? .15f : .45f;
+            float3 at, vel = float3.zero;
+            if (units != null && units.TryLastAirPose(e.Target, out var pose, out var nose, out float drawnSpeed)) { at = pose; vel = nose * drawnSpeed; }
+            else at = ground + new float3(0, AirAlt(e.Target, type == "helicopter" ? 1.2f : 2.4f), 0);
+            fbShotDownAt = Time.realtimeSinceStartup; fbShotDownP = at;   // airflight: the -fb-shots 'airflight' group frames it
+            if (!Near(at, reach)) return;
+            float scale = Mathf.Clamp(rts.Distance / 11f, 1f, 2.8f);
+            if (at.y - ground.y < .15f) fx.Detonate(ground, new EffectsRenderer.Calibre(size * .8f, .9f, .6f, 1.1f, .8f, 1.2f, BlastKind.Vehicle), 2, false);
+            else fx.AircraftShotDown(at, vel, size, scale);
+            audioDirector?.Play("explosion_big", at, .9f, 7f, 3, rts.Distance);
+            audioDirector?.Loss(at, e.Owner == session.CivId, rts.Distance);
+        }
+
         /// <summary>fb/flares: how large a flare salvo is drawn for the current camera distance: 1 close in, growing with the
         /// distance (about the same size on screen from battle zoom out) to 6 at the default 40 and beyond.</summary>
         float FlareScale() => Mathf.Clamp(rts.Distance / 7f, 1f, 6f);

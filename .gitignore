@@ -7,12 +7,6 @@ node_modules/
 *-key.json
 sa.json
 .snapshots/
-desktop/app/
-desktop/dist/
-desktop/node_modules/
-desktop/build/steam_appid.txt
-dist/native/
-dist/native-publish/
 
 # service account keys never go into the repository
 stem-*.json

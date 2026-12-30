@@ -109,6 +109,9 @@ namespace SE.Runtime.Cities
         public double ComposeBudgetMs = 5.0;
         int epoch = -1, roadRevision = -1, age = -1;
         bool[] hasBuilding = new bool[0];
+        // fb/farfps: what hasBuilding / streetParcels were last built from (UpdateCells)
+        int occupancyRevision = int.MinValue, occupancyParcels, occupancyEpoch = int.MinValue;
+        bool[] occupancyArray;
         bool[] streetParcels = new bool[0];
 
         /// <summary>The district layer: which buildings form one neighbourhood, compound, estate or campus.</summary>
@@ -215,18 +218,32 @@ namespace SE.Runtime.Cities
             float clock = Time.realtimeSinceStartup;
             if (clock - lastBaseCompose < Math.Max(BaseRecomposeSeconds, baseHold)) scratch.RemoveAll(heldBase ??= HeldBase);
             int n = Math.Min(MaxCellsPerFrame, scratch.Count);
-            Array.Clear(hasBuilding, 0, hasBuilding.Length);
-            foreach (var b in structures.Buildings.Values) if (b.Tile >= 0 && b.Tile < hasBuilding.Length) hasBuilding[b.Tile] = true;
-            // Streets wrap round a built hex's block (RoadCurve.Pieces); a field defense is not a block: the road
-            // keeps its natural line through the hex and the defense stands beside it (RoadsidePosition), so
-            // defenses never mark a street parcel (user request 2026-11-18: no roads bending round defenses).
-            Array.Clear(streetParcels, 0, streetParcels.Length);
-            foreach (var b in structures.Buildings.Values)
-                if (b.Tile >= 0 && b.Tile < streetParcels.Length && !DefenseKinds.ContainsKey(b.Type ?? "")) streetParcels[b.Tile] = true;
+            // fb/farfps (2026-12-29): the built-hex and street-parcel maps only change with the buildings (the store's revision),
+            // the historical parcels and the bases; they were rebuilt every frame a cell was dirty (two passes copying all
+            // ~4,000 building records and a type lookup each: always, in a battle). -perf-legacy occupancy: every frame again.
+            int parcelKey = ActionRts ? 17 + historicalParcels.Count : 0;
             if (ActionRts)
+                unchecked
+                {
+                    foreach (var lot in historicalParcels.Values) parcelKey = parcelKey * 31 + lot.parcel.Tile;
+                    foreach (var objective in objectiveByTile.Values) if (objective.IsBase) parcelKey = parcelKey * 31 + objective.Tile;
+                }
+            if (PerfFlags.LegacyOccupancy || occupancyRevision != structures.Revision || occupancyParcels != parcelKey || occupancyEpoch != world.Epoch || occupancyArray != hasBuilding)
             {
-                foreach (var lot in historicalParcels.Values) streetParcels[lot.parcel.Tile] = true;
-                foreach (var objective in objectiveByTile.Values) if (objective.IsBase) streetParcels[objective.Tile] = true;
+                occupancyRevision = structures.Revision; occupancyParcels = parcelKey; occupancyEpoch = world.Epoch; occupancyArray = hasBuilding;
+                Array.Clear(hasBuilding, 0, hasBuilding.Length);
+                foreach (var b in structures.Buildings.Values) if (b.Tile >= 0 && b.Tile < hasBuilding.Length) hasBuilding[b.Tile] = true;
+                // Streets wrap round a built hex's block (RoadCurve.Pieces); a field defense is not a block: the road
+                // keeps its natural line through the hex and the defense stands beside it (RoadsidePosition), so
+                // defenses never mark a street parcel (user request 2026-11-18: no roads bending round defenses).
+                Array.Clear(streetParcels, 0, streetParcels.Length);
+                foreach (var b in structures.Buildings.Values)
+                    if (b.Tile >= 0 && b.Tile < streetParcels.Length && !DefenseKinds.ContainsKey(b.Type ?? "")) streetParcels[b.Tile] = true;
+                if (ActionRts)
+                {
+                    foreach (var lot in historicalParcels.Values) streetParcels[lot.parcel.Tile] = true;
+                    foreach (var objective in objectiveByTile.Values) if (objective.IsBase) streetParcels[objective.Tile] = true;
+                }
             }
             // a time budget, not a fixed count: district composition varies a lot per cell, and a burst of
             // heavy cells must not stall a frame (at least one cell always progresses)

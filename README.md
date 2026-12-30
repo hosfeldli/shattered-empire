@@ -8,7 +8,6 @@ it has not received final art, balance, performance or production acceptance.
 
 **Stack:** Unity `6000.3.28f1`, URP and C#; authoritative Node.js simulation; `action-v2` gameplay.
 macOS remains a target platform. Public distribution offers the Windows Unity ZIP.
-Godot, Electron and browser clients are historical references.
 
 [Download the Windows preview](https://game.liamhosfeld.com/download) ·
 [Documentation](docs/README.md) · [Current status](docs/UNITY_PROGRESS.md) ·
@@ -63,8 +62,6 @@ See [development](docs/DEVELOPMENT.md), the [Unity guide](unity/README.md),
 | [test/](test/) | Simulation, protocol, integration and performance checks |
 | [tools/](tools/) | Asset preparation, build and distribution tools |
 | [docs/](docs/) | Current design, status, engineering guides, backlog and reports |
-| [godot/](godot/) | Frozen reference client and historical evidence |
-| [client/](client/), [desktop/](desktop/) | Legacy browser and Electron clients |
 
 Earlier civilian-economy, five-era, wrapping-world and installer instructions are preserved in
 the [archive](docs/archive/README.md). They do not define the Unity RTS.

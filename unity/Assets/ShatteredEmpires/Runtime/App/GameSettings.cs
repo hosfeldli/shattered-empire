@@ -137,6 +137,9 @@ namespace SE.Runtime.App
         /// </summary>
         public static int BattleDetail { get => Mathf.RoundToInt(F("gfx.battle", PresetBattleDetail(GraphicsPreset))); set => SetF("gfx.battle", Mathf.Clamp(value, 0, 3)); }
         static int PresetBattleDetail(string preset) => preset == "low" ? 0 : preset == "medium" ? 1 : preset == "ultra" ? 3 : 2;
+        /// <summary>fb/grassgpu: blade density of the GPU grass field (0.25–1.5; Rendering/GrassField.cs), a cost bound by the
+        /// screen area the grass covers. Until saved it follows the preset (low .5, medium .75, high 1, ultra 1.25).</summary>
+        public static float GrassDensity { get => F("gfx.grass", PresetDefault(.5f, .75f, 1f, 1.25f)); set => SetF("gfx.grass", Mathf.Clamp(value, .25f, 1.5f)); }
         /// <summary>Wait for the display's refresh (vertical sync).</summary>
         public static bool VSync { get => B("gfx.vsync", true); set => SetB("gfx.vsync", value); }
         /// <summary>Frame rate limit without vsync (0: unlimited).</summary>
@@ -154,6 +157,7 @@ namespace SE.Runtime.App
             }
             GraphicsPreset = preset;
             BattleDetail = PresetBattleDetail(preset);   // scale phase 2
+            GrassDensity = PresetDefault(.5f, .75f, 1f, 1.25f);   // fb/grassgpu
         }
 
         static void SetGraphics(int shadows, float shadowDist, float terrainLod, float trees, float treeDist, float fx, bool clouds, float scale, string aa, bool post, float unitLod, int ao, bool dof)

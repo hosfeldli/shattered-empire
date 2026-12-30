@@ -55,7 +55,7 @@ namespace SE.Runtime.App
             public readonly List<SE.Core.Protocol.BuildingRecord> Staged = new List<SE.Core.Protocol.BuildingRecord>();
             // measurement
             public float MeasureUntil = -1f;
-            public readonly List<float> Frames = new List<float>(4096), Gpu = new List<float>(4096);
+            public readonly List<float> Frames = new List<float>(4096), Gpu = new List<float>(4096), MainT = new List<float>(4096), RenderT = new List<float>(4096);   // tidemass: main and render thread ms
             public long Gc; public int GcFrames; public double Bodies, Drawn, Tris, BuildMs; public readonly double[] Lods = new double[4];
             public string Last = "not measured";
             // the Mire scenes: the synthetic field (sent every .4 s like the server's) and the shell holes in it
@@ -208,7 +208,7 @@ namespace SE.Runtime.App
         {
             if (hordeBench == null) return "not running";
             var b = hordeBench;
-            b.Frames.Clear(); b.Gpu.Clear(); b.Gc = 0; b.GcFrames = 0; b.Bodies = b.Drawn = b.Tris = b.BuildMs = 0; System.Array.Clear(b.Lods, 0, 4);
+            b.Frames.Clear(); b.Gpu.Clear(); b.MainT.Clear(); b.RenderT.Clear(); b.Gc = 0; b.GcFrames = 0; b.Bodies = b.Drawn = b.Tris = b.BuildMs = 0; System.Array.Clear(b.Lods, 0, 4);
             b.MeasureUntil = Time.unscaledTime + seconds;
             if (!benchGc.Valid) benchGc = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
             if (!benchTris.Valid) benchTris = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count");
@@ -378,7 +378,12 @@ namespace SE.Runtime.App
             {
                 b.Frames.Add(Time.unscaledDeltaTime * 1000f);
                 FrameTimingManager.CaptureFrameTimings();
-                if (FrameTimingManager.GetLatestTimings(1, benchTimings) > 0 && benchTimings[0].gpuFrameTime > 0) b.Gpu.Add((float)benchTimings[0].gpuFrameTime);
+                if (FrameTimingManager.GetLatestTimings(1, benchTimings) > 0)
+                {
+                    if (benchTimings[0].gpuFrameTime > 0) b.Gpu.Add((float)benchTimings[0].gpuFrameTime);
+                    if (benchTimings[0].cpuMainThreadFrameTime > 0) b.MainT.Add((float)benchTimings[0].cpuMainThreadFrameTime);
+                    if (benchTimings[0].cpuRenderThreadFrameTime > 0) b.RenderT.Add((float)benchTimings[0].cpuRenderThreadFrameTime);
+                }
                 if (benchGc.Valid) { b.Gc += benchGc.LastValue; b.GcFrames++; }
                 if (benchTris.Valid) b.Tris += benchTris.LastValue;
                 if (b.Mire)
@@ -399,7 +404,9 @@ namespace SE.Runtime.App
             float sum = 0; foreach (var f in b.Frames) sum += f;
             float avg = sum / n, p50 = b.Frames[n / 2], p95 = b.Frames[Mathf.Min(n - 1, (int)(n * .95f))], p99 = b.Frames[Mathf.Min(n - 1, (int)(n * .99f))];
             float gpu = 0; foreach (var g in b.Gpu) gpu += g; gpu = b.Gpu.Count > 0 ? gpu / b.Gpu.Count : -1;
-            b.Last = $"{b.Frames.Count} frames: avg {avg:0.00} ms ({1000f / avg:0} FPS), p50 {p50:0.00}, p95 {p95:0.00}, p99 {p99:0.00}; gpu {gpu:0.00} ms; " +
+            float mainT = 0; foreach (var g in b.MainT) mainT += g; mainT = b.MainT.Count > 0 ? mainT / b.MainT.Count : -1;
+            float rendT = 0; foreach (var g in b.RenderT) rendT += g; rendT = b.RenderT.Count > 0 ? rendT / b.RenderT.Count : -1;
+            b.Last = $"{b.Frames.Count} frames: avg {avg:0.00} ms ({1000f / avg:0} FPS), p50 {p50:0.00}, p95 {p95:0.00}, p99 {p99:0.00}; gpu {gpu:0.00} ms, main {mainT:0.00} ms, render {rendT:0.00} ms; " +
                 $"bodies {b.Bodies / n:0}, drawn {b.Drawn / n:0} (lod0 {b.Lods[0] / n:0}, lod1 {b.Lods[1] / n:0}, lod2 {b.Lods[2] / n:0}, far {b.Lods[3] / n:0}); " +
                 $"horde CPU {b.BuildMs / n:0.00} ms; tris {b.Tris / n / 1e6:0.00} M; GC {(b.GcFrames > 0 ? b.Gc / b.GcFrames : -1)} B/frame; bias {HordeRenderer.LodBias:0.00}; screen {Screen.width}x{Screen.height}";
             if (b.Mire) b.Last = b.Last.Replace("lod2", "impostors").Replace("far", "slick chunks").Replace("horde CPU", "mire CPU");

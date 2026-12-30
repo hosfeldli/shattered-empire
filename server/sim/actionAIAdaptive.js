@@ -253,7 +253,7 @@ function scaleNotice(game, civ, a) {
   const text = step > 0 ? (told > 0 ? `${name} digs deeper into its reserves: +${pct}% income while your side leads.` : `${name} is drawing on its reserves: +${pct}% income while your side leads.`)
     : step < 0 ? `${name} is easing off while you recover: ${pct}% less income${(a.passive || 0) >= .5 ? ' while you hold back' : ''}.`
     : `${name} is back on its normal income.`;
-  for (const c of game.civs) if (c.alive && c.human && game.hostile(civ.id, c.id)) game.notify(c.id, text, { kind: 'war', level: 'info' });
+  for (const c of game.civs) if (c.alive && c.human && game.hostile(civ.id, c.id)) {} /* quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked"): no message */
 }
 /**
  * polishai: the HUD figure for a viewer (snapshot econ.aiScale): the hostile AI with the largest catch-up boost or

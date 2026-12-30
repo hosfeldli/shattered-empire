@@ -64,6 +64,14 @@ namespace SE.Runtime
         public static bool LegacyTrackJob;
         /// <summary>fb/squadjob: build the rigged squads on the main thread (no Burst RigJob, UnitRenderer.RigJob.cs).</summary>
         public static bool LegacyRigJob;
+        /// <summary>fb/farfps: the silo blast doors rebuilt every frame (no rebuild-on-change, CityRenderer.SiloDoors.cs). <c>-perf-legacy silodoors</c>.</summary>
+        public static bool LegacySiloDoors;
+        /// <summary>fb/farfps: AnimateTurrets as before (head batches looked up by name per turret and frame, culled by the box test of every wrap image; CityRenderer.Defenses.cs). <c>-perf-legacy turretanim</c>.</summary>
+        public static bool LegacyTurretAnim;
+        /// <summary>fb/farfps: the city's built-hex and street-parcel maps rebuilt every frame a cell is dirty (CityRenderer.UpdateCells). <c>-perf-legacy occupancy</c>.</summary>
+        public static bool LegacyOccupancy;
+        /// <summary>fb/farfps: every aircraft samples the ground along its track ahead every frame (UnitRenderer.Flight.cs FollowTerrain). <c>-perf-legacy airlook</c>.</summary>
+        public static bool LegacyAirLook;
 
         // ---- 2026-12-19 (feedback-pass verification: a frame-time regression to bisect). -perf-off a,b,...: each switch turns
         // one recent feature OFF (not a legacy path) so one build measures what it costs. All on in normal play.
@@ -111,6 +119,10 @@ namespace SE.Runtime
         public static bool OffBlightAudio;
         /// <summary>fb/music 2026-12-28: no reverb of the space around the listener (AudioDirector.Music.cs UpdateReverb).</summary>
         public static bool OffAudioReverb;
+        /// <summary>fb/tidemass (2026-12-29): the Black Tide as a crowd of persistent creatures on a corrupted-ground film (MireCrowd); off:
+        /// the old heap of tar with bodies drawn per hex (the before shots). tidedust: the dust and splatter the crowd kicks up;
+        /// tidecollide: its collisions with structures and each other (the bodies walk through, as a check of the cost).</summary>
+        public static bool OffTideCrowd, OffTideDust, OffTideCollide, OffTideGpu, OffTideFlock, OffStrainRing;   // tideflock: the Swarm as one body, not a flock of birds; strainring: no ground rings   // tidegpu: the Burst crowd instead of the GPU one
         /// <summary>fb/cleanup 2026-12-22: aircraft sit at a fixed height over the ground under them (no slow terrain reference, UnitRenderer.Flight.cs).</summary>
         public static bool OffAirTerrain;
         /// <summary>fb/matchreport 2026-12-22: no counter markers or adaptation notices (Hud.Counters.cs) and the old army-only post-match chart (before captures).</summary>
@@ -258,6 +270,32 @@ namespace SE.Runtime
         /// firesheet (no flame sheets or fronts: KeepSheet and KeepFront draw nothing, callers keep their bodies), fireshape
         /// (fire bodies keep the plain column: no sub-flames, curved lean, saw-tooth top, budding clumps or zone colour), firestrip (no baked front strips or ground front line at combat zoom: the volume fronts at every zoom).</summary>
         public static bool OffFireGrade, OffFlameFlow, OffFireSmoke6, OffBurnFront, OffCrownBurn, OffFireLightMap, OffBurnStages, OffFireFar, OffBurnDeath, OffFlameSpread, OffFlameProc, OffFlameTongue, OffFireVolume, OffFireBody, OffFireSheet, OffFireShape, OffFireStrip;
+        /// <summary>fb/treelook (2026-12-29), the old tree look back for before/after shots and cost checks (-perf-off treelook: all):
+        /// impostors (the cross-card band past 36 and the specks past 150 instead of the baked impostors), treefade (hard per-chunk
+        /// LOD switches instead of the dithered per-tree crossfade), canopyshade (no crown shade on the ground past the tree shadow
+        /// band), treeshape (no per-tree crown warp, lean, bare trees or forest-edge saplings), treepush (no blast or vehicle lean),
+        /// xray (no team silhouettes of own units hidden by trees), canopycut (no cutout over the selected units).</summary>
+        public static bool OffImpostors, OffTreeFade, OffCanopyShade, OffTreeShape, OffTreePush, OffXray, OffCanopyCut;
+        /// <summary>fb/forestdrive (2026-12-29), -perf-off forestdrive (all): worntracks (no trail / track / dirt road decals from the
+        /// server's worn edges), treepush (shared with treelook: also no trees bent aside by heavy hulls), treefell (no trees toppled ahead of a
+        /// hull, and the server's felled lanes not cut out of the woods).</summary>
+        public static bool OffWornTracks, OffTreeFell;
+        /// <summary>fb/groundfix (2026-12-29), -perf-off groundfix: craters under a compound's paving again (no hard ground: units sink into a
+        /// crater the cached yard hides), and hulls rest on their centre point (no bridging of a crater narrower than the hull, no crater relief).</summary>
+        public static bool OffGroundFix;
+        /// <summary>fb/groundfix: worn tracks as the old per-hex decal segments instead of continuous ribbons (-perf-off trackline).</summary>
+        public static bool OffTrackLine;
+        /// <summary>airflight (2026-12-29), -perf-off airflight (all): jetflight (fixed-wing aircraft drawn the old way: the nose
+        /// chasing the server velocity with a lag, the position pulled sideways onto the track), gunnose (the Warthog's cannon from
+        /// the old offset point with the nose level, not from its GAU-8 muzzle with the nose on the impacts), airblast (AA missile
+        /// detonations as the old small pop, and no mid-air explosion or falling wreck when an aircraft is shot down).</summary>
+        public static bool OffJetFlight, OffGunNose, OffAirBlast;
+        /// <summary>fb/broadleaf (2026-12-29), -perf-off broadleaf: the F2 oaks, broadleaves, poplars, birches and bushes (a few lobes lit as
+        /// balls) instead of the branch-skeleton F3 models, and no edge-on leaf-card fade or soft crown terminator in SE/Foliage.</summary>
+        public static bool OffBroadleaf;
+        /// <summary>fb/grassgpu (2026-12-29), -perf-off grassgpu: the old instanced tuft cards instead of the GPU blade field
+        /// (Rendering/GrassField.cs); grasstrample: the blade field without its trample buffer (troops and vehicles no longer flatten it).</summary>
+        public static bool OffGrassGpu, OffGrassTrample;
 
         public static void ParseOff(string list)
         {
@@ -290,6 +328,12 @@ namespace SE.Runtime
                 if (k == "nightlights") OffNightLights = true;
                 if (k == "blightaudio") OffBlightAudio = true;
                 if (k == "audioreverb") OffAudioReverb = true;
+                if (k == "tidecrowd") OffTideCrowd = true;
+                if (k == "tidegpu") OffTideGpu = true;
+                if (k == "tideflock") OffTideFlock = true;
+                if (k == "strainring") OffStrainRing = true;
+                if (k == "tidedust") OffTideDust = true;
+                if (k == "tidecollide") OffTideCollide = true;
                 if (k == "airterrain") OffAirTerrain = true;
                 if (k == "counters") OffCounters = true;
                 if (k == "matchreport") OffMatchReport = true;
@@ -383,6 +427,26 @@ namespace SE.Runtime
                 if (fl || k == "firesheet") OffFireSheet = true;
                 if (fl || k == "fireshape") OffFireShape = true;
                 if (fl || k == "firestrip") OffFireStrip = true;
+                bool tl = k == "treelook";
+                if (tl || k == "impostors") OffImpostors = true;
+                if (tl || k == "treefade") OffTreeFade = true;
+                if (tl || k == "canopyshade") OffCanopyShade = true;
+                if (tl || k == "treeshape") OffTreeShape = true;
+                if (tl || k == "forestdrive" || k == "treepush") OffTreePush = true;
+                if (tl || k == "xray") OffXray = true;
+                if (tl || k == "canopycut") OffCanopyCut = true;
+                bool fd = k == "forestdrive";
+                if (fd || k == "worntracks") OffWornTracks = true;
+                if (fd || k == "treefell") OffTreeFell = true;
+                if (k == "groundfix") OffGroundFix = true;
+                if (k == "trackline") OffTrackLine = true;
+                bool af = k == "airflight";
+                if (af || k == "jetflight") OffJetFlight = true;
+                if (af || k == "gunnose") OffGunNose = true;
+                if (af || k == "airblast") OffAirBlast = true;
+                if (k == "broadleaf") OffBroadleaf = true;
+                if (k == "grassgpu") OffGrassGpu = true;
+                if (k == "grassgpu" || k == "grasstrample") OffGrassTrample = true;
             }
         }
 
@@ -390,7 +454,8 @@ namespace SE.Runtime
             (OffClouds ? "clouds," : "") + (OffShrubs ? "shrubs," : "") + (OffRocks ? "rocks," : "") + (OffDensity ? "density," : "") +
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") + (OffTightCascade ? "tightcascade," : "") + (OffRoadFix ? "roadfix," : "") +
             (OffConstruct ? "construct," : "") + (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffAirCtl ? "airctl," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBattleFx ? "battlefx," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffFoliage2 ? "foliage2," : "") + (OffDeaths ? "deaths," : "") + (OffMaster ? "master," : "") + (OffCamFloor ? "camfloor," : "") + (OffSoldier2 ? "soldier2," : "") + (OffClothFlag ? "clothflag," : "") + (OffLensFx ? "lensfx," : "") + (OffSmokeLight ? "smokelight," : "") + (OffBlast2 ? "blast2," : "") + (OffGround2 ? "ground2," : "") + (OffVehFx ? "vehfx," : "") + (OffBldCollapse ? "bldcollapse," : "") + (OffRubble ? "rubble," : "") + (OffMireWet ? "mirewet," : "") + (OffSplash ? "splash," : "") + (OffGrade2 ? "grade2," : "") + (OffTactical ? "tactical," : "") + (OffPlumes ? "plumes," : "") + (OffWreckFx ? "wreckfx," : "") + (OffRuinFx ? "ruinfx," : "") + (OffHaze2 ? "haze2," : "") + (OffCraterFx ? "craterfx," : "") + (OffFxWeak ? "fxweak," : "") + (OffFieldSmoke ? "fieldsmoke," : "") + (OffCraters ? "craters," : "") + (OffBaseGround ? "baseground," : "") + (OffFlames ? "flames," : "") + (OffGunLay ? "gunlay," : "") + (OffShellTrail ? "shelltrail," : "") + (OffGunBlast ? "gunblast," : "") + (OffShafts ? "shafts," : "") + (OffShroudFull ? "shroudfull," : "") + (OffTilt ? "tilt," : "") + (OffGates ? "gates," : "") + (OffDoors ? "doors," : "") + (OffSoftHigh ? "softhigh," : "") + (OffAudioReverb ? "audioreverb," : "") +
-            (OffMireLight ? "mirelight," : "") + (OffRubble2 ? "rubble2," : "") + (OffArtyFlash ? "artyflash," : "") + (OffShellTrail2 ? "shelltrail2," : "") + (OffFlameCards ? "flamecards," : "") + (OffFlameReach ? "flamereach," : "") + (OffSpringClear ? "springclear," : "") + (OffWinterTone ? "wintertone," : "") + (OffFoam ? "foam," : "") + (OffSiteFerns ? "siteferns," : "") + (OffWalls2 ? "walls2," : "") + (OffRelief ? "relief," : "") + (OffSiteTrucks ? "sitetrucks," : "") + (OffUnitWrecks ? "unitwrecks," : "") + (OffTrench2 ? "trench2," : "") + (OffDefTrim ? "deftrim," : "") + (OffSamRadar ? "samradar," : "") + (OffWreck2 ? "wreck2," : "")
+            (OffMireLight ? "mirelight," : "") + (OffRubble2 ? "rubble2," : "") + (OffArtyFlash ? "artyflash," : "") + (OffShellTrail2 ? "shelltrail2," : "") + (OffFlameCards ? "flamecards," : "") + (OffFlameReach ? "flamereach," : "") + (OffSpringClear ? "springclear," : "") + (OffWinterTone ? "wintertone," : "") + (OffFoam ? "foam," : "") + (OffSiteFerns ? "siteferns," : "") + (OffWalls2 ? "walls2," : "") + (OffRelief ? "relief," : "") + (OffSiteTrucks ? "sitetrucks," : "") + (OffUnitWrecks ? "unitwrecks," : "") + (OffTrench2 ? "trench2," : "") + (OffDefTrim ? "deftrim," : "") + (OffSamRadar ? "samradar," : "") + (OffWreck2 ? "wreck2," : "") +
+            (OffImpostors ? "impostors," : "") + (OffTreeFade ? "treefade," : "") + (OffCanopyShade ? "canopyshade," : "") + (OffTreeShape ? "treeshape," : "") + (OffTreePush ? "treepush," : "") + (OffXray ? "xray," : "") + (OffCanopyCut ? "canopycut," : "") + (OffWornTracks ? "worntracks," : "") + (OffTreeFell ? "treefell," : "") + (OffTideCrowd ? "tidecrowd," : "") + (OffTideDust ? "tidedust," : "") + (OffTideCollide ? "tidecollide," : "") + (OffTideGpu ? "tidegpu," : "") + (OffTideFlock ? "tideflock," : "") + (OffStrainRing ? "strainring," : "") + (OffGroundFix ? "groundfix," : "") + (OffTrackLine ? "trackline," : "") + (OffJetFlight ? "jetflight," : "") + (OffGunNose ? "gunnose," : "") + (OffAirBlast ? "airblast," : "") + (OffBroadleaf ? "broadleaf," : "") + (OffGrassGpu ? "grassgpu," : "") + (OffGrassTrample ? "grasstrample," : "")
             + (OffFireGrade ? "firegrade," : "") + (OffFlameFlow ? "flameflow," : "") + (OffFireSmoke6 ? "firesmoke6," : "") + (OffBurnFront ? "burnfront," : "") + (OffCrownBurn ? "crownburn," : "") + (OffFireLightMap ? "firelightmap," : "") + (OffBurnStages ? "burnstages," : "") + (OffFireFar ? "firefar," : "") + (OffBurnDeath ? "burndeath," : "") + (OffFlameSpread ? "flamespread," : "") + (OffFlameProc ? "flameproc," : "") + (OffFlameTongue ? "flametongue," : "") + (OffFireVolume ? "firevolume," : "") + (OffFireBody ? "firebody," : "") + (OffFireSheet ? "firesheet," : "") + (OffFireShape ? "fireshape," : "") + (OffFireStrip ? "firestrip," : "");
 
         public static void Parse(string list)
@@ -427,6 +492,10 @@ namespace SE.Runtime
                 if (all || k == "vehiclelod") LegacyVehicleLod = true;
                 if (all || k == "trackjob") LegacyTrackJob = true;
                 if (all || k == "rigjob") LegacyRigJob = true;
+                if (all || k == "silodoors") LegacySiloDoors = true;
+                if (all || k == "turretanim") LegacyTurretAnim = true;
+                if (all || k == "occupancy") LegacyOccupancy = true;
+                if (all || k == "airlook") LegacyAirLook = true;
                 if (all || k == "decode") SE.Core.Protocol.ProtocolDecoder.LegacyDecode = true;
                 if (all || k == "snapbin")
                 {
@@ -443,7 +512,7 @@ namespace SE.Runtime
             (LegacyRoadLanes ? "roadlanes," : "") + (LegacySoldierLod ? "soldierlod," : "") + (LegacyShadows2 ? "shadows2," : "") +
             (LegacyCompose ? "compose," : "") +
             (LegacyUnitBounds ? "unitbounds," : "") + (LegacyUnitLod ? "unitlod," : "") +
-            (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") + (LegacySquadTwice ? "squadtwice," : "") + (LegacySquadSlice ? "squadslice," : "") + (LegacyVehicleLod ? "vehiclelod," : "") + (LegacyTrackJob ? "trackjob," : "") + (LegacyRigJob ? "rigjob," : "") +
+            (LegacyTurrets ? "turrets," : "") + (LegacyUnitUi ? "unitui," : "") + (LegacyCascades ? "cascades," : "") + (LegacyGpuCull ? "gpucull," : "") + (LegacyCityRegions ? "cityregions," : "") + (LegacyUnitJobs ? "unitjobs," : "") + (LegacyUnitEmit ? "unitemit," : "") + (LegacySquadTwice ? "squadtwice," : "") + (LegacySquadSlice ? "squadslice," : "") + (LegacyVehicleLod ? "vehiclelod," : "") + (LegacyTrackJob ? "trackjob," : "") + (LegacyRigJob ? "rigjob," : "") + (LegacySiloDoors ? "silodoors," : "") + (LegacyTurretAnim ? "turretanim," : "") + (LegacyOccupancy ? "occupancy," : "") + (LegacyAirLook ? "airlook," : "") +
             (SE.Core.Protocol.ProtocolDecoder.LegacyDecode ? "decode," : "") + (SE.Net.GameConnection.LegacyNoBinary ? "snapbin," : "") +
             (DescribeOff().Length > 0 ? "off:" + DescribeOff() : "");
     }

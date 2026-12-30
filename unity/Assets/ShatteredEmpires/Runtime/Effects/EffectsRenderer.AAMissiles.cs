@@ -134,6 +134,8 @@ namespace SE.Runtime.Effects
         /// <summary>A missile bursting on its aircraft: a small proximity flash, a spray of shrapnel and a dark puff.</summary>
         void AAMissileBurst(float3 p, float scale, bool sam)
         {
+            // airflight (2026-12-29): a proximity airburst you can see (EffectsRenderer.AirBlast.cs); the old pop with -perf-off airblast
+            if (!PerfFlags.OffAirBlast) { AirDetonation(p, sam ? .42f : .32f, scale, false); return; }
             float s = math.min(scale, 3f) * (sam ? 1.3f : 1f);
             Emit(p, float3.zero, math.max(.05f * s, PixelWorld(9f)), math.max(.3f * s, PixelWorld(22f)), .09f, new float3(1f, .95f, .75f), new float3(1f, .55f, .2f), 1f, true, 3f);
             for (int k = 0; k < 6; k++)
@@ -146,8 +148,10 @@ namespace SE.Runtime.Effects
         void AAMissileFizzle(float3 p, float scale)
         {
             float s = math.min(scale, 3f);
-            Emit(p, float3.zero, .03f * s, .14f * s, .08f, new float3(1f, .96f, .86f), new float3(.9f, .75f, .5f), .8f, true, 2f);
-            Emit(p, Wind * .04f, .04f * s, .08f * s, 2.2f + R(), new float3(.7f, .7f, .68f), new float3(.82f, .82f, .8f), .45f, false, 0, .8f, .006f);
+            // airflight: the self-destruct puff held to a minimum size on screen (it was a few pixels at middle zoom)
+            float pop = PerfFlags.OffAirBlast ? .03f * s : math.max(.03f * s, PixelWorld(7f)), wisp = PerfFlags.OffAirBlast ? .04f * s : math.max(.04f * s, PixelWorld(12f));
+            Emit(p, float3.zero, pop, pop * 4.5f, .1f, new float3(1f, .96f, .86f), new float3(.9f, .75f, .5f), .8f, true, 2f);
+            Emit(p, Wind * .04f, wisp, wisp * 2f, 2.6f + R(), new float3(.7f, .7f, .68f), new float3(.82f, .82f, .8f), .5f, false, 0, .8f, .006f);
         }
 
         // ---- easy to track (aircombat, user: "Improve the visuals of AA rockets and heli and jet rockets so they are easier to

@@ -215,6 +215,7 @@ namespace SE.Runtime.UI
             UiKit.SettingRow("Terrain detail distance", UiKit.SliderRow(GameSettings.TerrainDetail, 30, 120, Num, v => Knob(() => GameSettings.TerrainDetail = v), true), c);
             UiKit.SettingRow("Vegetation density", UiKit.SliderRow(GameSettings.VegetationDensity, .25f, 1.5f, Percent, v => Knob(() => GameSettings.VegetationDensity = v), true), c);
             UiKit.SettingRow("Vegetation distance", UiKit.SliderRow(GameSettings.VegetationDistance, 250, 450, Num, v => Knob(() => GameSettings.VegetationDistance = v), true), c);
+            UiKit.SettingRow("Grass density", UiKit.SliderRow(GameSettings.GrassDensity, .25f, 1.5f, Percent, v => Knob(() => GameSettings.GrassDensity = v), true), c);   // fb/grassgpu
             UiKit.SettingRow("Effects and particles", UiKit.SliderRow(GameSettings.EffectsQuality, .25f, 1.25f, Percent, v => Knob(() => GameSettings.EffectsQuality = v), true), c);
             UiKit.SettingRow("Unit detail distance", UiKit.SliderRow(GameSettings.UnitDetail, 8, 40, Num, v => Knob(() => GameSettings.UnitDetail = v), true), c);
             // scale phase 2: soldiers and vehicles in full detail near the camera, simpler (and shadowless) further out
@@ -354,7 +355,7 @@ namespace SE.Runtime.UI
 
             // ---- every other button: interface buttons and wheel commands, discovered as they appear (ButtonHotkeys)
             UiKit.Text("BUTTONS", "se-menu-section", c);
-            UiKit.Text("Any button can have a key: those of the interface (top bar, panels, menus) and every command on the unit, base and build wheels. " +
+            UiKit.Text("Any button can have a key: those of the interface (top bar, panels, menus) and every command on the unit, base, defense and infrastructure wheels. " +
                 "Buttons appear here once they have been shown. Click a key, then press the key (with Ctrl, Shift or Alt if you like); Escape keeps the old one, Delete removes it. " +
                 "A wheel command's key works while that wheel is open.", "se-settings-note", c);
             var filterRow = UiKit.El("se-setting-row", c);

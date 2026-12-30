@@ -856,7 +856,7 @@ function relieveAllies(game, civ, p, owned, grid, home) {
   p.troops = p.troops.filter((id) => !ids.has(id));
   moveGroup(game, group, game.lerpPoint(best.s, best.foes[0], .5), { mode: 'assault', urgent: true });
   note(game, p, `Relieving an ally at ${best.s.name}.`);
-  if (game.civs[best.s.owner]?.human) game.notify(best.s.owner, `Allied forces are moving to relieve ${best.s.name}.`, { kind: 'war', tile: best.s.tile });
+  if (game.civs[best.s.owner]?.human) {} /* quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked"): no message */
 }
 
 /**

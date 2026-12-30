@@ -1142,7 +1142,7 @@ function prepare(game, civ, p, op, pool, target, home) {
   const name = game.siteById.get(target.id)?.name || 'the objective';
   if (op.prepAt == null) {
     op.prepAt = game.time;
-    if (target.owner >= 0 && game.civs[target.owner]) game.notify(target.owner, `Enemy artillery is ranging on ${name}: expect an attack.`, { kind: 'war', tile: target.tile, level: 'major' });
+    if (target.owner >= 0 && game.civs[target.owner]) {} /* quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked"): no message */
     note(game, p, `Artillery preparation on ${name}.`);
   }
   const reach = (u) => { const d = ACTION_UNITS[u.type], r = distance(u, target); return r <= d.range * 1.3 && r >= (d.minRange || 0); };

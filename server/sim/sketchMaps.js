@@ -55,14 +55,14 @@ export const SKETCH_LIMITS = { minGrid: 16, maxGrid: 128, minBases: 2, maxBases:
  *               (RETIRED_BIOMES), and the world generator no longer makes desert terrain (world.classify)
  *   water       0..2   river and lake amount (waterOf: world.flowScale / world.lakeScale; 0 dry: no rivers, no lakes)
  *   relief      0..2   roughness of the lowland (swells, knolls; 0 flat, 1 standard)
- *   layout      auto | open | lanes | highlands | rivers | lakes | islands | canyons   procedural random maps only (procMaps.js)
+ *   layout      auto | open | lanes | highlands | rivers | lakes | islands | canyons | blight   procedural random maps only (procMaps.js; blight: Blight matches)
  */
 export const SKETCH_GEN = Object.freeze({ forest: 1, dense: 'normal', season: 'summer', treeHeight: 1, hillHeight: .5, hillGradient: .5,
   ruins: 'mixed', rivers: true, lakes: true, cities: true, outposts: true, caches: true, streets: true, power: 1,
   biome: 'auto', water: 1, relief: 1, layout: 'auto' });
 const GEN_RANGE = { forest: [0, 2], treeHeight: [.6, 1.6], hillHeight: [0, 1], hillGradient: [0, 1], power: [0, 3], water: [0, 2], relief: [0, 2] };
 const GEN_CHOICES = { dense: ['off', 'normal', 'thick'], season: ['summer', 'autumn', 'winter', 'spring'], ruins: ['mixed', 'city', 'residential', 'farm'],
-  biome: ['auto', 'temperate', 'boreal', 'wetland', 'highland', 'autumn'], layout: ['auto', 'open', 'lanes', 'highlands', 'rivers', 'lakes', 'islands', 'canyons'] };
+  biome: ['auto', 'temperate', 'boreal', 'wetland', 'highland', 'autumn'], layout: ['auto', 'open', 'lanes', 'highlands', 'rivers', 'lakes', 'islands', 'canyons', 'blight'] };
 /**
  * Maps round 1: each biome's bias of the world's moisture and temperature fields (added after finishTerrain computes them;
  * moisture drives forest and marsh, temperature snow and tundra). Temperate: no bias (today's worlds).

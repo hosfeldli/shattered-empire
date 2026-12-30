@@ -499,11 +499,42 @@ namespace SE.Runtime.Session
                 }
                 // building pads (2026-11-20): structures on a slope level the ground under them (WorldModel.ApplyPads)
                 if (Structures.Revision != padRevision) { padRevision = Structures.Revision; Geometry(ApplyBuildingPads); }
+                UpdateHardGround();   // fb/groundfix: no craters under a compound's paving (CityRenderer.HardGround.cs)
                 if (s.Cities != null) Structures.ApplyCities(s.Cities, World, DirtyCells);
                 PartEnd(4);
             }
             // between econ frames the stockpile still arrives every snapshot, so the bars fill smoothly
             else if (s.Res != null && Econ != null) Econ["res"] = s.Res.DeepClone();
+        }
+
+        // fb/groundfix (2026-12-29): the compounds' hard ground (CityRenderer.HardGround.cs, WorldModel.ApplyHardGround), rebuilt when a
+        // compound's drawn extent can have changed: its sites (owner, headquarters, tier, defence level, parcels) or the lanes composed
+        long hardKey = long.MinValue;
+        readonly List<WorldModel.HardShape> hardShapes = new List<WorldModel.HardShape>();
+
+        void UpdateHardGround()
+        {
+            if (!World.Ready) return;
+            long key = World.Epoch * 7919L + SE.Runtime.Cities.RoadCurve.LaneRevision + (PerfFlags.OffGroundFix ? 1L << 40 : 0) + (PerfFlags.OffBaseGround ? 1L << 41 : 0);
+            unchecked
+            {
+                foreach (var o in Objectives.Values)
+                {
+                    if (o.Parcels == null || o.Parcels.Length == 0) continue;
+                    key = key * 31 + o.Id; key = key * 31 + o.Owner; key = key * 31 + (o.Headquarters != 0 ? 1 : 0); key = key * 31 + (o.IsBase ? 1 : 0);
+                    key = key * 31 + o.Tier; key = key * 31 + o.DefenseLevel; key = key * 31 + o.Parcels.Length;
+                    key = key * 31 + (long)(o.X * 100); key = key * 31 + (long)(o.Z * 100);
+                    foreach (var p in o.Parcels) { key = key * 31 + (long)(p.X * 100); key = key * 31 + (long)(p.Z * 100); key = key * 31 + (long)(p.Depth * 100) + p.Id; }
+                }
+            }
+            if (key == hardKey) return;
+            hardKey = key;
+            Geometry(() =>
+            {
+                hardShapes.Clear();
+                if (!PerfFlags.OffGroundFix) foreach (var o in Objectives.Values) SE.Runtime.Cities.CityRenderer.HardGroundShapes(o, hardShapes);
+                World.ApplyHardGround(hardShapes, BeforeGeometryChange, DirtyChunks, DirtyCells);
+            });
         }
 
         // building pads (2026-11-20): the footprints last applied, so a frame whose buildings moved nowhere costs one pass

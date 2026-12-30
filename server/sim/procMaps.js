@@ -29,8 +29,12 @@ import { NB, qOf, rOf } from './hex.js';
 import { fbm, hash2 } from './rng.js';
 import { MinHeap } from './world.js';
 import { SKETCH_GEN, climateOf, forestLevelOf, reliefOf, waterOf } from './sketchMaps.js';
+import { blightAprons, blightGates, blightLayout, blightPlan, blightShape } from './blightMaps.js';   // blightmaps (2026-12-29)
 
-export const LAYOUTS = Object.freeze(['open', 'lanes', 'canyons', 'highlands', 'rivers', 'lakes', 'islands']);
+// blightmaps (2026-12-29): 'blight' is the Blight world generator (blightMaps.js): a walled co-op heartland, gates and the
+// Tide's lanes. Never drawn by 'auto'; a Blight match on a random map uses it unless the host chose another layout
+// (ActionGame), and any other match reads it as 'auto'
+export const LAYOUTS = Object.freeze(['open', 'lanes', 'canyons', 'highlands', 'rivers', 'lakes', 'islands', 'blight']);
 // 'auto' by lobby style: the layouts a style draws from
 const BY_STYLE = {
   pangaea: ['open', 'lanes', 'highlands', 'rivers', 'canyons', 'lakes', 'open', 'rivers'],
@@ -72,12 +76,16 @@ export function generateProcedural(w, nCivs, rawGen = null) {
   const seed = w.seed | 0;
   const style = ['continents', 'pangaea', 'archipelago', 'inlandSea'].includes(w.opts?.style) ? w.opts.style : 'pangaea';
   const layout = pickLayout(gen, style, seed);
-  const n = Math.max(2, Math.min(8, nCivs | 0));
+  const blight = layout === 'blight';
+  const seats = Math.max(1, Math.min(8, nCivs | 0));
+  // (a Blight plan's sectors are its gates: every gate sector gets the same ground)
+  const n = blight ? blightGates(seats) : Math.max(2, Math.min(8, nCivs | 0));
   const s = 2 * Math.PI / n, half = s / 2;
   const R = 1.5 * (H - 1) / 2 - 9;                       // the battlefield circle (world units), inside a 6-row sea band
-  // the start ring: rush distances close to the former generator's (two seats ~68 units apart on a 104 map)
-  const Ra = R * (n <= 2 ? .5 : n <= 4 ? .55 : n <= 6 ? .58 : .6);
   const angle0 = hash2(13, 57, seed) * Math.PI * 2;
+  const BP = blight ? blightPlan(seats, R, W <= 64 ? 6.2 : Math.min(13, 8.2 + (W - 80) * .045), angle0, CX, CZ) : null;
+  // the start ring: rush distances close to the former generator's (two seats ~68 units apart on a 104 map)
+  const Ra = blight ? BP.Rs : R * (n <= 2 ? .5 : n <= 4 ? .55 : n <= 6 ? .58 : .6);
   const rk = reliefOf(gen, seed), water = waterOf(gen), climate = climateOf(gen, seed);   // R13: an auto biome resolves from the seed
   // sector-space positions (a along the seat's bearing, b lateral)
   const Ea = Ra - Math.max(18, R * .2);                  // the natural expansion, toward the centre
@@ -108,7 +116,10 @@ export function generateProcedural(w, nCivs, rawGen = null) {
     const rho = rr / R;
     const bd = rr * Math.sin(Math.max(0, half - pb));      // distance to the boundary with the neighbouring sector
     const ab = rr * Math.cos(Math.max(0, half - pb));      // position along that boundary
-    const dA = Math.hypot(a - Ra, b), dE = Math.hypot(a - Ea, b), dC = rr;
+    // (Blight: the seats stand in some sectors only; the plan's expansions are levelled after erosion)
+    let dA = Math.hypot(a - Ra, b);
+    if (blight) { dA = 1e9; for (const p of BP.seats) dA = Math.min(dA, Math.hypot(x - p.x, z - p.z)); }
+    const dE = blight ? 1e9 : Math.hypot(a - Ea, b), dC = rr;
 
     // lowland: swells and knolls (cover hills) from sector noise, a little world detail
     const swell = (fbm(a / 14, b / 14, sSeed + 3, 4) - .5) * .14 * Math.min(1.6, rk);
@@ -123,22 +134,24 @@ export function generateProcedural(w, nCivs, rawGen = null) {
     // decision 2026-12-23 (user: "more dense forests around the world"): forest masses, big continuous woods on a coarse field
     // (sector space, every seat the same), by the biome's `mass`. They keep off the seat's lanes (start - expansion - centre,
     // and start - shared pass), so the approaches stay open fields; the aprons below clear the bases and the centre again
-    if (climate.mass) {
+    if (climate.mass && !blight) {
       const lane = Math.min(segDist(a, b, Ra, 0, 0, 0), segDist(a, b, Ra, 0, passAb * Math.cos(half), passAb * Math.sin(half)));
       m += climate.mass * MASS_SCALE * smooth((fbm(a / 12, b / 12, sSeed + 14, 3) - .43) / .16) * smooth((lane - 2.5) / 3.5);
     }
     // home uplands behind each seat (a view over the base, cover on the back approaches)
     const up = Math.hypot((a - (Ra + R * .2)) / 1.4, b / 2.2);
-    if (up < 14) e = Math.max(e, .26 + .15 * smooth(1 - up / 14) + (fbm(a / 5, b / 5, sSeed + 6, 2) - .5) * .06);
+    if (up < 14 && !blight) e = Math.max(e, .26 + .15 * smooth(1 - up / 14) + (fbm(a / 5, b / 5, sSeed + 6, 2) - .5) * .06);
     // home woods on both flanks of the start and a copse by the natural expansion
     const wood = Math.hypot(a - (Ra - R * .03), b - R * .13);
-    if (wood < 11) m += .3 * smooth(1 - wood / 11);
+    if (wood < 11 && !blight) m += .3 * smooth(1 - wood / 11);
     const copse = Math.hypot(a - Ea, b - 13);
-    if (copse < 7) m += .26 * smooth(1 - copse / 7);
+    if (copse < 7 && !blight) m += .26 * smooth(1 - copse / 7);
 
     const eLow = e;   // fb/infra: the ground before the layout shaped it (the relief fades where the layout changed it)
     // ---- the layout
-    if (layout === 'lanes' || layout === 'canyons') {
+    if (blight) {
+      [e, m] = blightShape(BP, x, z, e, m, sSeed);
+    } else if (layout === 'lanes' || layout === 'canyons') {
       if (ab > r0 && ab < R * .95) {
         const inPass = Math.abs(ab - passAb) < passW + 2 || (n === 2 && ab < R * .17);
         let h = ridgeH + (fbm(a / 4, b / 4, sSeed + 7, 2) - .5) * .1;
@@ -250,7 +263,8 @@ export function generateProcedural(w, nCivs, rawGen = null) {
   if (RELIEF_SCALE > 0) { limitLowlandGrade(elev, RELIEF_GRADE); guardReliefPits(elev, reliefAdded, .6 * .045 / (water.lake || 1)); }
   const nonSea = countLand(elev);
   w.noRivers = !gen.rivers || water.dry; w.noLakes = !gen.lakes || water.dry;
-  w.flowScale = water.flow / Math.min(5, Math.max(1, nonSea / 2600)) * (layout === 'rivers' ? 1.25 : 1);
+  // (blightmaps: fewer, smaller streams: the heartland drains through its gates, and rivers would carve up the bases)
+  w.flowScale = water.flow / Math.min(5, Math.max(1, nonSea / 2600)) * (layout === 'rivers' ? 1.25 : blight ? .6 : 1);
   w.lakeScale = water.lake;
   w.recomputeHydrology(true);
   for (let i = 0; i < N; i++) {
@@ -266,7 +280,7 @@ export function generateProcedural(w, nCivs, rawGen = null) {
     return { x: +(CX + aa * c - bb * sn).toFixed(3), z: +(CZ + aa * sn + bb * c).toFixed(3) };
   };
   const anchors = [], expansions = [], lanes = [];
-  for (let k = 0; k < n; k++) {
+  for (let k = 0; k < n && !blight; k++) {
     anchors.push(at(k, Ra, 0));
     expansions.push({ ...at(k, Ea, 0), seat: k });
     lanes.push([at(k, Ra, 0), at(k, Ea, 0), { x: +CX.toFixed(3), z: +CZ.toFixed(3) }]);
@@ -286,11 +300,20 @@ export function generateProcedural(w, nCivs, rawGen = null) {
     }
   };
   // the start apron is a low dome (+.06): the home uplands behind it drain round the city, not through its ring
+  if (blight) { anchors.push(...BP.seats); for (const [p, i0, o0, h0, d0] of blightAprons(BP)) level(p, i0, o0, h0, d0); }
   for (const p of anchors) level(p, 9.5, 15, .17, .06);
   for (const p of expansions) level(p, 6.5, 10, .15);
   if (layout !== 'highlands') level({ x: CX, z: CZ }, 7, 12, .16);
 
   if (RELIEF_SCALE > 0) guardReliefPits(elev, reliefAdded, .6 * .045 / (water.lake || 1));   // fb/infra: and once the aprons are level
+  // blightmaps: a Blight world holds no lakes: a walled heartland is a basin, and a lake in a gate or a lane would close it
+  // (every hollow is raised until it holds at most .02: a dip, not a lake; the water runs out through the gates)
+  if (blight) for (let pass = 0; pass < 4; pass++) {
+    const depth = pitDepth(elev);
+    let raised = 0;
+    for (let i = 0; i < N; i++) if (elev[i] >= 0 && depth[i] > .02) { elev[i] += depth[i] - .02; raised++; }
+    if (!raised) break;
+  }
   // ---- climate (biome), hydrology, classes
   for (let i = 0; i < N; i++) {
     const q = qOf(i), r = rOf(i);
@@ -302,7 +325,8 @@ export function generateProcedural(w, nCivs, rawGen = null) {
   for (let i = 0; i < N; i++) { w.terr[i] = 255; w.classify(i); }
   w.style = style;
   w.layoutName = layout;
-  w.layout = { center: { x: +CX.toFixed(3), z: +CZ.toFixed(3) }, angle: +angle0.toFixed(5), ring: +Ra.toFixed(3), symmetry: n, layout, anchors, expansions, lanes };
+  w.layout = { center: { x: +CX.toFixed(3), z: +CZ.toFixed(3) }, angle: +angle0.toFixed(5), ring: +Ra.toFixed(3), symmetry: n, layout, anchors, expansions, lanes,
+    ...(blight && { blight: blightLayout(BP) }) };
   w.volcanoes = []; w.riftTiles = []; w.faultTiles = [];
   w.placeResources(w.rng);
   w.moveRiverResources();

@@ -148,7 +148,7 @@ test('the picture is plain data saved with the plan, and an AI game stays determ
   assert.deepEqual(back.civs[1].aiPlan.comp, a.civs[1].aiPlan.comp, 'saved and restored with the plan');
 });
 
-test('a human side fielding the threat is told once in a while, through the existing notices', () => {
+test('a new main threat is noted once; the human side is not told (quiet alerts 2026-12-29)', () => {
   const told = [];
   const game = { time: 300, civs: [{ alive: true, human: true }, { alive: true, human: true }], notify: (to, text) => told.push([to, text]) };
   const p = watch(squad('tank', 10), 300);
@@ -159,9 +159,7 @@ test('a human side fielding the threat is told once in a while, through the exis
   C.announce(game, { name: 'Northmarch' }, p, top, (t) => notes.push(t));
   assert.equal(notes.length, 1, 'a new main threat is noted once');
   assert.match(notes[0], /armour/);
-  assert.equal(told.length, 1);
-  assert.equal(told[0][0], 1);
-  assert.match(told[0][1], /Northmarch has scouted your armour/);
+  assert.equal(told.length, 0, 'no notice (user, 2026-12-29: no alerts on what the AI is doing)');
 });
 
 void planActionAI;

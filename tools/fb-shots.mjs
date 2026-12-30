@@ -82,9 +82,19 @@ for (const biome of biomes) {
   // rcpolish (2026-12-28; server devRcPolishScenario.js, client GameBootstrap.RcPolishShots.cs): --scenario=samroof the HQ roof's
   // city AA launcher at defence level 2 and 3; --scenario=sitefog a construction site in the fog before and after it is finished;
   // --scenario=tidewalls a ~70 s camera run of the Black Tide breaking on your reinforced wall (for a recording, no stills)
+  // fb/forestdrive (2026-12-29; server devForestDriveScenario.js, client GameBootstrap.ForestDriveShots.cs): --scenario=forest a tank column through a wood, then the wood worn by a long match
+  if (arg('scenario', '') === 'forest') args.push('-battle', 'fbforest');
+  // fb/groundfix (2026-12-29; server devGroundFixScenario.js, client GameBootstrap.GroundFixShots.cs): --scenario=crater tanks in shell craters
+  // by the base walls (court, yard, gate, approach road, open ground) close and tactical; add --perf-off=groundfix for the before frames
+  if (arg('scenario', '') === 'crater') args.push('-battle', 'fbcrater');
   if (arg('scenario', '') === 'samroof') args.push('-battle', 'fbsamroof2');
   if (arg('scenario', '') === 'sitefog') args.push('-battle', 'fbsitefog');
   if (arg('scenario', '') === 'tidewalls') args.push('-battle', 'fbwallstide', '-objective', 'horde');
+  // fb/tidemass (2026-12-29), the same staging: --scenario=tidemass stills of the tide on open ground, on the outworks and on the
+  // wall at close / tactical / far zoom (rc_tidemass_<place>_<zoom>_after; _before with --perf-off=tidecrowd), --scenario=tidespecials
+  // a ~35 s camera run from strain to strain, --scenario=tideopen a ~32 s tactical-zoom run over the open ground as the tide comes on,
+  // --scenario=tideclean (fb/tideclean) the first Brute at a base at close / mid / far zoom by day (with FPS lines), then by night
+  for (const k of ['tidemass', 'tidespecials', 'tideopen', 'tideclean']) if (arg('scenario', '') === k) args.push('-battle', 'fbwallstide', '-objective', 'horde', '-fb-only', k);
   // --scenario=ally (fb/allybuild, 2026-12-28): a teammate's base helped (wall, slot turret, bunker) and its wheels, your Tier III
   // base with six slot turrets and no wall (the wall entry); a horde sandbox, where the AI seat is your ally (group 'allybuild')
   if (arg('scenario', '') === 'ally') args.push('-battle', 'fbally', '-objective', 'horde', '-fb-only', 'allybuild');
@@ -116,6 +126,8 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'air') args.push('-battle', 'fbair', '-fb-only', 'airctl');
   // --scenario=aircombat (aircombat, 2026-12-28): a bomber's run on a column, AA missiles against flares and chaff, the rebuilt helicopter ('fbaircombat')
   if (arg('scenario', '') === 'aircombat') args.push('-battle', 'fbaircombat', '-fb-only', 'aircombat');
+  // --scenario=airflight (airflight, 2026-12-29): dogfights, a fighter jet on helicopters, the Warthog's gun run, SAM detonations and shoot-downs ('fbairflight'; -fb-tour <s> per follow)
+  if (arg('scenario', '') === 'airflight') args.push('-battle', 'fbairflight', '-fb-only', 'airflight');
   if (arg('scenario', '') === 'arty') args.push('-battle', 'fbarty', '-fb-only', 'arty');
   // --scenario=upgrades (fb/upgrade1, 2026-12-28): upgraded units under fire ('fbupgrades'): the line's kit, reactive tiles and
   // active protection, smoke screens, a star shell, the headquarters' and the barracks' wheels (group 'upgrades', about 1.5 minutes)
@@ -163,6 +175,9 @@ for (const biome of biomes) {
   // is the legacy 64-hex world) with an FB-SHOTS tlperf A/B of the relief shading, then each vehicle of the 'fbveh' row beside
   // its wreck ('fbveh', group 'terrainlook', about 2 minutes). Before: --perf-off=relief,unitwrecks. The main menu's wrecks:
   // run the player alone with -tl-menu <dir>.
+  // fb/grassgpu (2026-12-29; client GameBootstrap.GrassShots.cs): --scenario=ref --only=grassgpu --vsync=0 the GPU grass per biome: a meadow
+  // from close to command zoom, by night, the reference wood's edge, plains, FB-SHOTS perf grass lines (blades on / off), and wind and trample
+  // frame sequences (gg_<biome>_wind/, gg_<biome>_trample/). Before (the old tuft cards): add --perf-off=grassgpu
   if (arg('scenario', '') === 'terrainlook') args.push('-battle', 'fbveh', '-fb-only', 'terrainlook');
   // --scenario=wrecks (fb/wrecks, 2026-12-28): each vehicle of the 'fbveh' row beside its wreck, close and tactical, the row at
   // battle, tactical, command and strategic zoom, burning and smouldering, and an FB-SHOTS wreckperf A/B of 600 wrecks on screen

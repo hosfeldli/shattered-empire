@@ -125,7 +125,7 @@ namespace SE.Runtime.Horde
             return m;
         }
 
-        /// <summary>A blotchy, veined decal: dark rot with lighter bile veins, soft and ragged at the edge.</summary>
+        /// <summary>A blotchy, veined decal: dark rot with dull, slightly lighter veins, soft and ragged at the edge.</summary>
         static Texture2D CorruptionTexture()
         {
             const int S = 128;
@@ -139,7 +139,7 @@ namespace SE.Runtime.Horde
                 float veinMask = Mathf.Clamp01(1f - vein * 22f);
                 float edge = Mathf.Clamp01((1.02f - r + (n - .5f) * .45f) * 4f);
                 var rot = Color.Lerp(new Color(.16f, .17f, .1f), new Color(.3f, .24f, .26f), n);
-                var c = Color.Lerp(rot, new Color(.62f, .74f, .2f), veinMask * .8f);
+                var c = Color.Lerp(rot, new Color(.24f, .25f, .15f), veinMask * .6f);   // tideclean: dark, dull veins (were bright bile)
                 c.a = edge * (.72f + n * .25f);
                 px[y * S + x] = c;
             }
@@ -345,7 +345,7 @@ namespace SE.Runtime.Horde
 
         /// <summary>
         /// Corrupted ground: a tilted decal on every hex of each nest's organic rot (radius + jitter). The advancing edge
-        /// glows wet bile-green; the Heart's rot is darker and redder; a burned nest's rot (flag 2) dries grey and fades.
+        /// fades out (fb/tideclean: no glowing bile front or red Heart rot, only dark ground); a burned nest's rot (flag 2) dries grey and fades.
         /// </summary>
         void RebuildGround(WorldModel world, HordeState state)
         {
@@ -383,10 +383,10 @@ namespace SE.Runtime.Horde
                     var q2 = (quaternion)(tilt * Quaternion.Euler(0, (float)r.NextDouble() * 360f, 0));
                     float edge = Mathf.Clamp01(hd / Mathf.Max(1f, rad));
                     float size = 2.6f + (float)r.NextDouble() * .8f;
-                    // tint: the front (outermost ring) glows wet bile; the Heart's rot is redder; dried rot is grey and faint
+                    // tint (fb/tideclean): the front (outermost ring) fades out, the Heart's rot is a little darker; dried rot is grey and faint
                     float4 tint = h.Flag == 2 ? new float4(.62f, .6f, .56f, Mathf.Lerp(.5f, .25f, edge))
-                        : hd >= rad ? new float4(1.15f, 1.3f, .75f, .7f)
-                        : h.Flag == 1 ? new float4(1.1f, .78f, .78f, Mathf.Lerp(1f, .7f, edge))
+                        : hd >= rad ? new float4(.9f, .9f, .88f, .4f)
+                        : h.Flag == 1 ? new float4(.85f, .84f, .84f, Mathf.Lerp(1f, .7f, edge))
                         : new float4(1f, 1f, 1f, Mathf.Lerp(.95f, .6f, edge));
                     ground.Add(InstanceData.TRS(MapSpace.W(new float3(tx, gy + .012f, tz)), q2, new float3(size, 1, size * (.8f + (float)r.NextDouble() * .4f)), tint));
                 }

@@ -74,7 +74,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbinfra" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair" && battleKey != "fbaircombat" && battleKey != "fbrecap" && battleKey != "fbexit" && battleKey != "fbsamroof2" && battleKey != "fbsitefog" && battleKey != "fbwallstide") return false;   // rcpolish: its three stagings
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbinfra" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair" && battleKey != "fbaircombat" && battleKey != "fbrecap" && battleKey != "fbexit" && battleKey != "fbsamroof2" && battleKey != "fbsitefog" && battleKey != "fbwallstide" && battleKey != "fbforest" && battleKey != "fbcrater" && battleKey != "fbairflight") return false;   // rcpolish: its three stagings
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -333,6 +333,27 @@ namespace SE.Runtime.App
                     // the same wood's edge from far and strategic zoom
                     yield return View("forest_far", TileAt(ft), 40f, 150f, -1f, 3f);
                     yield return View("forest_strategic", TileAt(ft), 85f, 150f, -1f, 4f);
+                    // fb/treelook (2026-12-29): the middle and far bands (36-260 from the eye: the impostors), an oblique middle
+                    // view along the wood, and the same at night; then the frame time over the wood at close, middle and far zoom
+                    yield return View("treelook_mid60", TileAt(ft), 60f, 150f, -1f, 3f);
+                    yield return View("treelook_mid110", TileAt(ft), 110f, 150f, -1f, 3f);
+                    yield return View("treelook_far160", TileAt(ft), 160f, 150f, -1f, 4f);
+                    yield return View("treelook_far260", TileAt(ft), 260f, 150f, -1f, 4f);
+                    yield return View("treelook_oblique", TileAt(ft), 30f, 110f, 16f, 3f);
+                    yield return View("treelook_tactical", TileAt(ft), 9f, 200f, 30f, 3f);
+                    {
+                        int keepTod = atmosphere.TimeOfDay;
+                        atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                        yield return View("treelook_night_mid60", TileAt(ft), 60f, 150f, -1f, 3f);
+                        yield return View("treelook_night_tactical", TileAt(ft), 9f, 200f, 30f, 3f);
+                        atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                    }
+                    foreach (var (zoomName, d) in new[] { ("close", 6f), ("middle", 60f), ("far", 200f) })
+                    {
+                        Cam(TileAt(ft), d, 150f); yield return Settle(1.5f);
+                        yield return Wait(5f);
+                        Debug.Log($"FB-SHOTS perf treelook {tag} {zoomName}: {waitFps:0.0} fps, {1000f / Mathf.Max(.1f, waitFps):0.00} ms/frame, trees {terrain.TreeInstancesDrawn} (shadows {terrain.TreeShadowInstances})");
+                    }
                 }
                 else Debug.Log("FB-SHOTS ref: no forest edge");
                 // trees2 (vehicles lane, 2026-12-23): units at a wood's edge (staged by stageRef), framed from the open ground
@@ -345,6 +366,15 @@ namespace SE.Runtime.App
                     float into = YawAlong(g.DxWrap(op.x, fp.x), fp.z - op.z);
                     yield return View("forest_units", mid, 5f, into);
                     yield return View("forest_units_close", mid, 2.4f, into + 20f, 30f);
+                    // fb/treelook: the same with the staged units selected (canopy cutout, x-ray silhouettes), from deeper in
+                    if (fbStage?["edgeUnits"] is JArray selUs && selUs.Count > 0)
+                    {
+                        units.Selected.Clear();
+                        foreach (var id in selUs) units.Selected.Add((int)id);
+                        yield return View("forest_units_selected", Vector3.Lerp(fp, op, .1f), 4f, into + 180f, 34f);
+                        yield return View("forest_units_selected_close", mid, 2.4f, into + 20f, 30f);
+                        units.Selected.Clear();
+                    }
                     // foliage round 2 (2026-12-23): the body cam on the first squad as it walks into the wood (bodycam2's
                     // lens dither: leaves within a few metres of the lens must dissolve, grass and trees still drawn and depth-primed)
                     if (fbStage?["edgeUnits"] is JArray eus && eus.Count > 0)
@@ -1157,7 +1187,12 @@ namespace SE.Runtime.App
             // your troops leaving by several gates (walls_exit_*) and the breach's rubble close, low and tactical.
             if (Want("unitexit")) yield return UnitExitShots(dir, Cam, Shot, Settle);   // fb/unitexit (GameBootstrap.UnitExitShots.cs)
             if (battleKey == "fbsamroof2" || battleKey == "fbsitefog" || battleKey == "fbwallstide") yield return RcPolishShots(only, Cam, Shot, Settle);   // rcpolish (GameBootstrap.RcPolishShots.cs)
+            if (battleKey == "fbforest") yield return ForestDriveShots(Cam, Shot, Settle);   // fb/forestdrive (GameBootstrap.ForestDriveShots.cs)
+            if (battleKey == "fbcrater") yield return GroundFixShots(Cam, Shot, Settle);   // fb/groundfix (GameBootstrap.GroundFixShots.cs)
+            if (battleKey == "fbairflight") yield return AirFlightShots(AimAir, Cam, AimAt, Shot, Settle, Wait);   // airflight (GameBootstrap.AirFlightShots.cs)
             if (only.Contains(",terrainlook,")) yield return TerrainLookShots(dir, Cam, Shot, Settle);   // fb/terrainlook (GameBootstrap.TerrainLookShots.cs), any staging
+            if (only.Contains(",grassfull,")) yield return GrassFullShots(Cam, Shot, Settle);   // fb/grassfix: views full of grass (GameBootstrap.GrassShots.cs)
+            if (only.Contains(",grassgpu,")) yield return GrassShots(dir, Cam, Shot, Settle);   // fb/grassgpu (GameBootstrap.GrassShots.cs), any staging
             if (only.Contains(",wrecks,")) yield return WreckShots(Cam, Shot, Settle);   // fb/wrecks (GameBootstrap.WreckShots.cs), the 'fbveh' staging
             if (Want("walls"))
             {
@@ -2061,6 +2096,44 @@ namespace SE.Runtime.App
             // 0. the Mire and the Worm (mirevol lane, 2026-12-20): the HordeBench heap and worm scenes (a synthetic field at
             // the densities a real wave reaches, a Worm cycling its phases) on open land near the staged field, at three
             // zooms, a short series for the motion, the thin fringe, and the bench measurements (logged as FB-SHOTS perf)
+            // fb/tidemass (2026-12-29; the user: "it should hit 30FPS with 60,000 creatures"): the crowd (GPU, or the Burst one
+            // with -perf-off tidegpu) at 7,800, 30,000 and 60,000 creatures in the flow and the pile scenes, each at close,
+            // tactical and far zoom: "FB-SHOTS tideperf <n> <scene> <zoom>: <HordeBench result>" (frame, GPU, main and render
+            // thread ms), with a still of each
+            if (Want("tidebench"))
+            {
+                var c = MireSpot(field);
+                IEnumerator Perf(string name, float s)
+                {
+                    HordeBenchMeasure(s);
+                    while (hordeBench != null && (hordeBench.MeasureUntil >= 0f || hordeBench.Last == "measuring")) yield return null;
+                    Debug.Log("FB-SHOTS tideperf " + name + ": " + HordeBenchResult() + "; crowd " + (mireBodies?.Crowd?.Count ?? -1) + " agents, visible " + (mireBodies?.Crowd?.Visible ?? -1) + " (" + (mireBodies?.Crowd?.GetType().Name ?? "none") + ")");
+                }
+                foreach (int nB in new[] { 7800, 30000, 60000 })
+                    foreach (string scene in new[] { "flow", "pile" })
+                    {
+                        Cam(c, 6.5f, 20f); yield return Settle(.5f);
+                        Debug.Log("FB-SHOTS " + HordeBenchStart(nB, 0f, "mire-" + scene));
+                        yield return Wait(6f);
+                        foreach (var (zoom, dist, pitch) in new[] { ("close", 2.2f, 26f), ("tactical", 6.5f, -1f), ("far", 17f, -1f), ("wide", 30f, -1f) })
+                        {
+                            // framed on the mass: its densest hex close up, its centre further out
+                            var mf = hordeState.Mire; Vector3 at = c; float best = 0f, sx = 0f, sz = 0f, sm = 0f;
+                            for (int ai = 0; ai < mf.ActiveCount; ai++)
+                            {
+                                int t = mf.Active[ai]; float m = mf.CreaturesOf(mf.Q[t]);
+                                float hx = SE.Core.World.HexMath.CenterX(t, mf.W), hz = SE.Core.World.HexMath.CenterZ(t, mf.W);
+                                sx += hx * m; sz += hz * m; sm += m;
+                                if (m > best) { best = m; if (zoom == "close") at = new Vector3(hx, 0, hz); }
+                            }
+                            if (zoom != "close" && sm > 0f) at = new Vector3(sx / sm, 0, sz / sm);
+                            Cam(at, dist, 20f, pitch); yield return Settle(1.5f);
+                            yield return Perf($"{nB} {scene} {zoom}", 4f);
+                            yield return Shot($"tideperf_{nB}_{scene}_{zoom}");
+                        }
+                    }
+                HordeBenchStop();
+            }
             if (Want("benchmire"))
             {
                 var c = MireSpot(field);

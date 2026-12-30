@@ -32,7 +32,16 @@ export const AIR = {
   maxPatrolRadius: 8,
   escortRadius: 3.5,   // airctl 2026-12-28: an escort engages hostile ground forces this close to the escorted unit
   escortRepath: 4,     // a helicopter or drone circling an escorted unit re-centres its circuit once the unit is this far off it
+  // airflight (2026-12-29, user: "air units that are at base shouldn't use fuel to fly"): an aircraft within this distance of
+  // one of its own refuelling bases (an airfield, a headquarters, a drone lab for drones: refuels()) burns no fuel, whatever
+  // it is doing there (circling after take-off, a patrol or station over its base, waiting for orders). Checked every 5th tick.
+  baseRadius: 3.5,
 };
+/** airflight: whether aircraft u is over one of its own refuelling bases now (within AIR.baseRadius; one scan of the bases). */
+export function overOwnBase(game, u) {
+  const b = nearestRefuel(game, u);
+  return !!b && distance(u, b) <= AIR.baseRadius;
+}
 // 2026-12-18 R14 (user: "send back to base when the base is clicked on, have their movements be either strike, attack,
 // or patrol, with patrol set an area where they will engage enemies"): attack passes a jet flies before it must land
 // and rearm (R34: the bomber rearms after 3 bombing runs). Helicopters and drones have no pass count (fuel only).
@@ -382,6 +391,7 @@ export function airStep(game, u) {
   if (u.fuel == null) u.fuel = full;
   if (u.grounded) {
     u.onPad = true;   // the next airborne tick is the take-off (§31 storm hold)
+    u.atBase = 1;   // airflight: on its pad, so the climb-out over its base burns nothing until the next check
     const base = game.buildings.get(u.airBase);
     if (!base?.done || base.owner !== u.owner) { u.grounded = false; u.airOrder = null; return true; }
     if (u.altitude < .16) {
@@ -427,9 +437,10 @@ export function airStep(game, u) {
   // 2026-12-23 (the user: "remove the fuel system from the suicide drones"): one-way drones never burn fuel, never
   // turn for home on fuel and never limp dry; they fly until they strike or are shot down.
   if (d.kamikaze) u.fuel = full;
-  // burn
+  // burn (airflight: none over its own base; the check is staggered, every 5th tick, and on the pad it is at base, so a take-off starts there)
+  if ((game.tickN + u.id) % 5 === 1) u.atBase = overOwnBase(game, u) ? 1 : 0;
   const wasDry = u.fuel <= 0;
-  if (!d.kamikaze) u.fuel = Math.max(0, u.fuel - DT * (storm ? AIR_WEATHER.stormBurn : 1) * (ridge ? AIR_WEATHER.ridgeBurn : 1));
+  if (!d.kamikaze && !u.atBase) u.fuel = Math.max(0, u.fuel - DT * (storm ? AIR_WEATHER.stormBurn : 1) * (ridge ? AIR_WEATHER.ridgeBurn : 1));
   const order = u.airOrder;
   if (u.fuel <= 0) {
     // limping: undo part of this tick's movement so the aircraft crawls at minimum speed

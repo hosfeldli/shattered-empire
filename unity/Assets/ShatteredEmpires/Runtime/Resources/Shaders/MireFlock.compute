@@ -1,0 +1,127 @@
+// fb/tidemass (2026-12-29; the user: "For the flying tide unit I'm thinking more of a swarm of birds"): the Swarm strain as a
+// murmuration of small dark corrupted birds (MireFlock.cs). The server keeps one entity per swarm (its health and its
+// position, mireStrains.js); the client flies BirdsPer birds per swarm here, all on the GPU, one thread a bird:
+//   boids    separation, alignment and cohesion against a handful of the swarm's other birds sampled afresh each frame
+//            (O(n k), no binning: a swarm is ~100 birds), so the cloud keeps a living, rippling shape;
+//   seek     the swarm's anchor (its server position at altitude) plus a slowly turning, stretching shape, so the cloud
+//            flows, elongates along its course and folds back on itself;
+//   dive     while it attacks, a rolling share of the birds streams down onto the target point and pulls back up;
+//   tears    a hit (its health dropped) blows a hole in the cloud round the hit point, birds scattering from it;
+//   losses   the living count follows the swarm's health: the birds past it drop out, tumbling, and lie a moment.
+// Positions are Unity world. No CPU readback; MireBird.shader draws straight from _Birds.
+#pragma kernel Step
+
+struct Bird { float4 p; float4 v; float4 info; };   // p xyz, w flap phase; v xyz, w death time (0 alive); info x slot, y seed, z pull-up until, w generation
+struct Swarm { float4 a; float4 b; float4 c; };     // a xyz anchor, w living share 0..1; b xz velocity, z attacking, w ground y; c xyz tear point, w tear time
+
+RWStructuredBuffer<Bird> _Birds;
+StructuredBuffer<Swarm> _Swarms;
+StructuredBuffer<float> _Gen;    // a slot's generation (a new swarm in the slot: its birds start afresh round the anchor)
+float _FTime, _Dt;
+int _Per, _Count, _Frame;
+
+uint Hash(uint v) { v ^= 2747636419u; v *= 2654435769u; v ^= v >> 16; v *= 2654435769u; v ^= v >> 16; v *= 2654435769u; return v; }
+float U(uint v) { return Hash(v) * (1.0 / 4294967296.0); }
+
+[numthreads(64, 1, 1)]
+void Step(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if ((int)i >= _Count) return;
+    Bird b = _Birds[i];
+    int slot = (int)i / _Per, k = (int)i % _Per;
+    Swarm s = _Swarms[slot];
+    float gen = _Gen[slot];
+    float seed = U(i * 7919u + 13u);
+    float T = _FTime, dt = max(_Dt, 1e-4);
+
+    // an empty slot: nothing to draw
+    if (gen <= 0) { b.v.w = -1; b.info.w = gen; _Birds[i] = b; return; }
+    // a new swarm in the slot: start round the anchor, alive
+    if (b.info.w != gen)
+    {
+        float a = U(i * 31u + (uint)gen) * 6.2832, r = sqrt(U(i * 17u + 5u)) * .22;
+        b.p = float4(s.a.xyz + float3(cos(a) * r, (U(i * 3u + 1u) - .5) * .12, sin(a) * r), U(i * 11u) * 6.2832);
+        b.v = float4(s.b.x, 0, s.b.y, 0);
+        b.info = float4(slot, seed, 0, gen);
+    }
+    float3 P = b.p.xyz, V = b.v.xyz;
+    bool alive = k < (int)round(s.a.w * _Per);
+    if (!alive && b.v.w == 0) b.v.w = T;          // shot down: it drops out of the cloud
+
+    if (b.v.w != 0)
+    {
+        // ---- falling, tumbling; lies on the ground a moment, then is gone
+        if (b.v.w < 0) { _Birds[i] = b; return; }
+        float age = T - b.v.w;
+        if (P.y > s.b.w + .006) { V.y -= 2.4 * dt; V.xz *= 1 - dt * 1.5; P += V * dt; }
+        else { P.y = s.b.w + .004; V = 0; }
+        b.p = float4(P, b.p.w + dt * 4.0);
+        b.v = float4(V, age > 4.0 ? -1 : b.v.w);
+        _Birds[i] = b;
+        return;
+    }
+
+    // ---- boids against a handful of the swarm's birds, sampled afresh each frame
+    float3 sep = 0, ali = 0, coh = 0; float n = 0;
+    for (int j = 0; j < 7; j++)
+    {
+        int o = (int)(Hash(i * 977u + (uint)_Frame * 131u + (uint)j * 7u) % (uint)_Per);
+        if (o == k) continue;
+        Bird q = _Birds[slot * _Per + o];
+        if (q.v.w != 0) continue;
+        float3 d = P - q.p.xyz; float dl = length(d);
+        if (dl < .045) sep += d / max(dl * dl, 1e-4) * .0016;
+        if (dl < .35) { ali += q.v.xyz; coh += q.p.xyz; n++; }
+    }
+    float3 acc = sep * 2.2;
+    if (n > 0) { acc += (ali / n - V) * 1.6; acc += (coh / n - P) * 1.2; }
+
+    // ---- the swarm's shape: a slowly turning, stretching cloud round the anchor, drawn out along its course
+    float2 cv = s.b.xy; float cs = length(cv);
+    float2 fw = cs > .05 ? cv / cs : float2(cos(T * .2 + slot), sin(T * .2 + slot));
+    float2 sd = float2(-fw.y, fw.x);
+    float ph = T * (.35 + .2 * seed) + seed * 6.2832;
+    float stretch = .16 + .12 * sin(T * .31 + slot * 1.7) + cs * .08;
+    float wide = .13 + .07 * sin(T * .43 + slot * 2.3 + 1.0);
+    float3 shape = float3(fw * cos(ph) * stretch + sd * sin(ph * 1.3 + seed * 3.0) * wide, 0).xzy;
+    shape.y = sin(ph * .9 + seed * 9.0) * .06 + sin(T * .7 + slot) * .03;
+    float3 goal = s.a.xyz + shape;
+
+    // ---- the attack: a rolling share streams down onto the target point and pulls back up
+    bool attack = s.b.z > .5;
+    if (attack)
+    {
+        float pick = U(i * 37u + (uint)floor(T * .7 + seed));
+        if (T < b.info.z) goal = s.a.xyz + float3(0, .12, 0) + shape * .6;                       // pulling up
+        else if (pick < .4)
+        {
+            float a = seed * 6.2832 + T * 1.3;
+            goal = float3(s.a.x + cos(a) * .05, s.b.w + .015, s.a.z + sin(a) * .05);
+            if (P.y < s.b.w + .05) b.info.z = T + .9 + seed * .6;                                  // struck: back up
+        }
+    }
+    float3 tg = goal - P; float tl = length(tg);
+    acc += tg / max(tl, 1e-3) * min(tl * 9.0, 4.5);
+
+    // ---- a hit tears a hole: birds near it scatter outward
+    float tage = T - s.c.w;
+    if (tage >= 0 && tage < .7)
+    {
+        float3 d = P - s.c.xyz; float dl = length(d);
+        if (dl < .2) acc += d / max(dl, 1e-3) * (1 - dl / .2) * 26.0 * (1 - tage / .7);
+    }
+    // keep off the ground (unless diving)
+    float floorY = s.b.w + (attack ? .012 : .1);
+    if (P.y < floorY) acc.y += (floorY - P.y) * 40.0;
+
+    V += acc * dt;
+    float sp = length(V), vmax = attack ? 3.2 : 2.3, vmin = .55;
+    if (sp > vmax) V *= vmax / sp; else if (sp < vmin) V *= vmin / max(sp, 1e-3);
+    P += V * dt;
+    // wings: a fast flap climbing, a glide diving, each bird its own beat
+    float climb = saturate(V.y * 3.0 + .6);
+    b.p = float4(P, b.p.w + dt * lerp(5.0, 15.0, climb) * (.85 + .3 * seed));
+    b.v = float4(V, 0);
+    _Birds[i] = b;
+}

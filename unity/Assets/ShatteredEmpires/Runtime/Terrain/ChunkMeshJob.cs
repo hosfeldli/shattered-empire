@@ -60,7 +60,7 @@ namespace SE.Runtime.Landscape
     /// uploads finished meshes. Positions are relative to the chunk origin for float precision.
     /// </summary>
     [BurstCompile(FloatMode = FloatMode.Fast)]
-    public unsafe struct ChunkMeshJob : IJob
+    public unsafe partial struct ChunkMeshJob : IJob
     {
         [NativeDisableUnsafePtrRestriction] public float* Height;
         [NativeDisableUnsafePtrRestriction] public float* Water;
@@ -76,6 +76,8 @@ namespace SE.Runtime.Landscape
         [NativeDisableUnsafePtrRestriction] public byte* Dense;   // §30 dense forest (WorldModel.Dense), 1 per hex; null: none
         [NativeDisableUnsafePtrRestriction] public float* ServerRockSlots;   // fb/citywalls: the server's large rocks (TerrainView.Rocks); null: none
         public int ServerRocks;
+        [NativeDisableUnsafePtrRestriction] public int* HardIndex;   // fb/groundfix: hard ground (TerrainView.HardIndex); null: none
+        [NativeDisableUnsafePtrRestriction] public float* HardData;
         public int W, H, WrapFlag, Cx, Cy, Cs, Seed;
         public float Period, OriginX, TreeDensity;
         /// <summary>Ticket 4: a custom map's look (server defs.MAP_STYLE): tree season (0 summer, 1 autumn, 2 winter, 3 spring) and tree height.</summary>
@@ -130,8 +132,13 @@ namespace SE.Runtime.Landscape
         public NativeArray<InstanceData> Grass, Understory;
         /// <summary>foliage2 (2026-12-23): 1 when the grass draws the F2 grass patches (SE/Foliage _Grass): their placement, ground tint and class.</summary>
         public int Grass2;
+        /// <summary>fb/grassgpu: 1 while the GPU blade field draws the grass (Rendering/GrassField.cs): no tuft-card instances are written.</summary>
+        public int NoGrassCards;
         /// <summary>foliage2 (2026-12-23): 1 with the F2 trees (autumn maps turn more of their woods, a tree here and there in the green ones).</summary>
         public int Foliage2;
+        /// <summary>fb/treelook (2026-12-29): 1 for the tree variety (a small lean per tree, dead and winter-bare broadleaves, saplings
+        /// and shrubs along the wood's open edge); off with -perf-off treeshape.</summary>
+        public int TreeLook;
         public NativeArray<int> Counts;                    // trees A/B, grass, understory, trees C/D
         public NativeArray<float> BoundsOut;               // min xyz, max xyz
 
@@ -140,6 +147,7 @@ namespace SE.Runtime.Landscape
             W = W, H = H, Wrap = WrapFlag, Period = Period, Height = Height, Water = Water, Known = Known,
             GeoFlags = GeoFlags, Biome = Biome, Nb = Nb, Impacts = Impacts, ImpactCounts = ImpactCounts, Trenches = Trenches, Pads = Pads,
             Rocks = ServerRockSlots, ServerRocks = ServerRocks,   // fb/citywalls
+            HardIndex = HardIndex, HardData = HardData,   // fb/groundfix
         };
 
         static float Hash(int a, int b)
@@ -601,6 +609,32 @@ namespace SE.Runtime.Landscape
                 best = math.max(best, math.smoothstep(.35f, .95f, t));
             }
             return best;
+        }
+
+        /// <summary>
+        /// fb/treelook: per tree a lean of up to about four degrees (most nearly upright), a few dead broadleaves in open woods and
+        /// most broadleaves bare in winter (instance alpha -1: SE/Foliage drops their leaf cards, the impostor shows the bare set),
+        /// and along a wood's open edge a sapling or shrub at the foot of some trees, so the forest has a skirt instead of a wall.
+        /// </summary>
+        void TreeVariety(in TerrainView v, int i, int t, int b, float x, float y, float z, float cx, float cz, float s, bool conifer, bool dense, float4 col, ref InstanceData inst, ref int understory)
+        {
+            float lh = Hash(i * 59 + t, Seed + 19), la = Hash(i * 61 + t, Seed + 20) * 6.283f;
+            var axis = new float3(math.cos(la), 0, math.sin(la));
+            var q = math.mul(quaternion.AxisAngle(axis, lh * lh * .075f), quaternion.RotateY(MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f)));
+            float3 sc = new float3(math.length(new float3(inst.Row0.x, inst.Row1.x, inst.Row2.x)), math.length(new float3(inst.Row0.y, inst.Row1.y, inst.Row2.y)), math.length(new float3(inst.Row0.z, inst.Row1.z, inst.Row2.z)));
+            if (!conifer && (Season == 2 ? Hash(i * 67 + t, Seed + 21) < .72f : !dense && Hash(i * 67 + t, Seed + 21) < .03f))
+                col = new float4(.36f, .33f, .29f, -1f);   // bare (the bark keeps its own colour)
+            inst = InstanceData.TRS(MapSpace.W(x, y - 0.01f, z), q, sc, col);
+            if (b != 4 || dense || understory >= Understory.Length) return;
+            float edge = EdgeOpen(i, x, z, cx, cz);
+            float h = Hash(i * 71 + t, Seed + 22);
+            if (edge < .35f || h > .6f) return;
+            float a = Hash(i * 73 + t, Seed + 23) * 6.283f, rr = .10f + .12f * h;
+            float sx = x + math.cos(a) * rr, sz = z + math.sin(a) * rr;
+            float sy = v.GroundHeight(sx, sz);
+            float k = .75f + Hash(i * 79 + t, Seed + 24) * .5f;
+            Understory[understory++] = InstanceData.TRS(MapSpace.W(sx, sy - .004f, sz), MapSpace.Yaw(h * 41f), new float3(s * .52f, s * .44f, s * .52f) * k,
+                new float4(.31f + h * .08f, .40f + h * .06f, .23f, 0));
         }
 
         /// <summary>R13: tree size by biome look: scrubby in the rocky desert, tall spruce in the boreal woods.</summary>
@@ -1221,7 +1255,11 @@ namespace SE.Runtime.Landscape
                     spoil = math.max(spoil, math.max(lip, clod * .8f + reach * .25f) * math.saturate(fresh * 2f - 1f));
                 }
             }
-            return relief;
+            if (relief == 0f && scorch <= 0f && spoil <= 0f) return 0f;
+            // fb/groundfix: no shell damage drawn on hard ground (a compound's paving, TerrainView.HardMask), as DamageHeight
+            float hard = view.HardMask(tile, x, z);
+            scorch *= hard; spoil *= hard;
+            return relief * hard;
         }
 
         public void Execute()
@@ -1402,6 +1440,10 @@ namespace SE.Runtime.Landscape
                         float y = v.GroundHeight(x, z);
                         if (AtWater(v, i, y, .06f)) continue;   // shoreline: no trees in the shallows or on the beach
                         if (math.abs(v.DamageHeight(i, x, z)) > .012f || v.OnTrenchWorks(i, x, z)) { TreeScars[lr * Cs + lq] |= treeBit; continue; }
+                        // fb/forestdrive: felled ahead of a hull (gone for good) or on a worn lane (ChunkMeshJob.ForestDrive.cs)
+                        bool fdFall = false; float fdAngle = 0f;
+                        int fdCut = gStage == 1 || gStage == 2 ? 0 : ForestCut(i, lr * Cs + lq, x, z, cx, cz, out fdFall, out fdAngle);
+                        if (fdCut == 2) TreeScars[lr * Cs + lq] |= treeBit;
                         // The detailed tree library is normalized to about one unit tall.
                         // Mature canopy needs a comparable scale to the command buildings.
                         float s = 0.38f + Hash(i * 23 + t, Seed + 4) * 0.23f;
@@ -1443,7 +1485,9 @@ namespace SE.Runtime.Landscape
                         s *= LookTreeScale(b);
                         float th = TreeHeight > 0 ? TreeHeight : 1f, tw = 1f + (th - 1f) * .5f;   // Ticket 4: taller trees grow a little wider too
                         if (Foliage2 != 0) tw *= .88f + Hash(i * 53 + t, Seed + 17) * .26f;   // foliage round 2: crowns of different widths, so a stand's outline varies
+                        if (fdCut != 0) { if (fdFall) EmitFall(x, y, z, fdAngle, s * tw, conifer, col); continue; }   // fb/forestdrive
                         var inst = InstanceData.TRS(MapSpace.W(x, y - 0.01f, z), MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f), new float3(s * tw, s * (0.9f + g * 0.4f) * th, s * tw), col);
+                        if (TreeLook != 0) TreeVariety(v, i, t, b, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref understory);   // fb/treelook
                         int species = conifer ? 1 : BroadleafSpecies(i, t, b, dense, lined);
                         if (species == 1) { if (treeB < TreesB.Length) TreesB[treeB++] = inst; }
                         else if (species == 2) { if (treeC < TreesC.Length) TreesC[treeC++] = inst; }
@@ -1488,6 +1532,7 @@ namespace SE.Runtime.Landscape
                         if (Look == BiomeLook.Desert && Hash(i * 67 + t, Seed + 35) > .38f) continue;   // R13: sparse dry tufts on desert ground
                         ulong plantBit = StickyScars != 0 && t < 64 ? 1ul << t : 0ul;
                         if ((GrassScars[lr * Cs + lq] & plantBit) != 0) continue;
+                        if (LaneTrees != 0 && Tracks[lr * Cs + lq] != 0 && OnLane(i, lr * Cs + lq, x, z, cx, cz, .8f, 2, out _)) continue;   // fb/forestdrive: trodden off a track
                         if (math.abs(v.DamageHeight(i, x, z)) > .006f || v.OnTrenchWorks(i, x, z)) { GrassScars[lr * Cs + lq] |= plantBit; continue; }
                         float y = v.GroundHeight(x, z), variation = Hash(i * 61 + t, Seed + 34);
                         if (AtWater(v, i, y, .03f)) continue;   // shoreline: no grass on wet sand or under the water
@@ -1523,7 +1568,7 @@ namespace SE.Runtime.Landscape
                             if (al > 1e-4f) plantRot = math.mul(quaternion.AxisAngle(axis / al, math.asin(math.min(al, 1f))), plantRot);
                         }
                         var plant = InstanceData.TRS(MapSpace.W(x, y - .0007f, z), plantRot, new float3(scale), color);
-                        if (grass < Grass.Length) Grass[grass++] = plant;
+                        if (grass < Grass.Length && NoGrassCards == 0) Grass[grass++] = plant;   // fb/grassgpu: none under the blade field
                         if (dense) color.xyz *= .78f;   // shaded forest floor
                         // 2026-12-19: the understory is the Blender shrub now (about 1 unit across: 3-6 m bushes; it was a 1/2-unit
                         // tuft of six bare stalks drawn at .55-.95)

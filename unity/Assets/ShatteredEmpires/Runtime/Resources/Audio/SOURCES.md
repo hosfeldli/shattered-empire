@@ -136,10 +136,11 @@ checked on each sound's page; the HQ previews were used, SHA-256 checksums in `R
 | Claws on smooth rock.wav | magzlurban | [freesound 506687](https://freesound.org/people/magzlurban/sounds/506687/) |
 
 Only short dry transients are taken from them (clicks and taps that fall 12 dB within 22 ms, with their energy above
-1.6 kHz: no wet or sliding sounds), then scattered, pitched and layered with synthesized chitin clicks, carapace rasps and
-a low rumble. Outputs: `blight_swarm_far` / `blight_swarm_near` (seamless mono loops, streamed), `blight_chitter_0..3`,
-`blight_crunch_0..3` and `blight_worm_leap|dive|erupt_0..1`. The importer does not normalize these clips; their levels
-are set by the script (loops -20 and -25.5 LUFS integrated, one-shots peak-limited) and the playback gains in code.
+1.6 kHz: no wet or sliding sounds), then scattered, pitched and layered (fb/tidemass, 2026-12-29: from the recordings only,
+with no synthesized clicks, rasps, thumps or sub swells). Outputs: `blight_crunch_0..3` and `blight_worm_leap|dive|erupt_0..1`. The importer does not normalize these clips; their levels
+are set by the script (one-shots peak-limited) and the playback gains in code. fb/tidemass (2026-12-29): the swarm loops
+(`blight_swarm_far` / `_near`) and the chitters (`blight_chitter_0..3`) the script also writes are no longer shipped or played
+(the user found the chittering annoying), nor are the `mire_screech_01..03` recordings.
 
 `mg_burst_01/02` layer the already credited Free Firearm Sound Library recordings into short,
 three-discharge bursts, filtered, faded and limited. Authoritative firing events trigger the bursts.
@@ -188,9 +189,6 @@ may be redistributed non-commercially with credit, so they are committed. `Recor
 | whistle_02 | [Incoming mortar 2](https://freesound.org/people/Zagge28/sounds/241839/) | Zagge28 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | whistle_03 | [Incoming mortar 3](https://freesound.org/people/Zagge28/sounds/241838/) | Zagge28 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | whistle_04 | [Incoming mortar 4](https://freesound.org/people/Zagge28/sounds/241837/) | Zagge28 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| mire_screech_01 | [Monster Screech.wav](https://freesound.org/people/YuriNikolai/sounds/361051/) | YuriNikolai | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| mire_screech_02 | [Monster screech](https://freesound.org/people/Elth2010/sounds/807383/) | Elth2010 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| mire_screech_03 | [Monster Scream](https://freesound.org/people/Mega-X-stream/sounds/427412/) | Mega-X-stream | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | mire_growl_01 | [Slow Monster Growl](https://freesound.org/people/MeijstroAudio/sounds/531500/) | MeijstroAudio | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
 | mire_growl_02 | [Growl - Large Creature, Fantasy.wav](https://freesound.org/people/8bitmyketison/sounds/699932/) | 8bitmyketison | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | mire_growl_03 | [Deep Growl Echo 1.wav](https://freesound.org/people/noahpardo/sounds/345732/) | noahpardo | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |

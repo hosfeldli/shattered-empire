@@ -79,6 +79,7 @@ export const MIRE = {
   blastCore: .7,      // share of a hex's mass a blast kills at its centre (falls off to the edge; x radius)
   throwMax: 60,       // creatures one blast throws clear of its core
   trample: 4,         // creatures a moving tracked hull crushes a half second
+  catchUp: .7,        // fb/tidemass: how much faster an empty-ish hex's stragglers run to rejoin the body (advect)
   rot: 1.25,          // fb/mire (2026-12-28): pace on a hive's rot (horde.js blight map; the strains too: mireStrains.js)
 };
 
@@ -424,7 +425,10 @@ function advect(game, h, m) {
     if (dir < 6) {
       // fb/mire (2026-12-28): the hives' rot is the Mire's own ground: it runs faster there (MIRE.rot; troops push the rot back)
       const pace = m.PACE[t] * (m.OBS[t] === OBS_WIRE ? .5 : 1) * (L > 1.5 ? .75 : 1) * lvl * (mv & 8 ? MOVE_RUN : 1) * (blight !== null && blight[t] ? MIRE.rot : 1);
-      const frac = Math.min(.8, MIRE.speed * pace * dt / HEX);
+      // fb/tidemass (2026-12-29; "they seem to hang back and not horde-crowd-surge up"): a thin hex (under a layer: the
+      // stragglers behind the body) runs up to MIRE.catchUp faster, so the rear closes on the front and the mass arrives
+      // as one surge instead of smearing out along its path into a long thin tail
+      const frac = Math.min(.8, MIRE.speed * pace * dt / HEX * (L < 1 ? 1 + MIRE.catchUp * (1 - L) : 1));
       const want = avail * frac;
       const n = NB[t * 6 + dir];
       let moved = pushInto(m, t, n, want, L);

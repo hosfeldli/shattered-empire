@@ -60,6 +60,7 @@ namespace SE.Runtime.Battlefields
         public WarzoneRenderer(WorldModel w)
         {
             world = w;
+            Worn = new WornTracks(w);   // fb/forestdrive
             Works = new TrenchRenderer(w, t => DefenceAt(t), t => BuildingOwnerAt(t));
             var meshes = new Mesh[(int)Part.Count];
             Mesh[] generic = { MeshKit.Box, MeshKit.Sandbags, MeshKit.Box, MeshKit.Coil, MeshKit.Cylinder, WorldMeshes.SnappedTree(), MeshKit.Box, MeshKit.Wreck,
@@ -349,6 +350,7 @@ namespace SE.Runtime.Battlefields
             long w3 = System.Diagnostics.Stopwatch.GetTimestamp();
             PartMs[1] += (w3 - w2) * msPerTick;
             if (assemble) { assemble = false; Assemble(); }
+            Worn.Update(bf);   // fb/forestdrive: worn trails, tracks and dirt roads (rebuilt when the rows change)
             PartMs[2] += (System.Diagnostics.Stopwatch.GetTimestamp() - w3) * msPerTick;
         }
 
@@ -689,8 +691,10 @@ namespace SE.Runtime.Battlefields
             }
         }
 
-        public void Draw(WrapImages images) { RenderCraterField(images); foreach (var b in batches) b.DrawImages(images); Works.Draw(images); }
+        public void Draw(WrapImages images) { RenderCraterField(images); Worn.Draw(images); foreach (var b in batches) b.DrawImages(images); Works.Draw(images); }
+        /// <summary>fb/forestdrive: the tracks traffic wore into the ground.</summary>
+        public readonly WornTracks Worn;
 
-        public void Dispose() { Works.Dispose(); foreach (var b in batches) b.Dispose(); foreach (var mesh in ownedMeshes) UnityEngine.Object.Destroy(mesh); if (scorchMaterial != null) UnityEngine.Object.Destroy(scorchMaterial); if (scorchTexture != null) UnityEngine.Object.Destroy(scorchTexture); DisposeMarks(); DisposeUnitWrecks(); }
+        public void Dispose() { Worn.Dispose(); Works.Dispose(); foreach (var b in batches) b.Dispose(); foreach (var mesh in ownedMeshes) UnityEngine.Object.Destroy(mesh); if (scorchMaterial != null) UnityEngine.Object.Destroy(scorchMaterial); if (scorchTexture != null) UnityEngine.Object.Destroy(scorchTexture); DisposeMarks(); DisposeUnitWrecks(); }
     }
 }

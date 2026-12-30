@@ -268,7 +268,7 @@ test('the siege grade rises while the defence loses nothing and falls when it bl
   assert.equal(d.sg, sg - 1, 'a bleeding defence lowers it');
 });
 
-test('the flank: on a lane map part of the main body comes down another open lane, told as it rises', () => {
+test('the flank: on a lane map part of the main body comes down another open lane, on the wire as it rises', () => {
   const g = new ActionGame({ id: 'flank', seed: 4, objective: 'horde', map: 'last_bastion', slots: [{ human: true }, { human: false, difficulty: 'brutal' }], hordePrep: 9999 });
   const h = g.horde, notes = [];
   const notify = g.notify.bind(g);
@@ -283,7 +283,7 @@ test('the flank: on a lane map part of the main body comes down another open lan
   const e0 = g.eventSeq;
   for (let i = 0; i < 600 && !events(g, e0, 'flank').length; i++) step(g);
   assert.equal(events(g, e0, 'flank').length, 1, 'the flank is told once');
-  assert.ok(notes.some((t) => /coming round through/.test(t)), 'with its lane named');
+  assert.ok(!notes.some((t) => /coming round through/.test(t)), 'with no text notice');
 });
 
 test('the new strains and the mutations are saved: a restored match continues identically', () => {

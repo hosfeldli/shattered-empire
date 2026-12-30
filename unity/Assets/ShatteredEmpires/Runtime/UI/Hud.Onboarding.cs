@@ -83,11 +83,6 @@ namespace SE.Runtime.UI
                 Hint("select", "Right-click the ground to move, or an enemy to attack. {attack} then a click attack-moves. Ctrl+1–9 saves the selection as a control group; 1–9 recalls it.");
             if (units.Selected.Count >= 4 && played > 120f)
                 Hint("groups", "Tip: Ctrl+Shift+1–9 adds the selection to a group without replacing it, and pressing a group's number twice centres the camera on it.");
-            if (session.LastAlertTile >= 0 && !hintSawAttack)
-            {
-                hintSawAttack = true;
-                Hint("attacked", "You are under attack. {alert} jumps to the latest alert (press again for the one before); {event_log} opens the event log of everything that happened.");
-            }
             if (played > 240f && idleIds.Count >= 3)
                 Hint("idle", "Some of your units have no orders. {idle_units} selects every idle unit and jumps to the next; Ctrl+{idle_units} selects them without moving the camera.");
             if (played > 600f)

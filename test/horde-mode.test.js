@@ -14,7 +14,9 @@ const { PROFILE } = await import('../server/sim/horde.js');
 const { MIRE, mireClear, mirePour } = await import('../server/sim/mire.js');
 const { wormClear } = await import('../server/sim/mireWorm.js');
 
-const create = (extra = {}) => new ActionGame({ id: 'horde', seed: 7, style: 'pangaea', objective: 'horde', slots: [{ human: true }], hordePrep: 15, ...extra });
+// (blightmaps 2026-12-29: a random Blight map now uses the Blight world generator; these mechanics tests keep the map they were
+// measured on, the 'open' layout this seed drew before: test/blight-maps.test.js covers the generator)
+const create = (extra = {}) => new ActionGame({ id: 'horde', seed: 7, style: 'pangaea', objective: 'horde', slots: [{ human: true }], hordePrep: 15, mapGen: { layout: 'open' }, ...extra });
 const run = (g, ticks, each) => { for (let i = 0; i < ticks && !g.over; i++) { g.tick(); g.outbox.length = 0; if (each?.(i) === false) break; } };
 const creatures = (g) => [...g.units.values()].filter((u) => u.owner === g.horde.civ && u.type !== 'blight_hive' && u.type !== 'blight_heart');
 

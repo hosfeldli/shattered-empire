@@ -48,6 +48,19 @@ namespace SE.Core.World
         public int ServerRocks;
         public const int RockSlots = 2;
         public const float PadBlend = .32f;
+        /// <summary>
+        /// fb/groundfix (2026-12-29, user: "near base walls when there is a crater tanks can sit in them and appear under the ground"):
+        /// hard ground, where a compound's paving (its yard, ring road, plot roads and the approach roads out of its gates) is drawn
+        /// and kept by the base compose cache whatever craters land on it (CityRenderer.BaseCache.cs). Per hex, <see cref="HardIndex"/>
+        /// [start, count] into <see cref="HardData"/> records [ax, az, bx, bz, half] (a capsule from a to b, local to that hex's
+        /// centre; a disc when a == b), written by WorldModel.ApplyHardGround into every hex a shape reaches. Crater bowls, rims and
+        /// their drawn relief fade out over <see cref="HardBlend"/> as they reach hard ground, so the terrain, the units and the
+        /// paving drawn over it agree: a tank on the yard stands on the yard, not down in a crater hidden under it. Null: none.
+        /// </summary>
+        public int* HardIndex;
+        public float* HardData;
+        public const int HardStride = 5;
+        public const float HardBlend = .14f;
 
         public const float NoWater = -1e9f;
         public const float LakeDepth = 0.14f;
@@ -608,7 +621,33 @@ namespace SE.Core.World
             if (len2 > 1e-8f) { float l = (float)Math.Sqrt(len2); dirX = ux / l; dirZ = uz / l; }
         }
 
-        /// <summary>Persistent irregular crater bowls and displaced rims, shared by meshes and actors.</summary>
+        /// <summary>
+        /// fb/groundfix: how much of a crater shows at (x, z) in tile t: 0 on hard ground (a compound's paving, see <see cref="HardIndex"/>),
+        /// easing to 1 over <see cref="HardBlend"/> beyond it; 1 where no hard ground is near.
+        /// </summary>
+        public float HardMask(int t, float x, float z)
+        {
+            if (HardIndex == null || HardData == null || t < 0) return 1f;
+            int count = HardIndex[t * 2 + 1];
+            if (count == 0) return 1f;
+            float px = HexMath.DxWrap(HexMath.CenterX(t, W), x, Period, Wrap != 0), pz = z - HexMath.CenterZ(t, W);
+            float m = 1f;
+            for (int k = 0, o = HardIndex[t * 2] * HardStride; k < count; k++, o += HardStride)
+            {
+                float ax = HardData[o], az = HardData[o + 1], ux = HardData[o + 2] - ax, uz = HardData[o + 3] - az;
+                float len2 = ux * ux + uz * uz, qx = px - ax, qz = pz - az;
+                float s = len2 > 1e-8f ? Math.Max(0f, Math.Min(1f, (qx * ux + qz * uz) / len2)) : 0f;
+                qx -= ux * s; qz -= uz * s;
+                float d = (float)Math.Sqrt(qx * qx + qz * qz) - HardData[o + 4];
+                if (d <= 0f) return 0f;
+                if (d >= HardBlend) continue;
+                float a = d / HardBlend;
+                m *= a * a * (3f - 2f * a);
+            }
+            return m;
+        }
+
+        /// <summary>Persistent irregular crater bowls and displaced rims, shared by meshes and actors (none on hard ground: <see cref="HardMask"/>).</summary>
         public float DamageHeight(int t, float x, float z)
         {
             if (ImpactCounts == null || Impacts == null) return 0;
@@ -641,7 +680,8 @@ namespace SE.Core.World
                 }
             }
             // An older crater's rim is flattened inside a newer overlapping bowl.
-            return bowl + rim * Math.Max(0, 1 + bowl / .045f);
+            float height = bowl + rim * Math.Max(0, 1 + bowl / .045f);
+            return height == 0f ? 0f : height * HardMask(t, x, z);
         }
 
         /// <summary>Surface of standing water under (x, z), or NoWater on dry land.</summary>

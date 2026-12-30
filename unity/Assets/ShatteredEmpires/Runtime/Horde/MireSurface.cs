@@ -63,7 +63,7 @@ namespace SE.Runtime.Horde
             {
                 revision = f.Revision;
                 stamp++;
-                float q0 = Mathf.Sqrt(f.Fuse * .5f / (f.Cap * f.Layers)) * 255f;   // a hex this thin never fuses
+                float q0 = Mathf.Sqrt(f.Fuse * (MireHeap.Film ? .2f : .5f) / (f.Cap * f.Layers)) * 255f;   // a hex this thin never fuses (fb/tidemass: the film from a third of the fuse)
                 for (int i = 0; i < f.ActiveCount; i++)
                 {
                     int t = f.Active[i];

@@ -9,7 +9,7 @@ using UnityEngine;
 namespace SE.Steam
 {
     /// <summary>
-    /// Steam friends, lobbies and invites (Steamworks.NET). Same design as desktop/steam.cjs: the host's
+    /// Steam friends, lobbies and invites (Steamworks.NET). Same design as the retired Electron edition: the host's
     /// friends-only lobby carries the server's match code ('se_match') and server URL ('se_server'); rich
     /// presence 'connect' = "+connect_lobby &lt;id&gt; +se_match &lt;code&gt;" lets friends join from the Steam
     /// friends list. Accepting an invite in the overlay or chat (GameLobbyJoinRequested_t), "Join Game"

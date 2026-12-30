@@ -332,6 +332,9 @@ for (const [key, men] of Object.entries(SQUAD_MEN)) ACTION_UNITS[key].men = men;
 for (const [key, per] of Object.entries(SQUAD_HP_PER_MAN)) ACTION_UNITS[key].hp = SQUAD_MEN[key] * per;
 // Heavy tracked hulls flatten forest they drive through (battlefield.js forest clearing, R5).
 for (const key of ['tank', 'autonomous_tank', 'sp_artillery']) ACTION_UNITS[key].clearsForest = true;
+// fb/forestdrive: the large vehicles push through forest (slower), fell the trees in their way and wear tracks (forestDrive.js)
+for (const key of ['tank', 'autonomous_tank', 'sp_artillery', 'mech_infantry', 'air_defense', 'missile_battery', 'field_gun']) ACTION_UNITS[key].heavyHull = true;
+for (const [key, s] of Object.entries({ tank: 1, autonomous_tank: 1, sp_artillery: .85, missile_battery: .8, air_defense: .75, mech_infantry: .7, field_gun: .6 })) ACTION_UNITS[key].fellStrength = s;   // forestDrive.FELL_STRENGTH
 
 // 2026-12-12 combat balance pass (docs/balance/DESIGN.md, before/after in docs/balance/CATALOG.md). Applied last so the
 // history comments above stay readable; every number here is the live value.
