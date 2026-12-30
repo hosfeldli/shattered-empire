@@ -211,13 +211,15 @@ namespace SE.Runtime.App
             string Full(string name) => "ia_" + name + "_" + tag;
             void Mark(string name, bool begin) => Debug.Log($"FB-SHOTS clip {(begin ? "begin" : "end")} {Full(name)} utc {DateTime.UtcNow:O} t {Time.realtimeSinceStartup - t0:0.00}");
             // hold the camera s seconds (a clip); with a squad id, log its posture changes and hits as they show
-            IEnumerator Hold(string name, float s, int watch = -1)
+            // flame: the watched squad under a stand-in flame weapon, so a man it loses dies burning (UnitRenderer.CaptureFlame)
+            IEnumerator Hold(string name, float s, int watch = -1, bool flame = false)
             {
                 Mark(name, true);
                 float until = Time.realtimeSinceStartup + s;
                 int lastPosture = -1, lastHp = -1, lastDug = -1, frames = 0;
                 while (Time.realtimeSinceStartup < until)
                 {
+                    if (flame && watch >= 0) units?.CaptureFlame(watch);
                     if (watch >= 0 && session.Units.TryGet(watch, out var r))
                     {
                         int p = (int)UnitFlags.PostureOf(r.Flags);
@@ -484,6 +486,12 @@ namespace SE.Runtime.App
             yield return Restage(); Ids();
             View(digAt, .6f, face + 25f, 26f); yield return settle(.3f);
             yield return Hold("dig_in", Mathf.Max(20f, 34f - Since()), digSquad);
+            // the burning death: the stance squad loses a man every third round, 19 s in (the first 67 s after the staging),
+            // here under a stand-in flame weapon; front-side, close
+            yield return Until(65f);
+            float bfront = units.TryGetFacing(session.Units, stance, out float bfacing) ? -bfacing * Mathf.Rad2Deg : face;
+            View(stanceAt, .4f, bfront + 40f, 16f, bfront - 40f); yield return settle(.3f);
+            yield return Hold("burn_death", 6.5f, stance, true);
 
             // night
             atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();

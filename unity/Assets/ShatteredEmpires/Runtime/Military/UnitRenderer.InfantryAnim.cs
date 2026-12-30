@@ -238,6 +238,14 @@ namespace SE.Runtime.Military
             return true;
         }
 
+        /// <summary>Captures (the burning death): squad <paramref name="id"/> is under a stand-in flame weapon this frame, so a man
+        /// it loses now dies burning (the casualty pass's cause test, UnitRenderer.Casualties.cs). No effect unless called.</summary>
+        public void CaptureFlame(int id)
+        {
+            const int Stand = int.MaxValue - 7;   // no unit has this id
+            incoming[id] = (frameTime, Stand); flameAt[Stand] = frameTime;
+        }
+
         /// <summary>Captures: the drawn facing of squad <paramref name="id"/> (map radians, atan2(dx, dz)), which its men kneel,
         /// lie and dig in toward.</summary>
         public bool TryGetFacing(UnitStore store, int id, out float facing)
