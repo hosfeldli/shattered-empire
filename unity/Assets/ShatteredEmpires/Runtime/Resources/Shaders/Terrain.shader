@@ -437,7 +437,7 @@ Shader "SE/Terrain"
                     half gLam = (half)max(log2(max(distance(_WorldSpaceCameraPos, wp) * _SE_GrassField.y, 1e-6)), 0.0);
                     half under = gEdge * (1.0h - smoothstep((half)_SE_GrassRect.w, (half)_SE_GrassRect.w + 1.0h, gLam))
                         * (1.0h - smoothstep((half)_SE_GrassField.z, (half)_SE_GrassField.w, (half)camDist)) * grassy * (1.0h - worn) * (1.0h - sparse * .5h);
-                    half3 deep = lerp(half3(.50h, .56h, .44h), half3(.76h, .80h, .72h), (half)saturate((gLam - 1.0h) / 2.4h));   // the sward's shaded floor between the blades
+                    half3 deep = lerp(half3(.66h, .72h, .58h), half3(.78h, .82h, .74h), (half)saturate((gLam - 1.0h) / 2.4h));   // the sward's shaded floor between the blades
                     albedo *= lerp(half3(1, 1, 1), deep, under);
                 }
 

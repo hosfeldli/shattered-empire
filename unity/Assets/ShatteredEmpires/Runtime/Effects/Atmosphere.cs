@@ -768,9 +768,29 @@ namespace SE.Runtime.Effects
                 aoRadius = t.GetField("Radius", F); aoFalloff = t.GetField("Falloff", F); aoIntensity = t.GetField("Intensity", F);
                 aoDownsample = t.GetField("Downsample", F); aoSamples = t.GetField("Samples", F);
                 aoMethod = t.GetField("AOMethod", F); aoBlur = t.GetField("BlurQuality", F);
+                if (SE.Runtime.Rendering.GrassField.Supported) GroundAmbientOcclusion(Resources.Load<Shader>("Shaders/GroundedAO"), F);
             }
             catch (Exception e) { Debug.LogWarning("Ambient occlusion settings unavailable: " + e.Message); aoSettings = null; }
         }
+
+        /// <summary>fb/grassfix: the occlusion takes the GPU grass as the ground under it (GroundedAO.shader); null puts URP's own
+        /// shader back. The feature makes its material again from the shader it holds.</summary>
+        void GroundAmbientOcclusion(Shader shader, System.Reflection.BindingFlags F)
+        {
+            var shaderField = typeof(ScreenSpaceAmbientOcclusion).GetField("m_Shader", F);
+            var materialField = typeof(ScreenSpaceAmbientOcclusion).GetField("m_Material", F);
+            if (shaderField == null || materialField == null || (shader != null && !shader.isSupported)) { if (shader != null) Debug.LogWarning("Shattered Empires: the grass-aware ambient occlusion is unavailable; URP's own stays"); return; }
+            foreach (var f in aoFeatures)
+            {
+                if (f == null) continue;
+                shaderField.SetValue(f, shader);
+                var old = materialField.GetValue(f) as Material;
+                materialField.SetValue(f, null);
+                if (old != null) UnityEngine.Rendering.CoreUtils.Destroy(old);
+            }
+            aoGrounded = shader != null;
+        }
+        bool aoGrounded;
 
         void SetAo(System.Reflection.FieldInfo f, object value)
         {
@@ -826,6 +846,7 @@ namespace SE.Runtime.Effects
             if (aoMethod != null) SetAo(aoMethod, Enum.ToObject(aoMethod.FieldType, 0));
             if (aoBlur != null) SetAo(aoBlur, Enum.ToObject(aoBlur.FieldType, 1));
             if (aoSamples != null) SetAo(aoSamples, Enum.ToObject(aoSamples.FieldType, 2));
+            if (aoGrounded) GroundAmbientOcclusion(null, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
         }
 
         public void Dispose()

@@ -109,7 +109,8 @@ Shader "SE/GrassBlade"
             W = normalize(lerp(W, Wv, face));
             float width = form.x;
             bool flower = kind == 1u;
-            float taper = flower ? (t > .62 ? 2.6 : .45) : (1.0 - pow(saturate(t), 1.6));
+            float headFrom = _SE_BladeList.y > 3.5 ? .62 : .40;   // the 2 segment blade has one row to carry the head (at .5)
+            float taper = flower ? (t > headFrom ? 2.6 : .45) : (1.0 - pow(saturate(t), 1.6));
             float3 p = spine + W * side * width * .5 * taper;
             o.positionWS = p;
             o.t = t;
@@ -138,7 +139,8 @@ Shader "SE/GrassBlade"
             half3 tipTint = lerp(half3(1.03h, 1.05h, .92h), half3(1.12h, 1.05h, .72h), dry);
             c *= grad * lerp(1.0h, lerp(half3(1, 1, 1), tipTint, (half)(t * t)), 1.0h - flat * .7h);
             c *= lerp(ao, 1.0h, flat);
-            if (flower && t <= .62) c = half3(.045h, .075h, .025h) * grad;   // a wildflower: a dark green stem under its head
+            // a wildflower: a green stem under its head, near the sward's own shade (a darker one reads as a black speck)
+            if (flower && t <= headFrom) c = half3(.080h, .135h, .040h) * grad;
             o.albedo = c;
             o.trans = (half)(_SE_BladeLook.x * (kind == 2u ? .6 : 1.0) * (1.0 - kG * .8));
             return o;
