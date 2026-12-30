@@ -546,11 +546,13 @@ Shader "SE/InstancedLit"
                         // (the review: walls and roof one even black, and a hard arc where the char stopped) about half of the
                         // building's surface chars even near the fire's seat, patchy, and the patches thin out raggedly toward the
                         // edge of the burn (bb.fade) rather than stopping at a circle
-                        half burn = reachK * .5h + (bn - .5h) * 1.1h + climb - (1.0h - bb.fade) * .75h;
+                        // (photos of burning houses: even fully involved, most of a wall keeps its paint; it chars round the
+                        // flames, the frames and over the openings, SootStreak) the walls char less than the roof
+                        half roof = saturate(n.y * 1.4h - .3h);
+                        half burn = reachK * .5h + (bn - .5h) * 1.1h + climb - (1.0h - bb.fade) * .75h - (1.0h - roof) * .08h;
                         half charK = smoothstep(.12h, .42h, burn);
                         half stain = smoothstep(-.12h, .12h, burn) * (1.0h - charK);
                         albedo = lerp(albedo, albedo * half3(.55h, .47h, .4h), stain * .55h);
-                        half roof = saturate(n.y * 1.4h - .3h);
                         half ashN = (half)SE_CloudNoise(mp.xz * 6.0 + mp.y * float2(2.3, -1.9) + 7.7);
                         half3 sooty = albedo * half3(.3h, .27h, .24h) + half3(.02h, .017h, .015h);
                         half3 ash = half3(.36h, .35h, .33h) * (.8h + .4h * bn);

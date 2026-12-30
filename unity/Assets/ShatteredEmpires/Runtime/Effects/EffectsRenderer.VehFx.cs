@@ -146,7 +146,7 @@ namespace SE.Runtime.Effects
             if (bigH > 0f && R() < .5f)
             {
                 float g = .06f + R() * .04f;
-                FireSmoke6(bigTop, Wind * .16f + new float3((R() - .5f) * .05f, .15f + R() * .07f, (R() - .5f) * .05f), .035f + .02f * k, .26f + .14f * k + R() * .08f, 3.8f + R() * 1.6f,
+                FireSmoke6(bigTop, Wind * .3f + new float3((R() - .5f) * .05f, .15f + R() * .07f, (R() - .5f) * .05f), .035f + .02f * k, .26f + .14f * k + R() * .08f, 3.8f + R() * 1.6f,
                     new float3(g, g * .96f, g * .92f), new float3(.27f, .26f, .25f), .42f + .15f * k, .45f, .05f, .12f, ground);
             }
             if (R() < .45f) FlameSpot(new float3(point.x, ground, point.z), .16f + .08f * k, .6f);
