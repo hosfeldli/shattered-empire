@@ -656,10 +656,11 @@ Shader "SE/InstancedLit"
                             albedo *= .4h;   // the glass goes dark; the light is the fire inside
                             // fb/buildingfire (rework8 review: a burning car's windows were flat orange panes) the fire behind the
                             // glass uneven, as BurnWindow's rooms: brighter tongues rolling up, darker smoke-filled pockets
+                            // (rework10: at 1.15 they clipped to flat cream panes, by night most of all) held under the clip: deep orange
                             float3 gp = i.positionWS;
                             half inner = (half)SE_CloudNoise(float2(gp.x + gp.z, gp.y) * 140.0 + float2(_Time.y * .12, -_Time.y * .3));
                             half pocket = (half)SE_CloudNoise(float2(gp.x - gp.z, gp.y) * 60.0 + float2(3.7, -_Time.y * .17));
-                            burnGlow = smoothstep(.28h, .5h, fk) * 1.15h * slow * (.35h + .75h * inner) * (.45h + .55h * smoothstep(.25h, .75h, pocket));
+                            burnGlow = smoothstep(.28h, .5h, fk) * .72h * slow * (.35h + .75h * inner) * (.45h + .55h * smoothstep(.25h, .75h, pocket));
                         }
                         half emberF = (half)SE_CloudNoise(mp.xz * 19.0 + mp.y * float2(-3.1, 2.7) + 1.3);
                         burnGlow += charK * smoothstep(.62h, .8h, burn) * smoothstep(.84h, .94h, emberF) * .35h * slow;   // a few small embers in the worst char
