@@ -657,7 +657,7 @@ Shader "SE/Foliage"
                 UNITY_BRANCH if (fireV.a > .002h)
                 {
                     half ch = fireV.a;
-                    if (_SE_BurnFront.z > 1.5) ch = SE_BurnLine(i.positionWS, (half)((i.positionWS.y - i.rootWS.y) / max(i.vary.z, .05)), fireV.a, fireV.g, burnGlow);
+                    if (_TreePass > .5 && _SE_BurnFront.z > 1.5) ch = SE_BurnLine(i.positionWS, (half)((i.positionWS.y - i.rootWS.y) / max(i.vary.z, .05)), fireV.a, fireV.g, burnGlow);
                     half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
                     if (_TreePass > .5)
                     {
