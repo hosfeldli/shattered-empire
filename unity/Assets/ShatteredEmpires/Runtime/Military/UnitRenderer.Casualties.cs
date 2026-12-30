@@ -36,6 +36,8 @@ namespace SE.Runtime.Military
             public int CachedAt; public quaternion Rot; public float Y;
             // a body at rest: its finished instance (refreshed now and then, and when the wrap image moves)
             public bool InstOk; public InstanceData Inst; public float3 InstPos; public float InstFrame, InstX;
+            // fb/firelook: a burning death (UnitRenderer.BurnDeath.cs): which, seconds up before the buckle, the runner's line
+            public byte Burn; public float BurnHold, BurnTurn, BurnSpeed;
         }
         public const int CasualtyCapacity = 4096;
         /// <summary>Bodies drawn at most (the newest); GameBootstrap lowers it for Mire matches.</summary>
@@ -152,7 +154,7 @@ namespace SE.Runtime.Military
                 else if (incoming.TryGetValue(u.Id, out var inc) && time - inc.time < 3f && inc.shooter > 0)
                 {
                     if (store.SlotOf.TryGetValue(inc.shooter, out int ss) && ss < px.Length) { hasFrom = true; from = new float2(px[ss], pz[ss]); }
-                    if (flameAt.TryGetValue(inc.shooter, out float fa) && time - fa < 1.5f) variant = 2;
+                    if (flameAt.TryGetValue(inc.shooter, out float fa) && time - fa < (BurnDeathOn ? 3.5f : 1.5f)) variant = 2;   // fb/firelook: a squad's man lost in the seconds after a flamer hit burns
                 }
                 int full = Math.Max(1, Math.Min(MaxFigures, (int)menMax[s]));
                 before = Math.Min(before, full);
@@ -199,7 +201,7 @@ namespace SE.Runtime.Military
                 float a = Trait(id * 13 + f, 42) * Tau, r = .03f + .08f * Trait(id * 13 + f, 43);
                 x = squad.x + math.sin(a) * r; z = squad.z + math.cos(a) * r;
             }
-            var torso = ManTorso(torsoOf[s], s < menEquip.Length ? menEquip[s] : 0, f);
+            var torso = ManTorso(torsoOf[s], s < menEquip.Length ? menEquip[s] : 0, f, false, Math.Max(1, Math.Min(MaxFigures, (int)menMax[s])));   // fb/firelook: the spread flame men
             AddBody(new float3(x, 0, z), head, fromFrame, stance, variant, hasFrom, from, at, epoch, torso, owner, id, f);
         }
 
@@ -218,6 +220,7 @@ namespace SE.Runtime.Military
                 Team = lastCivColor != null ? HelmetPaint(lastCivColor(owner).xyz) * .85f : new float3(.6f, .6f, .58f),
                 CachedAt = int.MinValue, Y = point.y,
             };
+            BurnSetup(ref casualties[serial % CasualtyCapacity], seed);   // fb/firelook: the burning deaths
         }
 
         /// <summary>
@@ -319,12 +322,15 @@ namespace SE.Runtime.Military
                 float life = time - c.At;
                 if (life > lifetime || life < -1f) continue;
                 if (thin > 0f && c.Seed < thin) continue;
-                float dx = world.Grid.DxWrap(focus.x, c.Point.x), dz = c.Point.z - focus.z;
+                // fb/firelook: a burning runner is drawn where his run has carried him (UnitRenderer.BurnDeath.cs)
+                var bodyAt = c.Point;
+                if (c.Burn == BurnRunner) { var off = BurnTravel(c, life * c.Rate, out _); bodyAt.x += off.x; bodyAt.z += off.y; }
+                float dx = world.Grid.DxWrap(focus.x, bodyAt.x), dz = bodyAt.z - focus.z;
                 if (dx * dx + dz * dz > reach2) continue;
                 float drawX = focus.x + dx;
                 if (cull && c.CachedAt != int.MinValue)
                 {
-                    var wp = new Vector3(drawX, c.Y, -c.Point.z);
+                    var wp = new Vector3(drawX, c.Y, -bodyAt.z);
                     bool inView = true;
                     for (int k = 0; k < 6 && inView; k++) inView = viewPlanes[k].GetDistanceToPoint(wp) > -.4f;
                     if (!inView) continue;
@@ -338,14 +344,23 @@ namespace SE.Runtime.Military
                 if (rig == null || soldiers[role] == null) { DrawProcedural(ref c, world, life, sink, scale); continue; }
                 var clip = (SoldierRig.Clip)c.Clip;
                 float age = life * c.Rate, dur = rig.Duration(clip);
-                bool settled = age > dur + .05f, still = age > dur + 2.05f && sink <= 0f;
+                // fb/firelook: a burning death's own pose, timing and char (UnitRenderer.BurnDeath.cs)
+                bool burning = c.Burn != BurnNone;
+                float bFacing = 0f, bDown = 0f, bA = 0f, bB = 0f, bW = 0f; bool bUpper = false;
+                if (burning)
+                {
+                    var bp = c.Point;
+                    BurnPose(ref c, rig, age, ref bp, out bFacing, out bDown, out bA, out bB, out bW, out bUpper, out float settleAge);
+                    dur = settleAge;
+                }
+                bool settled = age > dur + .05f, still = age > dur + 2.05f && sink <= 0f && (!burning || life > BurnCharSeconds + .5f);
                 // fb/lateperf (2026-12-27): a body at rest lies flat, its shadow hidden under itself, so it goes to the batch's
                 // no-shadow half: late game the thousands of bodies drew again into every shadow cascade (the units' share
                 // of the triangles grew tenfold over a long match)
                 bodyAtRest = settled && !PerfFlags.LegacyBodyShadows;
                 if (still && c.InstOk && c.InstX == drawX && ((frameNo + c.Serial) & 127) != 0)
                 {
-                    figureTeam = c.Team;
+                    figureTeam = c.Burn != BurnNone ? Charred(c.Team, BurnChar(life)) : c.Team;   // fb/firelook
                     if (tactical) PlaceRigged(role, c.Inst, c.InstPos, c.Rot, new float3(scale, scale * c.Scale, scale), c.InstFrame, 0f, 0f, false);
                     else (bodyAtRest ? soldiers[role].FarHalf() : soldiers[role]).Add(c.Inst);
                     continue;
@@ -355,16 +370,16 @@ namespace SE.Runtime.Military
                 if (settled && c.CachedAt != int.MinValue && ((frameNo + c.Serial) & 127) != 0) { bodyRot = c.Rot; y = c.Y; }
                 else
                 {
-                    float facing = TurnTo(c.From, c.Facing, Mathf.SmoothStep(0f, 1f, age / .3f));
+                    float facing = burning ? bFacing : TurnTo(c.From, c.Facing, Mathf.SmoothStep(0f, 1f, age / .3f));
                     // lying along the slope as he goes down (UnitRenderer.Posture.cs LieCore; prone-fix 2026-12-13)
-                    float down = LegacyPosture ? 0f : Mathf.SmoothStep(0, 1, age / Mathf.Max(.1f, dur * .7f));
-                    bodyRot = LieOnSurface(view, n, c.Point.x, c.Point.z, facing, scale, down, out y);
+                    float down = LegacyPosture ? 0f : burning ? bDown : Mathf.SmoothStep(0, 1, age / Mathf.Max(.1f, dur * .7f));
+                    bodyRot = LieOnSurface(view, n, bodyAt.x, bodyAt.z, facing, scale, down, out y);
                     if (settled) { c.Rot = bodyRot; c.CachedAt = frameNo; }
                     c.Y = y;   // also the cull point
                 }
                 // settled a little into soft ground, then down out of sight at the end
                 float bed = Mathf.SmoothStep(0f, 1f, (age - dur) / 2f) * .0018f;
-                var at = MapSpace.W(new float3(drawX, y - bed - sink * .045f, c.Point.z));
+                var at = MapSpace.W(new float3(drawX, y - bed - sink * .045f, bodyAt.z));
                 var scale3 = new float3(scale, scale * c.Scale, scale);
                 float frameA, frameB = 0f, weight = 0f;
                 bool upper = false;
@@ -376,14 +391,17 @@ namespace SE.Runtime.Military
                     // held the standing aim: a kneeling or prone man's torso rose to standing height for the beat)
                     frameB = PerfFlags.OffInfantryAnim ? rig.Frame(SoldierRig.Clip.Flinch, life + 1f) : rig.Frame(rig.FlinchFor(frameA), FlinchLength + life); weight = .8f; upper = true;
                 }
+                else if (burning) { frameA = bA; frameB = bB; weight = bW; upper = bUpper; }
                 else
                 {
                     frameA = rig.Frame(clip, age);
                     if (c.FromFrame >= 0f && age < .2f) { frameB = c.FromFrame; float w = 1f - age / .2f; weight = w * w * (3f - 2f * w); }
                 }
-                var fallen = InstanceData.TRS(at, bodyRot, scale3, SoldierRig.Blend(c.Color.xyz, frameA, frameB, weight, upper));
+                float charK = burning ? BurnChar(life) : 0f;
+                if (burning) BurnFlames(c, new float3(drawX, y, bodyAt.z), life, settled ? 1f : bDown, bFacing, distance);
+                var fallen = InstanceData.TRS(at, bodyRot, scale3, SoldierRig.Blend(burning ? Charred(c.Color.xyz, charK) : c.Color.xyz, frameA, frameB, weight, upper));
                 if (still && settled) { c.Inst = fallen; c.InstPos = at; c.InstFrame = frameA; c.InstX = drawX; c.InstOk = true; }
-                figureTeam = c.Team;
+                figureTeam = burning ? Charred(c.Team, charK) : c.Team;
                 if (tactical) PlaceRigged(role, fallen, at, bodyRot, scale3, frameA, frameB, weight, upper);
                 else (bodyAtRest ? soldiers[role].FarHalf() : soldiers[role]).Add(fallen);   // operational zoom: the body alone (the team gear is a pixel there)
             }

@@ -26,7 +26,7 @@ namespace SE.Runtime.Landscape
         bool[] charListed = new bool[0];
         float charClock;
         /// <summary>Seconds a full blaze takes to char a hex's standing trees black (the server's fuel lasts ~60-150 s).</summary>
-        public const float CharSeconds = 30f;
+        public const float CharSeconds = 45f;   // fb/firelook: 30; a tree's crown fire now lasts its char window (EffectsRenderer.ForestBodies), as long as the front takes to reach the next hex
         /// <summary>visfix 2026-12-19: seconds a burnt-out hex smoulders, and its glow (in g) when the fire has just gone out.</summary>
         public const float SmoulderSeconds = 150f, SmoulderGlow = 0f;   // user 2026-12-19: smouldering ash glowed like lava; it is dark ash now (wisps and rare glints are particles)
         float[] smoulder = new float[0];
@@ -77,7 +77,7 @@ namespace SE.Runtime.Landscape
                 urbanRev = bfRev = wxRev = -1;
                 resized = true;
             }
-            TickChar(Time.deltaTime);
+            TickChar(Time.deltaTime * SimRate);
             if (urbanRev == urbanRevision && bfRev == bfRevision && wxRev == wxRevision) return false;
             bool bfChanged = bfRev != bfRevision;
             urbanRev = urbanRevision; bfRev = bfRevision; wxRev = wxRevision;
@@ -161,7 +161,18 @@ namespace SE.Runtime.Landscape
         }
 
         /// <summary>g of the fire texture: the blaze, or the glow of smouldering ash.</summary>
-        byte FireGlow(int t) => (byte)(Mathf.Max(blaze[t], smoulder[t] * SmoulderGlow) * 255);
+        byte FireGlow(int t) => (byte)(Mathf.Max(blaze[t], smoulder[t] * (PerfFlags.OffBurnFront ? SmoulderGlow : 0f)) * 255);
+        /// <summary>fb/firelook: a weak smoulder value in g (below any blaze's third) that the terrain draws only as a few
+        /// dim spots breathing in fresh ash (Terrain.shader burn front), never as the glowing sheet the user disliked.</summary>
+        const float SmoulderSpots = .12f;
+
+        /// <summary>fb/firelook: how charred the hex's standing trees are, 0..1 (a of the fire texture): the crown fires burn
+        /// through its window and die as it fills.</summary>
+        public float CharAt(int tile) => tile >= 0 && tile < charT.Length ? charT[tile] : 0f;
+        /// <summary>fb/firelook: the game's rate (0 paused, 2 at 2x): the trees char on the game's clock, as their flames burn.</summary>
+        public float SimRate = 1f;
+        /// <summary>fb/firelook: a hex's ash 0..1 (1 burnt out, .55 / .2 later stages, .35+ burning; 0 unburnt).</summary>
+        public float AshAt(int tile) => tile >= 0 && tile < ash.Length ? ash[tile] : 0f;
 
         /// <summary>Is the hex burning (as last drawn)? For effects that react to the fire.</summary>
         public float BlazeAt(int tile) => tile >= 0 && tile < blaze.Length ? blaze[tile] : 0f;

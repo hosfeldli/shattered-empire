@@ -197,6 +197,7 @@ namespace SE.Runtime.App
             units.IsOwn = owner => owner == session.CivId;   // 0.8.1 friendly rings: yours vs allies
             units.Trees = terrain;   // men step round tree trunks (motion pass 3, UnitRenderer.Formation.cs)
             fx = new EffectsRenderer();
+            units.BurningBody = fx.BurningMan;   // fb/firelook: the flames on a man dying burning (UnitRenderer.BurnDeath.cs)
             wildlife = new Wildlife();
             fx.Blast += wildlife.Disturb;
             fx.Blast += SE.Runtime.Rendering.TreeInteraction.Blast;   // fb/treelook: trees lean from the shock front
@@ -971,6 +972,7 @@ namespace SE.Runtime.App
             Mark(0, ref tq);
             fog.Update(world);
             relief.Update(world);
+            ground.SimRate = phase == Phase.Playing ? session.Paused ? 0 : session.PlayRate : 1;   // fb/firelook: the char on the game's clock
             if (ground.Update(world, session.Battlefield, session.BattlefieldRevision, session.Weather, session.WeatherRevision, world.UrbanRevision))
             {
                 for (int i = 0; i < world.Grid.N; i++) if (ground.IsWasteland(i)) terrain.SetWasteland(i, true);   // its own bit: city recomposes no longer clear it (perf pass 2)
@@ -978,6 +980,7 @@ namespace SE.Runtime.App
             }
             fx.SetWildfire(session.Battlefield?.Burning, session.BattlefieldRevision, world.Grid);   // R1: the burning front (EffectsRenderer.Wildfire)
             fx.SetSmoulder(ground.SmoulderTiles, ground.SmoulderLevel, world.Grid);   // visfix: wisps and glints over ground that just burnt out
+            if (fx.HexChar == null) { fx.HexChar = ground.CharAt; fx.HexAsh = ground.AshAt; }   // fb/firelook: the crown fires' window, the burnt ground behind the front
             Mark(1, ref tq);
             var camMap = rts.MapPosition;
             if (world.Ready) SE.Runtime.Rendering.ViewPriority.Begin(rts.Cam, rts.Focus, rts.Distance, world.Grid.Period, world.Grid.Wrap, dt);   // R37/R41: build what the view will show first
@@ -1669,7 +1672,8 @@ namespace SE.Runtime.App
                         // or a fallen section (fb/trailer2)
                         float lift = b.WallRadius > 0f ? .015f : .12f;
                         var p = b.HasPosition ? new float3(b.X, world.GroundHeight(b.X, b.Z) + lift, b.Z) : TileCentre(b.Tile, lift);
-                        if (Near(p, reach)) fx.Fire(p + Jitter(0.25f), 0.35f);
+                        // fb/firelook: in stages by its damage, over its footprint (EffectsRenderer.BuildingFire.cs)
+                        if (Near(p, reach)) { if (b.WallRadius > 0f) fx.Fire(p + Jitter(0.25f), 0.35f); else fx.BuildingFire(p, EffectsRenderer.BuildingRadius(b.Type, .3f), SE.Core.World.StructureStore.DamageBand(b.Hp), b.Id, b.HasPosition ? b.Type : null, b.HasYaw ? b.Yaw : 0f); }
                         continue;
                     }
                     // working industry breathes: soot from stacks, steam from cooling towers

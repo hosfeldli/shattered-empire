@@ -68,6 +68,25 @@ Shader "SE/Billboard"
             float4 _SE_FxLimits;        // x the largest screen height fraction a smoke puff may cover; y 1 = lit smoke with self-shadow
             float _SE_FlameLook;        // fb/flames: 1 layered flames (turbulent flipbook, cooling sooty tips, billowing ribbons); 0 the old look (-perf-off flames)
             float _DstBlend;            // the material's blend: 1 (One) additive, 10 (OneMinusSrcAlpha) alpha blended
+            // fb/firelook (2026-12-29): x 1 = the fire graded for ACES (a near-LDR body, HDR only in the additive core, white only
+            // at the root), y the fire's emissive scale for the time of day (Atmosphere: night exposure no longer blows fires
+            // out), z 1 = the flame flipbook blended along its motion vectors (_SE_FlameFlow), w 1 = smoke lit from below by the
+            // fire under it (a negative heat on a smoke particle). All 0 when unset: the look before.
+            float4 _SE_FireGrade;
+            // the flipbook's optical flow (tools/blender/build_flame_flow.py): per frame, where each texel moves by the next
+            // frame (rg = .5 + d / (2 * range), frame-uv units), the same 8 x 8 layout as the atlas
+            TEXTURE2D(_SE_FlameFlow); SAMPLER(sampler_SE_FlameFlow);
+            #define SE_FLOW_RANGE .16
+            float4 _SE_FlameProc;       // fb/firelook: x 1 procedural flame tongues (default), 0 the flipbook
+            // the graded blackbody ramp (sRGB-ish, linearised at the end): deep red at the thin cool edges, orange through the
+            // body, yellow where it is thick, near-white only at the hot root (root 1 there, 0 from ~60% up the tongue)
+            half3 SE_FireRamp(float heat, float root)
+            {
+                half3 c = lerp(half3(.30h, .03h, .005h), half3(.90h, .25h, .03h), (half)saturate(heat * 2.0));
+                c = lerp(c, half3(1, .52h, .11h), (half)saturate(heat * 2.2 - .85));
+                c = lerp(c, half3(1, .80h, .48h), (half)(saturate(heat * 3.0 - 1.95) * root));
+                return c;
+            }
 
             // Displacement and velocity under drag k and constant acceleration a over time t (exact for v' = a - k v).
             void SE_DragMotion(float3 v0, float3 a, float k, float t, out float3 offset, out float3 vel)
@@ -254,7 +273,7 @@ Shader "SE/Billboard"
                     // visfix 2026-12-19: a flipbook tongue is 1.35 tall (its own frames carry the shape; at 1.7 close-up tongues
                     // stretched into columns)
                     // flame2: the simulated flipbook's frames are 1 : 2, so its tongue is .7 wide and 1.4 tall
-                    if (kind > 0.5) q = p.shape.y > .5 ? float2(v.positionOS.x * .7, (v.positionOS.y + .5) * 1.4) * p.position.w
+                    if (kind > 0.5) q = p.shape.y > .5 || _SE_FlameProc.x > .5 ? float2(v.positionOS.x * .7, (v.positionOS.y + .5) * 1.4) * p.position.w
                                                        : float2(v.positionOS.x * .72, (v.positionOS.y + .5) * 1.7) * p.position.w;   // battle feel: fuller (was .52 x 2.15, candle cones)
                     // a flipbook tongue right in front of the lens shrinks (at the closest zoom it filled the frame as a column)
                     if (kind > 0.5 && p.shape.y > .5) q *= .45 + .55 * saturate(distance(centre, _WorldSpaceCameraPos) / 3.0);
@@ -273,6 +292,8 @@ Shader "SE/Billboard"
                         o.blast.w = p.position.w;
                     }
                     world = centre + right * q.x + up * q.y;
+                    // fb/firelook: the wind across the view leans a procedural tongue (blast.x; unused by flames)
+                    if (kind > 0.5 && kind < 1.5) o.blast.x = clamp(dot(float3(_SE_Wind.x, 0, _SE_Wind.y), right), -1, 1) * saturate(_SE_Wind.z * .6 + .2);
                 }
                 o.positionWS = world;
                 o.positionCS = TransformWorldToHClip(world);
@@ -292,6 +313,77 @@ Shader "SE/Billboard"
                 return lerp(lerp(hash(i), hash(i + float2(1, 0)), u.x), lerp(hash(i + float2(0, 1)), hash(i + float2(1, 1)), u.x), u.y);
             }
             float fbm(float2 p) { return noise(p) * 0.55 + noise(p * 2.1) * 0.3 + noise(p * 4.3) * 0.15; }
+
+            // ---------------------------------------------------------------- fb/firelook (2026-12-29) procedural flame: begin
+            // User: "the flames are just looking worse and worse, is there any way to use the shader implementation?" Every
+            // flame tongue (wildfire, buildings, wrecks, burning men, napalm, the flamer's landing fire) is drawn from noise
+            // here instead of the baked flipbook (_SE_FlameProc.x; -perf-off flameproc: the flipbook). Per tongue (its seed):
+            //   * a turbulence field rising faster than the flame warps a second, finer FBM (domain warping), so the body
+            //     boils and curls instead of sliding;
+            //   * a teardrop (a broad rounded root tapering to a point) leaned by the wind and a slow sway, more at its tip;
+            //   * the noise erodes the teardrop harder the higher it goes, so the edges are ragged and the tips tear off into
+            //     separate licks that rise and vanish (no card edge, no repeating loop);
+            //   * heat from the eroded density, hottest low in the core and cooling with height: the blackbody ramp
+            //     (SE_FireRamp: deep red edges, orange, yellow core, near-white only at the very root).
+            // Speed, scale and sway differ per seed so no two tongues match. Returns x heat, y coverage, z hot air.
+            float SE_PHash(float2 p)
+            {
+                float3 p3 = frac(float3(p.xyx) * .1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return frac((p3.x + p3.y) * p3.z);
+            }
+            float SE_PNoise(float2 p)
+            {
+                float2 i = floor(p), f = frac(p);
+                float2 u = f * f * (3 - 2 * f);
+                return lerp(lerp(SE_PHash(i), SE_PHash(i + float2(1, 0)), u.x), lerp(SE_PHash(i + float2(0, 1)), SE_PHash(i + float2(1, 1)), u.x), u.y);
+            }
+            float SE_PFbm(float2 p) { return SE_PNoise(p) * .5 + SE_PNoise(p * 2.03 + 1.7) * .3 + SE_PNoise(p * 4.01 - 3.1) * .2; }
+            float3 SE_ProcFlame(float2 uv, float seed, float lean)
+            {
+                float t = fmod(_Time.y, 900.0) * .45;   // small arguments keep the hash exact (a long match made it blocky); fb/firelook: slower (the user: "flames don't move that fast")
+                float sp = 1.35 + frac(seed * .13) * .8;                  // its rise
+                float sc = .85 + frac(seed * .71) * .35;                  // its grain
+                float y = uv.y * 1.28;   // the tongue ends well below the card's top
+                float sway = (SE_PNoise(float2(seed * 3.1, t * .7 + uv.y * .9)) - .5) * .3 + lean * .3;
+                float x = uv.x - .5 - sway * uv.y * uv.y;
+                // the turbulence (domain warp) is shared by the slices below
+                float2 p0 = float2(x * 4.6, y * 2.6) * sc + seed * 7.13;
+                float2 w = float2(SE_PFbm(p0 * .9 + float2(0, -t * sp * 1.6)), SE_PFbm(p0 * .9 + float2(5.2, -t * sp * 1.6 + 3.7))) - .5;
+                // user: "their fire still looks like flat sprites". The tongue is a volume, not a picture on the card: a soft
+                // cylinder of fire fixed in the world, sliced along the view (three slices, front to back; one on the lower
+                // tiers). Each slice reads the flame's noise at its own depth from a world-fixed field (two noise planes
+                // crossing at right angles, in the world's horizontal frame), so as the camera orbits the silhouette changes
+                // and the slices slide past each other (parallax) instead of the card turning rigidly with the view; the
+                // radius from the flame's axis gives it a thick, hot core and density falling off toward its silhouette.
+                float2 rgt = normalize(UNITY_MATRIX_V[0].xz + float2(1e-5, 0)), fwd = float2(-rgt.y, rgt.x);
+                float sig = .26 * (1 - .75 * y * y) * (.7 + .3 * smoothstep(0, .3, y)) + .02;
+                float xw = x + w.x * .6 * y;
+                int slices = _SE_FlameProc.y > 1.5 ? 3 : 1;
+                float trans = 1, heatSum = 0, cover = 0;
+                [loop] for (int k = 0; k < slices; k++)
+                {
+                    float d = slices == 1 ? 0 : (k - 1) * .2;
+                    float2 r = rgt * xw + fwd * d;   // the sample's world-horizontal offset from the flame's axis
+                    float2 pa = float2(r.x * 4.6, y * 2.6) * sc + seed * 7.13, pb = float2(r.y * 4.6, y * 2.6) * sc + seed * 3.71;
+                    float n = .5 * (SE_PFbm(pa * 1.7 + w * 1.9 + float2(0, -t * sp * 2.1)) + SE_PFbm(pb * 1.7 + w * 1.9 + float2(3.3, -t * sp * 2.1)));
+                    n = n * .8 + SE_PNoise(p0 * 5.1 + w * 2.3 + float2(k * 1.7, -t * sp * 3.4)) * .2;
+                    n = .5 + (n - .5) * 1.35;   // the average of two planes is flatter than one: its contrast restored
+                    float rad = sqrt(xw * xw + d * d) / sig;
+                    float shape = exp(-rad * rad) * smoothstep(0, .18, y + (n - .5) * .08);
+                    // erosion: the noise eats more the higher it goes, so the edges tear and the top breaks into licks
+                    float dens = saturate((shape * 1.2 - y * 1.15 + (n - .5) * (.75 + 1.1 * y)) * 2.0);
+                    // heat: from the eroded density, cooling with height, the noise's lobes hotter than its troughs
+                    float h = saturate(dens * .92 * (1 - .5 * y) * (.45 + .9 * n) + shape * shape * shape * saturate(1 - y * 2.2) * .38);
+                    // no cold, dark-red wisps standing above the fire: what has cooled has gone
+                    float c = smoothstep(0, .6, dens) * smoothstep(.05, .25, h) * (slices == 1 ? 1 : .6);
+                    heatSum += h * c * trans; cover += c * trans; trans *= 1 - c;
+                }
+                // where the slices overlap (the core) the flame is thicker and hotter; thin at its silhouette
+                float heat = saturate(heatSum / max(cover, 1e-3) * (.82 + .35 * cover));
+                return float3(heat, saturate(cover), 0);
+            }
+            // ---------------------------------------------------------------- fb/firelook procedural flame: end
 
             // explosions lane: one frame of the blast flipbooks (frame k at column k % 8, row k / 8 from the top of the image)
             float2 BlastUV(float frame, float2 uv) { return (float2(fmod(frame, 8), 7 - floor(frame / 8)) + uv) / 8; }
@@ -318,6 +410,10 @@ Shader "SE/Billboard"
                 smoke = SE_SmokeNight(smoke, i.color.rgb, (half)pow(saturate(1 - s.a), 1.5h));
                 // the fire: the heat atlas scaled by the particle's remaining heat (it cools over its life)
                 half heat = (half)i.shape.w;
+                // fb/firelook: fire smoke glowing from below (a negative heat: the fire under it lights its belly, warm and
+                // strongest low in the sprite and where the billow is thick); it carries no fire of its own
+                half under = (half)(_SE_FireGrade.w > .5 && heat < 0 ? -heat : 0);
+                heat = max(heat, 0);
                 // the smoke bake's light and shade carry the billows: the fire glows through them unevenly, brightest in the
                 // thick, lit lobes (a uniform glow read as a flat cut-out)
                 half detail = saturate(avg * 1.6h);
@@ -330,6 +426,11 @@ Shader "SE/Billboard"
                 fire = lerp(fire, half3(1, .93h, .72h), saturate(e * 2.6h - 1.7h));
                 half glow = saturate(e * 2.6h);
                 half3 rgb = lerp(SRGBToLinear(saturate(smoke)), SRGBToLinear(fire) * (1 + heat * .5h) * (.55h + .6h * detail), glow);
+                if (under > 0)
+                {
+                    half low = (half)pow(saturate(1 - i.uv.y * 1.25), 1.6);
+                    rgb += half3(1, .34h, .07h) * (under * low * (.35h + .65h * saturate(avg * 1.4h)) * (half)max(_SE_FireGrade.y, .2) * .9h);
+                }
                 // thin edges thinner (the 64-voxel sim's coverage ends in a hard rim), and a soft foot on the frame's cut
                 half a = pow(saturate(max(s.a, glow * .85h)), 1.35h) * i.color.a * smoothstep(0, .07, i.uv.y);
                 // a playing fireball past its first dome: its narrow burning stem thins out (a mushroom read as a warhead, and
@@ -360,7 +461,10 @@ Shader "SE/Billboard"
                 float t = _Time.y;
                 half3 color;
                 half a;
-                if (i.kind > 0.5 && i.kind < 1.5 && i.shape.y > .5)
+                float fireRoot = -1;   // fb/firelook: >= 0 on a graded fire fragment (1 at the tongue's root)
+                float3 procCol = -1;   // fb/firelook: >= 0 on a procedural tongue (its linear colour)
+                bool procFlame = _SE_FlameProc.x > .5;   // fb/firelook: every tongue procedural (the flipbook branch's foot, soot and soft depth kept)
+                if (i.kind > 0.5 && i.kind < 1.5 && (i.shape.y > .5 || procFlame))
                 {
                     // R6 flipbook flame: two neighbouring frames of the baked 8 x 8 loop blended, each particle at its own
                     // rate and phase; the same heat ramp as the procedural tongue, a soft root glow, soft against the ground
@@ -382,16 +486,43 @@ Shader "SE/Billboard"
                         uv = clamp(uv + bend * float2(.15, .07) * i.uv.y, .005, .995);
                     }
                     if (frac(i.shape.z * .173) > .5) uv.x = 1 - uv.x;
-                    half4 s0 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (float2(fmod(f0, 8), floor(f0 / 8)) + uv) / 8);
-                    half4 s1 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (float2(fmod(f1, 8), floor(f1 / 8)) + uv) / 8);
-                    half4 fs = lerp(s0, s1, (half)fb);
+                    float2 cell0 = float2(fmod(f0, 8), floor(f0 / 8)), cell1 = float2(fmod(f1, 8), floor(f1 / 8));
+                    float2 uv0 = uv, uv1 = uv;
+                    // fb/firelook: blended along the motion vectors instead of a crossfade (the cross-dissolve read as a
+                    // strobing double image at 16-26 frames a second): frame f0 carried forward by fb of its flow, f1 pulled
+                    // back by the rest. The flow is in frame space, which is where uv already is (mirrored or not).
+                    if (_SE_FireGrade.z > .5 && !procFlame)
+                    {
+                        float2 dv = ((float2)SAMPLE_TEXTURE2D(_SE_FlameFlow, sampler_SE_FlameFlow, (cell0 + uv) / 8).rg - .5) * (2 * SE_FLOW_RANGE);
+                        uv0 = clamp(uv - dv * fb, .005, .995);
+                        uv1 = clamp(uv + dv * (1 - fb), .005, .995);
+                    }
+                    half4 fs;
+                    if (procFlame) { float3 pf = SE_ProcFlame(i.uv, i.shape.z, i.blast.x); fs = half4((half)pf.x, (half)pf.z, 0, (half)pf.y); }   // fb/firelook
+                    else
+                    {
+                    half4 s0 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (cell0 + uv0) / 8);
+                    half4 s1 = SAMPLE_TEXTURE2D(_SE_FlameAtlas, sampler_SE_FlameAtlas, (cell1 + uv1) / 8);
+                    fs = lerp(s0, s1, (half)fb);
+                    }
                     float heat = saturate(fs.r * (1.05 + i.shape.w * .25));   // a2 shots: the bodies read dim and see-through
                     // fb/flames: hot at the root, cooling toward the tips, and a fast flicker per tongue
                     if (look) heat = saturate(heat * lerp(1.12, .8, saturate(i.uv.y * 1.1)) * (.9 + .1 * sin(t * 23.0 + i.shape.z * 5.0)));
+                    if (_SE_FireGrade.x > .5)
+                    {
+                        fireRoot = saturate(1 - i.uv.y * 1.65);
+                        color = SE_FireRamp(heat, fireRoot) * lerp(i.color.rgb, 1, .35) * (.92 + .15 * heat);
+                    }
+                    else
+                    {
                     color = lerp(half3(.30, .025, .004), half3(.95, .26, .025), saturate(heat * 2.2));
                     color = lerp(color, half3(1, .58, .12), saturate(heat * 2.4 - .7));
                     color = lerp(color, half3(1, .9, .62), saturate(heat * 2.6 - 1.75));
                     color *= i.color.rgb * (.9 + .35 * heat);
+                    }
+                    // fb/firelook: the procedural tongue's colour is a luminous blackbody of its heat, in linear light (1.5h, 1.5h^3,
+                    // h^6: deep red at the torn edges, orange, a yellow-white core), tinted a little by the particle
+                    if (procFlame) procCol = float3(1.5 * heat, 1.5 * heat * heat * heat, pow(heat, 6)) * lerp(i.color.rgb, 1, .6) * .85;
                     // the hot air: a faint halo only right around the tongue (never a glow disc on the ground)
                     half halo = fs.g * (1 - fs.a) * .22;
                     color = lerp(color, half3(1, .4, .08) * i.color.rgb, saturate(halo * 2));
@@ -402,6 +533,7 @@ Shader "SE/Billboard"
                         // (the additive core carries the glow)
                         half soot = (half)(saturate((i.uv.y - .6) * 2.2) * saturate(1 - heat * 2.6));
                         color = lerp(color, half3(.07h, .05h, .04h), soot * .6h);
+                        if (procFlame) procCol = lerp(procCol, float3(.006, .004, .003), soot * .6);   // fb/firelook
                         a = saturate(fs.a * 1.35) * i.color.a * (1 - .25 * soot);
                     }
                     // fb/polishfx (jank 3): no straight card edges. The tongue's foot and sides fade over a ragged edge (the
@@ -445,6 +577,7 @@ Shader "SE/Billboard"
                     color = lerp(half3(1, .45, .08), color, saturate(body * 3));
                     a = saturate(body + glow * glow) * i.color.a;
                     color *= i.color.rgb;
+                    if (_SE_FireGrade.x > .5) fireRoot = saturate(1 - uv.y * 1.65);
                 }
                 else if (i.kind > 1.5 && i.kind < 2.5)
                 {
@@ -478,11 +611,23 @@ Shader "SE/Billboard"
                         body = (1 - smoothstep(.3, 1.0, r)) * smoothstep(.05, .35, fine + (1 - abs(d.x)) * .5);
                     }
                     float ends = smoothstep(-1.0, -.55, d.y) * (1 - smoothstep(.55, 1.0, d.y));
+                    if (_SE_FireGrade.x > .5) ends *= 1 - smoothstep(.62, .97, abs(d.x));   // fb/firelook: no straight card edge along the stream
                     a = body * ends * i.color.a;
                     half hot = (half)saturate(.95 - r * 2.2);
                     color = lerp(i.color.rgb, half3(1.0h, .88h, .55h), hot * hot * .85h) * (1 + i.shape.w);
                     // the alpha-blended body's ragged outer fringe darkens toward soot (real fuel fire smokes at its edges)
                     if (_SE_FlameLook > .5 && _DstBlend > 5) color = lerp(color, half3(.16h, .07h, .03h), (half)(saturate((r - .5) * 2.2) * .55));
+                    if (_SE_FireGrade.x > .5) fireRoot = hot;
+                    if (procFlame)
+                    {
+                        // fb/firelook: the stream from the same procedural fire: a warped noise tears its sides into licks and
+                        // its colour is the blackbody ramp of its heat (the particle's colour still cools it down the jet)
+                        float wn = SE_PFbm(float2(d.x * 2.1 + i.shape.z * 3.0, d.y * 2.6 - fmod(t, 900.0) * 8.5));
+                        a *= smoothstep(.12, .45, body * 1.05 + (wn - .5) * .9);
+                        float ph = saturate(body * (1.12 - r * .75) * (.8 + wn * .45));
+                        color = SE_FireRamp(ph, hot) * lerp(i.color.rgb, 1, .45) * (1 + i.shape.w * .5);
+                        if (_DstBlend > 5) color = lerp(color, half3(.14h, .065h, .03h), (half)(saturate((r - .55) * 2.4) * .5));
+                    }
                 }
                 else if (i.kind > 2.5)
                 {
@@ -540,7 +685,15 @@ Shader "SE/Billboard"
                         a *= saturate((scene - here) / .07);
                     }
                 }
-                return half4(SE_MixFog(SRGBToLinear(saturate(color)) * (1 + min(i.shape.w, 2)), i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));   // fog lit toward the sun, as on the ground
+                float emis = 1 + min(i.shape.w, 2);
+                // fb/firelook: graded fire under ACES. The alpha-blended body stays near LDR (it is the flame's colour, not its
+                // light), the additive core keeps its HDR only toward the root (bloom from the base, orange tips), and the
+                // whole fire is held at one brightness through the day (_SE_FireGrade.y undoes the night exposure lift)
+                if (fireRoot >= 0)
+                    emis = (_DstBlend > 5 ? min(emis, 1.2) : 1 + min(i.shape.w, 1.6) * lerp(.35, 1, fireRoot)) * _SE_FireGrade.y;
+                // fb/firelook: a procedural tongue is already linear (the additive core pass adds a softer copy of it)
+                half3 outRgb = procCol.x >= 0 ? (half3)(procCol * (_DstBlend > 5 ? 1.0 : .75) * _SE_FireGrade.y) : SRGBToLinear(saturate(color)) * emis;
+                return half4(SE_MixFog(outRgb, i.fogCoord, SE_SunScatter(i.positionWS)), saturate(a));   // fog lit toward the sun, as on the ground
             }
             ENDHLSL
         }

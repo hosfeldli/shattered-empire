@@ -16,6 +16,7 @@ namespace SE.Runtime.Effects
     public sealed partial class EffectsRenderer
     {
         static readonly int FlameAtlasId = Shader.PropertyToID("_SE_FlameAtlas");
+        static readonly int FlameFlowId = Shader.PropertyToID("_SE_FlameFlow"), FlameProcId = Shader.PropertyToID("_SE_FlameProc");   // fb/firelook
         const int AtlasFrames = 8, AtlasFrame = 48;
         static Texture2D flameAtlas;
         /// <summary>While set, Flame particles emitted use the flipbook (stretch flag 8 in the particle record).</summary>
@@ -24,6 +25,9 @@ namespace SE.Runtime.Effects
         static void EnsureFlameAtlas()
         {
             if (flameAtlas != null) return;
+            // fb/firelook: the procedural flame tongues (Billboard.shader SE_ProcFlame) are the default; -perf-off flameproc draws
+            // the flipbook below
+            Shader.SetGlobalVector(FlameProcId, new Vector4(PerfFlags.OffFlameProc ? 0f : 1f, 3f, 0f, 0f));
             // flame2 (2026-12-20): the simulated fire flipbook (Resources/Textures/FlameAtlas.png, 8 x 8 frames of 128 x 256,
             // tools/blender/build_flame_flipbook.py); the procedural bake below stays the fallback
             var baked = Resources.Load<Texture2D>("Textures/FlameAtlas");
@@ -31,6 +35,15 @@ namespace SE.Runtime.Effects
             {
                 flameAtlas = baked;
                 Shader.SetGlobalTexture(FlameAtlasId, flameAtlas);
+                // fb/firelook: its optical flow (tools/blender/build_flame_flow.py) for the motion-vector blend; without it the
+                // shader's flow sample reads a linear mid grey (no motion) and the blend is the old crossfade
+                var flow = Resources.Load<Texture2D>("Textures/FlameFlow");
+                if (flow == null)
+                {
+                    flow = new Texture2D(1, 1, TextureFormat.RGBA32, false, true) { name = "SE flame flow (none)" };
+                    flow.SetPixel(0, 0, new Color32(128, 128, 0, 255)); flow.Apply(false, true);
+                }
+                Shader.SetGlobalTexture(FlameFlowId, flow);
                 return;
             }
             int size = AtlasFrames * AtlasFrame;
@@ -78,6 +91,7 @@ namespace SE.Runtime.Effects
         /// <summary>Emit a flipbook flame tongue (map units; same parameters as a Flame-kind Emit).</summary>
         void EmitFlipbook(float3 mapPos, float3 mapVel, float size, float grow, float life, float3 c0, float3 c1, float alpha, float heat, float drag, float rise)
         {
+            if (TonguesOn) { EmitTongue(mapPos, mapVel, size, grow, life, alpha, heat, drag, rise, false); return; }   // fb/firelook: a 3D tongue (FlameTongues.cs)
             EnsureFlameAtlas();
             emitFlipbook = true;
             Emit(mapPos, mapVel, size, grow, life, c0, c1, alpha, true, heat, drag, rise, Flame);
@@ -89,6 +103,7 @@ namespace SE.Runtime.Effects
         /// (Billboard.shader, _SE_FlameLook).</summary>
         void EmitFlipbookBody(float3 mapPos, float3 mapVel, float size, float grow, float life, float3 c0, float3 c1, float alpha, float heat, float drag, float rise)
         {
+            if (TonguesOn) { EmitTongue(mapPos, mapVel, size, grow, life, alpha, heat, drag, rise, true); return; }   // fb/firelook
             EnsureFlameAtlas();
             emitFlipbook = true;
             Emit(mapPos, mapVel, size, grow, life, c0, c1, alpha, false, heat, drag, rise, Flame);
