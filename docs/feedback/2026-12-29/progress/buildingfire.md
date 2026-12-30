@@ -40,6 +40,23 @@ flame tempo 1.5/sqrt(D), a closed root with no flat-cut base).
 | R7 | Night: each flaming window and roof breach adds a tight, strong light core to the fire light map just out from the wall (lights the facade and the street, falls off within a few tenths), up to 1.6x as the night darkens; the flames' emission unchanged | done | `EffectsRenderer.BurnSurface.cs` (`BuildingLight`, `SplatBuildingBurns`), `EffectsRenderer.FireLightMap.cs` (one line) |
 | R8 | Captures: 8 fps contact sheets and real-tempo orbits, day and night, for band 2, band 3, a collapse, a burning tank, the flamethrower and napalm; the scenario adds two made-to-last squads at the level-III flamethrower turret and raises a new doomed building after each fall | done | `server/sim/devBuildingFireScenario.js`, `GameBootstrap.FeedbackShots.cs`, `D:/Projects/se_scratch/fb/buildingfire_mkvid.sh` |
 
+### Rework 2 (night of 2026-12-29/30, the coordinator's review of the rework captures)
+
+Merged fb/firelook step 2 (`9ad1be86`, as `c93785d3`, firelook's side on `FireBody.shader` and `EffectsRenderer.FireBodies.cs`).
+The review: a roof flame "lies on the slope like a sticker", a "curtain" with a dead-straight foot behind the front roof,
+walls and roof "one even black", "almost no smoke over a building burning this hard"; after the merge, flames hovering
+beside a burning hull, hull flames leaning flat, buildings evenly black at night with little light round them.
+
+| # | Item | Status | Files |
+|---|------|--------|-------|
+| R9 | Roof holes: under the roof flames a ragged hole burned through the roof (its edge wandering .75-1.25 of its radius), near-black inside with the fire showing only in a few gaps, a thin broken rim of burning board ends, a charred margin, the tiles just round it lit by the fire (as light); kept once burned through; radius .04-.22 (a first version, glowing and lit out to 2.5 radii, read as an orange disc) | done | `SEBuildingBurn.hlsl` (`_SE_BldBurnC/D`, `SE_BldHole`), `InstancedLit.shader` (the char block), `EffectsRenderer.BurnSurface.cs` (`Breach`, `Breach2`), `EffectsRenderer.BuildingFire.cs` |
+| R10 | The roof-edge sheet only on an eave (where the roof holds one height along it; on a gable end it hung as a curtain with a straight foot), its foot just inside the edge and under the roof; the roof flames, sparks and column at the roof height of the model as it stands (per damage stage: `CityRenderer.RoofAt(type, stage, ...)`, a lightly damaged model's flames at most .1 under the intact roof) | done | `EffectsRenderer.BuildingFire.cs` (`RoofHeight`), `CityRenderer.BurnOpenings.cs` (staged roof grids) |
+| R11 | Uneven char: about half the surface chars even near the seat, in patches that thin out raggedly toward the burn's edge (no hard arc), heat-browned and rusted patches, pale grey ash on roofs and walls, the deepest soot near the seat | done | `InstancedLit.shader`, `SEBuildingBurn.hlsl` (`fade`) |
+| R12 | Smoke: dark billows off the roof flames' tips and the flaming windows, leaning off downwind and greying as they thin, under the column | done | `EffectsRenderer.BuildingFire.cs` (`BuildingSmoke`) |
+| R13 | Hulls and wrecks: a wreck burns from its own heading and type (`WarzoneRenderer.BurningWreckYaws/Types`; a guessed heading hung a flame beside the truck), narrower tongues, no ray-marched volume over the grille (its box cut the tongue with a straight side), a billowing black column lit only low (lit all its life it read as an orange beam), one spilt-fuel flamelet by a wreck | done | `EffectsRenderer.VehFx.cs`, `EffectsRenderer.Plumes.cs`, `WarzoneRenderer.cs`, `GameBootstrap.cs` (one loop) |
+| R14 | Night: a burning building's light on its walls and the street stronger and wider at night (the flames' emission unchanged), the roof round a breach lit less (it went a pale cream) | done | `EffectsRenderer.BurnSurface.cs`, `EffectsRenderer.BuildingFire.cs` |
+| R15 | Flamethrower: the stream's front and its torn pieces end in rounded, frayed tufts (a straight cut left a hard rectangle when a volley ended); napalm pools fuller (5 edge flames and 5 tongues near, was 4 and 3) | done | `Billboard.shader` (the flow mode, flag 8), `EffectsRenderer.FlameJet2.cs`, `EffectsRenderer.FlameGround.cs` |
+
 New switches: `bldinterior` (rooms and char speckle), `collapse2`, `flamejet2`, `napalm2`, `bldlight` (all under
 `buildingfire` too).
 

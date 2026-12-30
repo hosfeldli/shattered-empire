@@ -14,7 +14,7 @@ namespace SE.Runtime.Effects
     ///     wide, short and very sooty: a broken ring of low flame round its edge (longest and tallest downwind) and 1-3 narrow
     ///     tongues inside, one or two black columns; when it goes out it smoulders for 25 s.
     /// Their only light is the fire light map's (FlameSpot). At most <see cref="MaxGroundFires"/> at once, ticked ten times a
-    /// second; nothing allocates. Keys: 0x5C000000 and 16 per fire (a landing: its line 0-2, its small flames 4-7; a pool: tongues 0-2, its ring of edge flames 3-14, three apiece, then the smoulder 13-15). -perf-off flamejet2 / napalm2: as before.
+    /// second; nothing allocates. Keys: 0x5C000000 and 32 per fire (a landing: its line 0-2, its small flames 4-7; a pool: tongues 0-4, its ring of edge flames 5-19, three apiece, then the smoulder 24-26). -perf-off flamejet2 / napalm2: as before.
     /// </summary>
     public sealed partial class EffectsRenderer
     {
@@ -39,7 +39,7 @@ namespace SE.Runtime.Effects
             return old;
         }
 
-        int NewGroundFireKey() => 0x5C000000 ^ ((++groundFireSerial & 0xFFFFF) << 4);
+        int NewGroundFireKey() => 0x5C000000 ^ ((++groundFireSerial & 0x7FFFF) << 5);
 
         /// <summary>A jet's fuel landing at foot (map, on the ground), the jet's horizontal direction dir, the fan's length across it;
         /// it burns for hold more seconds. True when it is a new fire (not one renewed by the next volley).</summary>
@@ -152,7 +152,7 @@ namespace SE.Runtime.Effects
                 // a broken ring of low flame round its edge (a big fire's luminous wall round its base), leaning in over the pool, the
                 // downwind side the longest and tallest, bare gaps between; a few narrow tongues inside; one tongue far off
                 float wa = math.atan2(wd.z, wd.x);
-                int ring = lod == 0 ? 4 : lod == 1 ? 2 : 0;
+                int ring = lod == 0 ? 5 : lod == 1 ? 3 : 0;   // (rework7: four read as a few stray flames, not a pool)
                 for (int j = 0; j < ring; j++)
                 {
                     float a = wa + j * (6.283f / ring) + (Hash01(g.Key, 100 + j) - .5f) * (j == 0 ? .3f : 1f);
@@ -160,15 +160,15 @@ namespace SE.Runtime.Effects
                     var at = g.P + outw * rad * (.62f + .12f * Hash01(g.Key, 104 + j));
                     float len = rad * (j == 0 ? 1.1f : .55f + .3f * Hash01(g.Key, 108 + j));
                     float h = (j == 0 ? .14f + .08f * k : .08f + .06f * Hash01(g.Key, 112 + j) * k) * (.85f + .3f * Surge(g.Key, 116 + j));
-                    FlameLine(g.Key + 3 + j * 3, at, -outw, j == 0 ? len : math.min(len, .44f), h, k * (j == 0 ? 1f : .8f + .2f * Hash01(g.Key, 120 + j)), lod);
+                    FlameLine(g.Key + 5 + j * 3, at, -outw, j == 0 ? len : math.min(len, .44f), h, k * (j == 0 ? 1f : .8f + .2f * Hash01(g.Key, 120 + j)), lod);
                 }
-                int nf = lod == 0 ? 3 : lod == 1 ? 2 : 1;
+                int nf = lod == 0 ? 5 : lod == 1 ? 3 : 1;
                 for (int j = 0; j < nf; j++)
                 {
-                    float rr = lod == 2 ? 0f : rad * (.15f + .35f * Hash01(g.Key, 124 + j)), a = Hash01(g.Key, 128 + j) * 6.283f;
+                    float rr = lod == 2 ? 0f : rad * (.12f + .42f * Hash01(g.Key, 124 + j)), a = Hash01(g.Key, 128 + j) * 6.283f;
                     var at = new float3(g.P.x + math.cos(a) * rr, 0, g.P.z + math.sin(a) * rr);
                     at.y = GroundOr(at) - .01f;
-                    float w = (lod == 2 ? math.clamp(rad * .6f, .1f, .25f) : .03f + .025f * Hash01(g.Key, 132 + j));
+                    float w = (lod == 2 ? math.clamp(rad * .6f, .1f, .25f) : .04f + .03f * Hash01(g.Key, 132 + j));
                     float h = (.1f + .09f * Uneven(g.Key, 136 + j)) * (.6f + .4f * k) * (.8f + .35f * Surge(g.Key, 140 + j)) * (lod == 2 ? 1.3f : 1f);
                     PutFlame(g.Key + j, ElFlamelet, BodySeat, at, up, w, h, k * (.8f + .2f * Surge(g.Key, 144 + j)));
                 }
@@ -194,7 +194,7 @@ namespace SE.Runtime.Effects
                 float a = Hash01(g.Key, 200 + j) * 6.283f, d = rad * (.15f + .45f * Hash01(g.Key, 210 + j));
                 var at = new float3(g.P.x + math.cos(a) * d, 0, g.P.z + math.sin(a) * d);
                 at.y = GroundOr(at) + .004f;
-                KeepFlame(g.Key + 13 + j, BodySmoulder, at, .035f + .02f * Hash01(g.Key, 220 + j), .04f + .04f * s, math.saturate(.18f + .32f * s * (.6f + .4f * Surge(g.Key, 230 + j))));
+                KeepFlame(g.Key + 24 + j, BodySmoulder, at, .035f + .02f * Hash01(g.Key, 220 + j), .04f + .04f * s, math.saturate(.18f + .32f * s * (.6f + .4f * Surge(g.Key, 230 + j))));
             }
             if (R() < .08f * s) FireSmoke6(g.P + new float3(0, .04f, 0), Wind * .08f + new float3(0, .1f, 0), .025f, .1f, 3f, new float3(.32f), new float3(.5f), .2f * s, .45f, .04f, 0f, g.P.y);
             return false;

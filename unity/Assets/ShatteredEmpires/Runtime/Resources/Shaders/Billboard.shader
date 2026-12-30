@@ -634,8 +634,8 @@ Shader "SE/Billboard"
                         // tufts and the stream's end is a frayed billow, never a card's edge. (Every segment so: the stream
                         // beaded where the overlapping ends met.)
                         float endN = fbm(float2(d.x * 2.3 + 7.1, sFlow * 1.7 + 3.9));
-                        float e = abs(d.y) + d.x * d.x * .45 + (endN - .5) * .8;
-                        ends = (1 - smoothstep(.25, .9, e)) * (1 - smoothstep(.6, .95, abs(d.x)));
+                        float eR = abs(d.y) + d.x * d.x * .45 + (endN - .5) * .8;
+                        ends = (1 - smoothstep(.25, .9, eR)) * (1 - smoothstep(.6, .95, abs(d.x)));
                     }
                     a = body * ends * i.color.a;
                     half hot = (half)saturate(.95 - r * 2.2);
