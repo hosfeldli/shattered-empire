@@ -231,6 +231,8 @@ namespace SE.Runtime.App
                 var centre = new Vector3(c2.x, 0, c2.y);
                 float yaw = Clear(centre, want, d, pitch, mirror);
                 float sx = Mathf.Sin(yaw * Mathf.Deg2Rad), sz = -Mathf.Cos(yaw * Mathf.Deg2Rad);   // the look direction on the map
+                cam(centre, d, yaw, pitch); Light(yaw);
+                yield return settle(.4f);   // in view, so its men are drawn (and placed) man for man
                 int man = -1; float best = float.MinValue;
                 for (int f = 0; f < 12; f++)
                 {
