@@ -76,7 +76,7 @@ namespace SE.Runtime.Effects
                     float half = math.max(math.length(axis) * .5f, 1e-3f);
                     emitDelay = t0;
                     EmitRibbon(mid, new float3(0, .015f * um, 0), width, width * .5f * um, lapStep * 2.6f, math.lerp(FlameHot, FlameCore, (1f - um) * .35f), FlameDeep,
-                        .92f * breakUp, false, .45f, um * arcLen / half, speed / half, axis);
+                        .92f * breakUp, false, .45f, um * arcLen / half, speed / half, axis, 0f, i == segs - 1);
                     // a soft hot core near the nozzle only (a full-length bright streak read as a laser beam)
                     if (um < .32f && (lead || (k & 1) == 0))
                         Emit(mid, float3.zero, width * .5f, 0, lapStep * 2.2f, FlameCore, FlameHot, .3f * (1f - um / .32f), true, 1.1f, 0, 0, Streak, axis * .8f);
@@ -91,7 +91,7 @@ namespace SE.Runtime.Effects
                     var v0 = dir * math.min(speed * .2f * (1f - u), room * 3f) + side * (R() - .5f) * .12f + new float3(Wind.x * .04f, .03f + R() * .04f, Wind.z * .04f);
                     float s = (.04f + endW * .7f * u) * bulk * zs * (.8f + R() * .4f);
                     float half = s * 1.2f;
-                    EmitRibbon(p0, v0, s, s * .9f, .28f + R() * .14f, FlameHot, FlameDeep, .82f, false, .35f, R() * 20f, speed * .15f / half, dir * s * 2.4f, 3.2f);
+                    EmitRibbon(p0, v0, s, s * .9f, .28f + R() * .14f, FlameHot, FlameDeep, .82f, false, .35f, R() * 20f, speed * .15f / half, dir * s * 2.4f, 3.2f, true);
                     // and black smoke curling off the burning fuel as it goes (a real stream sheds it all along its last half)
                     if (lead && near && (k & 3) == 0)
                         FireSmoke6(p0 + new float3(0, s * .6f, 0), v0 * .5f + new float3(Wind.x * .06f, .12f + R() * .06f, Wind.z * .06f), s * .6f, s * 1.6f, 1.4f + R() * .8f,
@@ -150,9 +150,10 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>A fire-ribbon segment (Billboard kind 4) whose tear noise flows down the stream: arc its place along the stream
-        /// and flow the fuel's speed, both in the segment's half-lengths (Billboard: shape.x, shape.z - 1000).</summary>
+        /// and flow the fuel's speed, both in the segment's half-lengths (Billboard: shape.x, shape.z - 1000). frayed: its ends
+        /// rounded and torn (the stream's front, a torn piece; stretch flag 8).</summary>
         void EmitRibbon(float3 mapPos, float3 mapVel, float size, float grow, float life, float3 c0, float3 c1, float alpha, bool additive,
-            float heat, float arc, float flow, float3 mapAxis, float drag = 0f)
+            float heat, float arc, float flow, float3 mapAxis, float drag = 0f, bool frayed = false)
         {
             if (life <= 0f) return;
             float born = fxClock + emitDelay;
@@ -164,7 +165,7 @@ namespace SE.Runtime.Effects
                 Color1 = new float4(c1, Ribbon),
                 Motion = new float4(size, grow, drag, 0f),   // no buoyancy: the stream is thrown, it does not rise
                 Spin = new float4(arc % 512f, 0f, 1000f + math.clamp(flow, 0f, 400f), heat),
-                Stretch = new float4(MapSpace.W(mapAxis), 0),
+                Stretch = new float4(MapSpace.W(mapAxis), frayed ? 8f : 0f),
                 Ground = new float4(-1e9f, 0, 0, 0),
             };
             bool brief = emitDelay + life < LongLife;

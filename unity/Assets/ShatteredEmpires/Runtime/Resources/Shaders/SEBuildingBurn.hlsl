@@ -21,6 +21,7 @@ struct SEBldBurn
     half heat;        // the building's fire now
     half near;        // 1 when this point is on a recorded burning building at all
     half breach;      // the distance (across) to the nearest roof hole over its radius; 9 when none
+    half fade;        // 1 well inside a building's burn, falling to 0 at its edge (the char thins out there, no hard arc)
 };
 
 // the distance across to one hole over its radius, if this point is at its height on the roof
@@ -35,14 +36,16 @@ float SE_BldHole(float3 positionWS, float4 c)
 SEBldBurn SE_BldBurn(float3 positionWS)
 {
     SEBldBurn o;
-    o.charField = -1; o.glow = 0; o.upper = 0; o.heat = 0; o.near = 0; o.breach = 9;
+    o.charField = -1; o.glow = 0; o.upper = 0; o.heat = 0; o.near = 0; o.breach = 9; o.fade = 0;
     int count = (int)_SE_BldBurnCount;
     [loop] for (int k = 0; k < count; k++)
     {
         float4 a = _SE_BldBurnA[k], b = _SE_BldBurnB[k];
         float3 d3 = positionWS - a.xyz;
         float dh = length(d3.xz);
-        if (dh > max(a.w, b.y) + .08 || positionWS.y > b.w + .06 || positionWS.y < b.z - .02) continue;
+        float lim = max(a.w, b.y) + .08;
+        if (dh > lim || positionWS.y > b.w + .06 || positionWS.y < b.z - .02) continue;
+        o.fade = max(o.fade, (half)saturate((lim - dh) / max(lim * .45, .06)));
         // the char climbs: a point above the origin is reached sooner than one beside or below it
         float d = length(float2(dh, d3.y * (d3.y > 0 ? .55 : 1.6)));
         half cf = (half)(1 - d / max(a.w, 1e-3));

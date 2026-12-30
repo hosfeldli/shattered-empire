@@ -626,6 +626,17 @@ Shader "SE/Billboard"
                     }
                     float ends = smoothstep(-1.0, -.55, d.y) * (1 - smoothstep(.55, 1.0, d.y));
                     if (_SE_FireGrade.x > .5) ends *= 1 - smoothstep(.62, .97, abs(d.x));   // fb/firelook: no straight card edge along the stream
+                    if (i.shape.z >= 1000 && i.shape.y > .5)
+                    {
+                        // fb/buildingfire (rework7: the stream's wide last segment and its torn pieces ended in a straight cut, a
+                        // hard rectangle): a segment flagged frayed (FlamerJet2: the stream's front, a torn piece; stretch.w 8)
+                        // has its ends rounded (the corners go first) and torn by the flowing noise, so it fades out in ragged
+                        // tufts and the stream's end is a frayed billow, never a card's edge. (Every segment so: the stream
+                        // beaded where the overlapping ends met.)
+                        float endN = fbm(float2(d.x * 2.3 + 7.1, sFlow * 1.7 + 3.9));
+                        float e = abs(d.y) + d.x * d.x * .45 + (endN - .5) * .8;
+                        ends = (1 - smoothstep(.25, .9, e)) * (1 - smoothstep(.6, .95, abs(d.x)));
+                    }
                     a = body * ends * i.color.a;
                     half hot = (half)saturate(.95 - r * 2.2);
                     color = lerp(i.color.rgb, half3(1.0h, .88h, .55h), hot * hot * .85h) * (1 + i.shape.w);

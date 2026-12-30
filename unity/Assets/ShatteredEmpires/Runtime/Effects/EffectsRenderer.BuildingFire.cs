@@ -179,7 +179,7 @@ namespace SE.Runtime.Effects
                 // round it lit), grown with the fire and kept once open
                 {
                     float cr0 = math.min(eu, ev) * 1.2f + math.min(math.max(eu, ev), .25f) * .35f;
-                    float br = math.clamp(cr0 * math.lerp(.45f, .8f, g) * .8f, .05f, .32f);
+                    float br = math.clamp(cr0 * math.lerp(.3f, .55f, g) * .7f, .04f, .22f);   // (rework7: up to .32 read as a disc over the roof)
                     r.Breach = new float4(OnRect(cu, cv, RoofHeight(type, mStage, b, cu, cv, rc, rs)), math.max(br, r.Breach.w));
                     if (two || r.Breach2.w > 0f) r.Breach2 = new float4(OnRect(c2u, c2v, RoofHeight(type, mStage, b, c2u, c2v, rc, rs)), math.max(two ? br * .6f : 0f, r.Breach2.w));
                 }
@@ -287,9 +287,12 @@ namespace SE.Runtime.Effects
         static float RoofHeight(string type, int stage, in FootRect b, float u, float v, float rc, float rs)
         {
             float x = b.X + u * rc + v * rs, z = b.Z - u * rs + v * rc;
-            if (stage > 0 && CityRenderer.RoofAt(type, stage, x, z, out float hs) && hs < b.Top * 2.2f + .1f) return math.max(hs, .03f);
-            if (CityRenderer.RoofAt(type, x, z, out float h) && h > b.Top * .5f && h < b.Top * 2.2f + .1f) return h;
-            return b.Top;
+            float h0 = CityRenderer.RoofAt(type, x, z, out float h) && h > b.Top * .5f && h < b.Top * 2.2f + .1f ? h : b.Top;
+            // a lightly damaged model (stage 1) has the same roof bar a hole or two: a flame over a hole roots a little down
+            // in it and still shows above the tiles (rework7: rooted on the floor below, the roof flames sank out of sight)
+            if (stage > 0 && CityRenderer.RoofAt(type, stage, x, z, out float hs) && hs < b.Top * 2.2f + .1f)
+                return stage == 1 ? math.max(math.max(hs, .03f), h0 - .1f) : math.max(hs, .03f);
+            return h0;
         }
 
         static readonly Dictionary<string, List<Opening>> blindOf = new Dictionary<string, List<Opening>>();

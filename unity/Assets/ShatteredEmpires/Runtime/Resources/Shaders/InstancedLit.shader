@@ -527,7 +527,7 @@ Shader "SE/InstancedLit"
                 // them. Their city light goes out. Off with -perf-off bldsurface (then the fire light's burn below, as before).
                 half cityEmit = 1;
                 SEBldBurn bb;
-                bb.charField = -1; bb.glow = 0; bb.upper = 0; bb.heat = 0; bb.near = 0; bb.breach = 9;
+                bb.charField = -1; bb.glow = 0; bb.upper = 0; bb.heat = 0; bb.near = 0; bb.breach = 9; bb.fade = 0;
                 UNITY_BRANCH if (!vegetation && _Skinned < .5 && _SE_Wreck < .5 && _SE_BldBurnCount > .5)
                 {
                     bb = SE_BldBurn(i.positionWS);
@@ -542,15 +542,18 @@ Shader "SE/InstancedLit"
                         // sooty brown-black, pale grey ash on the roofs; a scorched-brown margin round each patch. No cracks or
                         // lines: the only glow on the walls is a few small ember spots in the deepest char while it burns.
                         half reachK = (half)min(saturate(bb.charField), .42h);   // (.62, then .5, left a gutted block one even black)
-                        half climb = (bb.upper - .4h) * .22h;   // the fire climbs: the upper floors char first
-                        half burn = reachK * .55h + (bn - .5h) * .95h + climb;
-                        half charK = smoothstep(.1h, .36h, burn);
+                        half climb = (bb.upper - .5h) * .12h;   // the fire climbs: the upper floors char first
+                        // (the review: walls and roof one even black, and a hard arc where the char stopped) about half of the
+                        // building's surface chars even near the fire's seat, patchy, and the patches thin out raggedly toward the
+                        // edge of the burn (bb.fade) rather than stopping at a circle
+                        half burn = reachK * .5h + (bn - .5h) * 1.1h + climb - (1.0h - bb.fade) * .75h;
+                        half charK = smoothstep(.12h, .42h, burn);
                         half stain = smoothstep(-.12h, .12h, burn) * (1.0h - charK);
                         albedo = lerp(albedo, albedo * half3(.55h, .47h, .4h), stain * .55h);
                         half roof = saturate(n.y * 1.4h - .3h);
                         half ashN = (half)SE_CloudNoise(mp.xz * 6.0 + mp.y * float2(2.3, -1.9) + 7.7);
                         half3 sooty = albedo * half3(.3h, .27h, .24h) + half3(.02h, .017h, .015h);
-                        half3 ash = half3(.24h, .23h, .22h) * (.8h + .4h * bn);
+                        half3 ash = half3(.36h, .35h, .33h) * (.8h + .4h * bn);
                         // (the review: the front building's walls and roof one even black) real char is uneven: the deepest soot
                         // near where the fire started and over the openings (SootStreak), further off heat-browned and rusted
                         // patches and pale grey ash, on the walls as well as the roof
@@ -565,24 +568,28 @@ Shader "SE/InstancedLit"
                         half emberN = (half)SE_CloudNoise(mp.xz * 19.0 + mp.y * float2(-3.1, 2.7) + 1.3);
                         half slowE = .6h + .4h * (half)sin(_Time.y * (.9 + 1.3 * frac(emberN * 13.0)) + bn * 9.0);
                         burnGlow += (_SE_BldInteriorOff < .5 ? 1.0h : 0) * smoothstep(.45h, .65h, burn) * smoothstep(.83h, .93h, emberN) * bb.heat * slowE * .45h;
-                        // (the review: a roof flame lay on the slope like a sticker) the hole it burns through: ragged (its edge
-                        // wanders .78-1.23 of its radius), dark inside with the fire's glow coming up through it, a glowing rim
-                        // of burning boards, a charred margin, and the tiles round it lit by the fire (breachLit, as light)
-                        UNITY_BRANCH if (bb.breach < 2.6h)
+                        // (the review: a roof flame lay on the slope like a sticker) the hole it burns through, under the flames:
+                        // ragged (its edge wanders .75-1.25 of its radius), near-black inside with the fire showing only in a few
+                        // gaps between the fallen boards, a thin broken rim of burning board ends, a charred margin, and the tiles
+                        // just round it lit by the fire (breachLit, as light on the albedo). (rework7: a glowing hole and its light
+                        // out to 2.5 radii read as a soft orange disc painted on the roof)
+                        UNITY_BRANCH if (bb.breach < 2.0h)
                         {
                             half roofK = saturate(n.y * 2.5h - .5h);
                             half rag = (half)SE_CloudNoise(mp.xz * 11.0 + mp.y * float2(1.7, -2.3) + 9.1);
-                            half dd = bb.breach / (.78h + .45h * rag);
-                            half hole = (1.0h - smoothstep(.8h, 1.0h, dd)) * roofK;
-                            half rim = smoothstep(.72h, .96h, dd) * (1.0h - smoothstep(1.0h, 1.3h, dd)) * roofK;
-                            half scorch = (1.0h - smoothstep(1.0h, 1.5h, dd)) * roofK;
-                            albedo = lerp(albedo, albedo * half3(.3h, .26h, .23h) + half3(.012h, .01h, .008h), scorch * .8h);
-                            albedo = lerp(albedo, half3(.02h, .016h, .013h), hole);
+                            half dd = bb.breach / (.75h + .5h * rag);
+                            half hole = (1.0h - smoothstep(.86h, .98h, dd)) * roofK;
+                            half rimN = (half)SE_CloudNoise(mp.xz * 27.0 + mp.y * float2(-2.1, 1.3) + 3.3);
+                            half rim = smoothstep(.84h, .97h, dd) * (1.0h - smoothstep(.99h, 1.1h, dd)) * roofK * smoothstep(.42h, .7h, rimN);
+                            half scorch = (1.0h - smoothstep(.95h, 1.45h, dd)) * roofK;
+                            albedo = lerp(albedo, albedo * half3(.3h, .26h, .23h) + half3(.012h, .01h, .008h), scorch * .85h);
+                            albedo = lerp(albedo, half3(.015h, .012h, .01h), hole);
                             smoothness *= 1.0h - scorch;
-                            half flickB = .7h + .3h * (half)sin(_Time.y * 2.3 + rag * 11.0);
-                            burnGlow += bb.heat * (hole * (.3h + .45h * smoothstep(.35h, .8h, rag)) * flickB + rim * (.75h + .35h * flickB) * smoothstep(.3h, .7h, ashN));
-                            burnTint = lerp(burnTint, half3(1.0h, .4h, .08h), hole);
-                            breachLit = bb.heat * roofK * (1.0h - hole) * saturate(1.0h - (dd - .9h) / 1.6h);
+                            half gap = (half)SE_CloudNoise(mp.xz * 31.0 + float2(_Time.y * .05, -_Time.y * .08) + 5.5);
+                            half flickB = .75h + .25h * (half)sin(_Time.y * 2.1 + rag * 11.0);
+                            burnGlow += bb.heat * (hole * smoothstep(.62h, .86h, gap) * .55h * flickB + rim * .5h * (.8h + .2h * flickB));
+                            burnTint = lerp(burnTint, half3(1.0h, .3h, .05h), hole);
+                            breachLit = bb.heat * roofK * (1.0h - hole) * saturate(1.0h - (dd - .95h) / .55h);
                         }
                         // slow: ~.3 Hz and ~.13 Hz swells (a room fire's beat behind a window, not a flicker)
                         half beat = .78h + .14h * (half)sin(_Time.y * 1.9 + mp.x * 5.0 + mp.z * 3.0) + .08h * (half)sin(_Time.y * .83 + mp.y * 7.0);
@@ -689,7 +696,7 @@ Shader "SE/InstancedLit"
                 half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation || _SE_Wreck > 1.5 ? 0 : i.color.a * _SE_CityPower * cityEmit);
                 color += half3(1.0h, .30h, .05h) * wreckGlow * 1.8h;   // fb/wrecks: the fire still glowing in a burning hull
                 color += burnTint * burnGlow * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);   // fb/firelook: a burning building's windows and embers, deep orange
-                color += SRGBToLinear(saturate(albedo)) * half3(1.0h, .45h, .13h) * breachLit * breachLit * 2.2h;   // the roof round a hole lit by its fire
+                color += SRGBToLinear(saturate(albedo)) * half3(1.0h, .45h, .13h) * breachLit * breachLit * .9h;   // the roof round a hole lit by its fire
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 if (_Wind > .5)
