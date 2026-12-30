@@ -82,6 +82,7 @@ namespace SE.Runtime.App
             // blades: the old cards are the -perf-off grassgpu run. Then a second with the candidate counters on.
             IEnumerator Perf(string zoom)
             {
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-grass-noperf") >= 0) yield break;
                 float[] sum = new float[2], gpu = new float[2], cpu = new float[2]; int[] n = new int[2];
                 for (int k = 0; k < 6; k++)
                 {
@@ -189,6 +190,74 @@ namespace SE.Runtime.App
                 cam(mid, 5f, side, -1f); yield return shot(tag + "_trample_combat");
                 cam(mid, 2.4f, side, 32f); yield return Video("springback", 40, .25f);   // 10 s more
                 yield return shot(tag + "_trample_later");
+            }
+            rts.PitchOverride = -1f;
+        }
+
+        /// <summary>fb/grassfix: views filled with grass from edge to edge, the most blades a frame can hold: two meadows, close to
+        /// combat zoom, toward the sun and away from it, with the blade counts against the lists' caps. Names gf_&lt;biome&gt;_...</summary>
+        IEnumerator GrassFullShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle)
+        {
+            var w = session.World; var g = w.Grid;
+            string tag = "gf_" + opts.Get("biome", "auto");
+            bool Grass(int t) => t >= 0 && w.Known[t] != 0 && w.Biome[t] == 2 && !w.IsUrban(t) && !w.IsRiver(t) && !w.IsLake(t) && (t >= w.Road.Length || w.Road[t] == 0);
+            int start = session.Welcome.Start >= 0 ? session.Welcome.Start : g.N / 2;
+            var picks = new List<int>();
+            foreach (float apart in new[] { 0f, 12f })
+            {
+                int best = -1; float bestS = float.MinValue;
+                for (int t = 0; t < g.N; t++)
+                {
+                    if (!Grass(t)) continue;
+                    if (picks.Count > 0 && Mathf.Abs(g.DxWrap(g.CenterX(picks[0]), g.CenterX(t))) + Mathf.Abs(g.CenterZ(t) - g.CenterZ(picks[0])) < apart) continue;
+                    int open = 0; float y0 = w.GroundHeight(g.CenterX(t), g.CenterZ(t)), rough = 0f;
+                    for (int d = 0; d < 6; d++)
+                    {
+                        int n = g.Nb[t * 6 + d];
+                        if (!Grass(n)) continue;
+                        open++; rough += Mathf.Abs(w.GroundHeight(g.CenterX(n), g.CenterZ(n)) - y0);
+                        for (int e = 0; e < 6; e++) if (Grass(g.Nb[n * 6 + e])) open++;
+                    }
+                    float far = Mathf.Abs(g.DxWrap(g.CenterX(start), g.CenterX(t))) + Mathf.Abs(g.CenterZ(t) - g.CenterZ(start));
+                    float score = open - rough * 4f - far * .05f;
+                    if (score > bestS) { bestS = score; best = t; }
+                }
+                if (best >= 0) picks.Add(best);
+            }
+            float sunYaw = sun != null ? Mathf.Atan2(-sun.transform.forward.x, -sun.transform.forward.z) * Mathf.Rad2Deg : 0f;
+            for (int p = 0; p < picks.Count; p++)
+            {
+                var at = new Vector3(g.CenterX(picks[p]), 0, g.CenterZ(picks[p]));
+                foreach (var (name, d, yaw, pitch) in new[] { ("close_sun", 3.2f, sunYaw, 40f), ("close_away", 3.2f, sunYaw + 180f, 40f), ("near", 2.2f, sunYaw + 60f, 45f),
+                    ("combat4", 4.2f, sunYaw, -1f), ("combat", 6f, sunYaw + 180f, 50f), ("combat10", 10f, sunYaw + 45f, -1f), ("fade", 16f, sunYaw, -1f) })
+                {
+                    cam(at, d, yaw, pitch); yield return settle(1.2f); cam(at, d, yaw, pitch);
+                    yield return GrassWait(.8f);
+                    var f = grassField;
+                    Debug.Log($"FB-SHOTS grassfull {p} {name} zoom {d:0.0} px {rts.Cam.pixelWidth}x{rts.Cam.pixelHeight} " + (f == null ? "field off" : $"blades {f.Counts[0]}/{f.Counts[1]}/{f.Counts[2]} spacing {f.SpacingPx:0.00} px tiles {f.TilesLast} map {f.MapSize:0}"));
+                    yield return shot($"{tag}_{p}_{name}");
+                    if (name != "near") continue;
+                    bool ao = PerfFlags.OffSsao; PerfFlags.OffSsao = true;
+                    yield return settle(.4f); yield return shot($"{tag}_{p}_{name}_noao");
+                    PerfFlags.OffSsao = ao; yield return settle(.3f);
+                }
+                // a squad's zoom, toward the sun; then the same view without ambient occlusion and without the sun's shadows
+                foreach (var (name, d, yaw, pitch) in new[] { ("closest", 1.6f, sunYaw, 34f), ("man", .5f, sunYaw + 35f, 20f) })
+                {
+                    cam(at, d, yaw, pitch); yield return settle(1.2f); cam(at, d, yaw, pitch);
+                    yield return GrassWait(.8f);
+                    var f = grassField;
+                    if (f != null) Debug.Log($"FB-SHOTS grassfull {p} {name} zoom {d:0.0} blades {f.Counts[0]}/{f.Counts[1]}/{f.Counts[2]} spacing {f.SpacingPx:0.00} px tiles {f.TilesLast} map {f.MapSize:0}");
+                    yield return shot($"{tag}_{p}_{name}");
+                    if (p > 0) continue;
+                    bool keepAo = PerfFlags.OffSsao; PerfFlags.OffSsao = true;
+                    yield return settle(.4f); yield return shot($"{tag}_{p}_{name}_noao");
+                    PerfFlags.OffSsao = keepAo;
+                    if (sun == null) continue;
+                    var keepShadows = sun.shadows; sun.shadows = LightShadows.None;
+                    yield return settle(.4f); yield return shot($"{tag}_{p}_{name}_noshadow");
+                    sun.shadows = keepShadows;
+                }
             }
             rts.PitchOverride = -1f;
         }
