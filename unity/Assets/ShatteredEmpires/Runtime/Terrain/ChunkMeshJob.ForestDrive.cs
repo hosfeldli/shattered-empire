@@ -33,7 +33,8 @@ namespace SE.Runtime.Landscape
             if (mask == 0) return false;
             var p = new float2(HexMath.DxWrap(cx, x, Period, WrapFlag != 0), z - cz);
             // a hex a track passes through (two worn edges, not side by side) is cut along the chord between the two edge
-            // midpoints, as WornTracks draws it; any other hex along each worn edge from the centre
+            // midpoints, as WornTracks draws it; two side by side round their corner (WornTracks.Corner); any other hex along
+            // each worn edge from the centre
             int e1 = -1, e2 = -1, count = 0;
             for (int d = 0; d < 6; d++) if (((mask >> (d * 2)) & 3) != 0) { count++; if (e1 < 0) e1 = d; else e2 = d; }
             if (count == 2 && math.abs(e1 - e2) != 1 && math.abs(e1 - e2) != 5)
@@ -52,6 +53,14 @@ namespace SE.Runtime.Landscape
                 }
                 return false;
             }
+            float2 o = 0;
+            if (count == 2 && Nb[i * 6 + e1] >= 0 && Nb[i * 6 + e2] >= 0)
+            {
+                int n1 = Nb[i * 6 + e1], n2 = Nb[i * 6 + e2];
+                o = SE.Runtime.Battlefields.WornTracks.Corner(
+                    new float2(HexMath.DxWrap(cx, HexMath.CenterX(n1, W), Period, WrapFlag != 0), HexMath.CenterZ(n1, W) - cz) * .5f,
+                    new float2(HexMath.DxWrap(cx, HexMath.CenterX(n2, W), Period, WrapFlag != 0), HexMath.CenterZ(n2, W) - cz) * .5f);
+            }
             for (int d = 0; d < 6; d++)
             {
                 int l = (mask >> (d * 2)) & 3;
@@ -59,10 +68,11 @@ namespace SE.Runtime.Landscape
                 int n = Nb[i * 6 + d];
                 if (n < 0) continue;
                 var m = new float2(HexMath.DxWrap(cx, HexMath.CenterX(n, W), Period, WrapFlag != 0), HexMath.CenterZ(n, W) - cz) * .5f;
-                float k = math.saturate(math.dot(p, m) / math.max(1e-5f, math.dot(m, m)));
-                var off = p - m * k;
+                var om = m - o;
+                float k = math.saturate(math.dot(p - o, om) / math.max(1e-5f, math.dot(om, om)));
+                var off = p - (o + om * k);
                 float half = LaneHalf(l) * widthScale;
-                if (math.dot(off, off) < half * half) { side = math.lengthsq(off) > 1e-6f ? math.normalize(off) : new float2(-m.y, m.x) / math.max(1e-5f, math.length(m)); return true; }
+                if (math.dot(off, off) < half * half) { side = math.lengthsq(off) > 1e-6f ? math.normalize(off) : new float2(-om.y, om.x) / math.max(1e-5f, math.length(om)); return true; }
             }
             return false;
         }

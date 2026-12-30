@@ -36,7 +36,7 @@ namespace SE.Runtime.Rendering
         const int TopLevel = 7;            // coarsest tile level (16 x 16 candidates 1.6 world units apart)
         const int MaxTiles = 65535;
         const int MaxStamps = 2048;
-        const int MaxLanes = 4096;
+        const int MaxLanes = 8192;
         // a full list drops the blades of the tiles after it (a hard edge across the field), so the spacing opens up before
         // that: Budget blades at most over a view full of grass (Begin), and Squeeze when a count still comes near its cap
         static readonly int[] Caps = { 786432, 786432, 393216 };
@@ -350,6 +350,14 @@ namespace SE.Runtime.Rendering
         {
             if (laneCount >= MaxLanes) return;
             laneList[laneCount++] = new Lane { AB = new Vector4(a.x, a.y, b.x, b.y), Info = new Vector4(halfWidth, troddenAway ? 1 : 0, flatten, 0) };
+        }
+
+        /// <summary>A piece of a worn track (Unity xz ends) of a drawn ribbon's full width: its ruts worn bare by <paramref name="bare"/>,
+        /// from level 2 to 3 its whole width, the grass between and beside them flattened.</summary>
+        public void MapTrack(Vector2 a, Vector2 b, float width, float bare, float flatten, float level)
+        {
+            if (laneCount >= MaxLanes) return;
+            laneList[laneCount++] = new Lane { AB = new Vector4(a.x, a.y, b.x, b.y), Info = new Vector4(width * .5f, bare, flatten, Mathf.Max(1f, level)) };
         }
 
         public void EndMap()

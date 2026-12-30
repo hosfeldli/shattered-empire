@@ -181,7 +181,7 @@
       "Forests vary more: crowns differ tree to tree, trunks lean a little, a few dead trees stand among the living, and saplings and shrubs soften a wood's edge. In winter most broadleaf trees stand bare; conifers keep their needles.",
       "A tree right in front of a heavy vehicle is shoved over after a moment of pushing and falls away from it; trees alongside bend aside and spring back. Blasts bend the trees around them.",
       "Worn tracks, ruts and dirt roads show at every zoom as continuous, smoothly curving lines that widen into dirt roads gradually and fade out at their ends.",
-      "Thick, wind-swept grass now covers the battlefield out to combat zoom, with no seam where it meets the ground. Troops and vehicles flatten it and it springs back. Settings › Graphics › Grass density sets how thick it grows (25–150 %)."
+      "Thick, wind-swept grass now covers the battlefield out to combat zoom, except where snow lies, with no seam where it meets the ground. Troops and vehicles flatten it and it springs back. Settings › Graphics › Grass density sets how thick it grows (25–150 %)."
      ]
     }
    ]
@@ -200,7 +200,10 @@
       "New music: an orchestral score that follows the fight you are looking at, with calm themes per region and for your base, tension, three battle intensities and a darker set for the Black Tide. Music now starts at 60 % for new players; saved volumes are kept.",
       "Stingers mark the big moments: victory, defeat, a Black Tide wave, a wall breached near you, a site you take.",
       "Better sound: real rocket and missile launches, flare pops, artillery, incoming-shell whistles, building-site tools, jet flybys, a distant-battle bed and birdsong, all credited in Settings.",
-      "Space in the mix: reverb that matches towns, forests and mountains, muffled far explosions, and a voice cap so huge battles no longer pile up into clipping."
+      "Space in the mix: reverb that matches towns, forests and mountains, muffled far explosions, and a voice cap so huge battles no longer pile up into clipping.",
+      "Hit infantry now flinch one man at a time, harder for a heavier hit, in the stance they are in: kneeling and prone men no longer pop up to standing height.",
+      "A new kneel with a knee on the ground, rifle up and feet planted, fitted to slopes. Soldiers step into and out of it, go from kneeling to prone and back without standing up, and ease between walking and standing still.",
+      "Infantry that dig in now make a foxhole each, a couple of metres apart in two staggered ranks across their front, and climb into them. The thin dig-in lines are gone."
      ]
     }
    ]
@@ -263,6 +266,7 @@
   "The main menu shows the game's release version (it said v1.0).",
   "The map Mirefen Gap is now Tarfen Gap.",
   "Screenshots show leaf edges smoothed as the game draws them, not hard-edged.",
-  "The download no longer carries leftovers of the old browser and Electron clients: the game is the Unity client and the Node server only."
+  "The download no longer carries leftovers of the old browser and Electron clients: the game is the Unity client and the Node server only.",
+  "Infantry and the Repair Drone Team no longer leave tyre-like marks on the ground; infantry fighting vehicles now leave tracks, and the Black Tide's creatures no longer leave tank ruts and exhaust."
  ]
 }
