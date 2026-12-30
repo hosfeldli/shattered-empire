@@ -61,7 +61,10 @@ Shader "SE/FlameTongue"
             // world-space turbulence rising faster than the flame, bending it more toward the tip
             float t = _SE_FxTime * .7;   // (the user: "flames don't move that fast")
             float sc = 1.0 / max(H, .02);
-            float3 np = float3(wp.x * sc * 1.6, wp.y * sc * 1.6 - t * 2.4, wp.z * sc * 1.6) + seed;
+            // (2026-12-30) from the tongue's own base: the world position times 1 / H, which grows with the tongue, slid the
+            // field by hundreds of cells a second (flashing turbulence); from the base it only scales with the flame
+            float3 rp = wp - base;
+            float3 np = float3(rp.x * sc * 1.6, rp.y * sc * 1.6 - t * 2.4, rp.z * sc * 1.6) + seed * 7.31;
             float3 d = float3(SE_TN3(np) - .5, 0, SE_TN3(np + 31.7) - .5) + float3(SE_TN3(np * 2.3 + 5.1) - .5, 0, SE_TN3(np * 2.3 + 17.9) - .5) * .45;
             float bend = v * v;
             wp += d * H * .6 * (.2 + bend);
@@ -79,6 +82,7 @@ Shader "SE/FlameTongue"
             o.data = float4(v, u, seed, body ? 1 : 0);
             o.data2 = float4((rec.spin.w - .6) * .22 + (body ? -.08 : .1), rec.color0.a * (body ? .75 : .45), H, ComputeFogFactor(o.positionCS.z));
             o.misc = float4(.7, 1, 0, 0);
+            o.base = base;
             return o;
         }
         ENDHLSL

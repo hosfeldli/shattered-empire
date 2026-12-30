@@ -261,6 +261,18 @@ Shader "SE/Terrain"
 
             // fb/firelook checkpoint 2b: the fire's arrival field is SECommon's SE_FireField
             float _SE_DebugHexGrid;
+            float4 _SE_TimeOfDay;   // fb/firelook: y the night's weight (Atmosphere.cs)
+            // fb/firelook (2026-12-30): how much flame stands here, 0..1 (the front markers' strips splatted into the field
+            // window's a, EffectsRenderer.FireFront.cs SplatFlames; bilinear, four loads); 1 where the window carries none
+            half SE_FrontFlame(float3 wp)
+            {
+                if (_SE_FrontInfo.w < .5) return 1.0h;
+                float2 q = (wp.xz - _SE_FrontRect.xy) * _SE_FrontRect.zw - .5;
+                int2 c = clamp((int2)floor(q), int2(0, 0), (int2)_SE_FrontInfo.xy - 2); float2 f = saturate(q - c);
+                float a = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c, 0).a, b = LOAD_TEXTURE2D_LOD(_SE_FrontTex, int2(c.x + 1, c.y), 0).a;
+                float d = LOAD_TEXTURE2D_LOD(_SE_FrontTex, int2(c.x, c.y + 1), 0).a, e = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c + 1, 0).a;
+                return (half)lerp(lerp(a, b, f.x), lerp(d, e, f.x), f.y);
+            }
 
             Varyings vert(Attributes v)
             {
@@ -795,12 +807,21 @@ Shader "SE/Terrain"
                         half heatF = (half)saturate(ffd.z);
                         // black right behind the flames (the ash still to cool), the ground just ahead lit by them (the light map)
                         albedo = lerp(albedo, half3(.018h, .014h, .012h), (half)smoothstep(.0, -.03, fdist) * (half)(1 - smoothstep(.15, .4, -fdist)) * heatF * .8h * cover * (1.0h - apron));
+                        UNITY_BRANCH if (fd > .001h)
+                        {
                         half emb = (half)SE_Noise(wp.xz * 9.0 + _Time.y * float2(.12, .3)) * .6h + (half)SE_Noise(wp.xz * 23.0 - _Time.y * float2(.35, .2)) * .4h;
                         // a bed of embers along the foot, about half a flame's height deep, broken where the noise is low; behind it
                         // a few coals dying over the seconds after the front passed
-                        half core = (half)(smoothstep(-.075, -.02, fdist) * (1 - smoothstep(-.004, .014, fdist)));
+                        // (2026-12-30, the coordinator: at night "salmon pink ... a broad flat ribbon where no flame stands"): narrower
+                        // at night, and only where the markers' flames stand (SE_FrontFlame): full under a full flame, broken into
+                        // embers under a low one, nothing where none stands, so it is a glow under the flames, not a painted border
+                        half nightF = (half)saturate(_SE_TimeOfDay.y);
+                        half core = (half)(smoothstep(lerp(-.075, -.05, (float)nightF), lerp(-.02, -.013, (float)nightF), fdist) * (1 - smoothstep(-.004, .014, fdist)));
+                        half flameM = SE_FrontFlame(wp);
+                        core *= lerp(smoothstep(.56h, .8h, emb) * 1.3h * smoothstep(.02h, .15h, flameM), 1.0h, smoothstep(.35h, .75h, flameM));
                         half coals = (half)(1 - smoothstep(.5, 6, ageF)) * (half)step(fdist, 0) * smoothstep(.62h, .8h, emb);
                         frontGlow = (core * (.35h + .65h * smoothstep(.28h, .72h, emb)) * .6h + coals * .1h) * heatF * cover * fd * (1.0h - apron) * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
+                        }
                     }
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
@@ -910,8 +931,17 @@ Shader "SE/Terrain"
                 color += sun.color * sheen;
                 color += SE_WetSheen(sw, n, wp);
                 color += sun.color * pow(saturate(dot(n, normalize(sun.direction + viewDir))), 70.0h) * shoreWet * .07h * _SE_Glare;   // the wet sand catches the sun   // puddles mirror the sky and glint (SEWeatherSurface.hlsl)
-                color += half3(1.0h, .22h, .03h) * emberGlow * 1.8h;   // R1: the embers of a burning or smouldering hex
-                color += lerp(half3(1.0h, .22h, .03h), half3(1.0h, .5h, .13h), saturate(frontGlow * 2.0h - .5h)) * frontGlow * 1.3h;   // fb/firelook: the front line
+                // fb/firelook (2026-12-30): at night the glows stay deep orange-red (the night grade turned them and the moonlit
+                // ground under them salmon pink): a deeper ramp, the cool ground under them taken down, their saturation held as
+                // FireStrip.shader holds the flames'
+                half nightG = (half)saturate(_SE_TimeOfDay.y);
+                half glowK = saturate((emberGlow + frontGlow) * 4.0h) * nightG;
+                color *= 1.0h - glowK * .5h;
+                half3 glowLo = lerp(half3(1.0h, .22h, .03h), half3(1.0h, .14h, .015h), nightG);
+                color += glowLo * emberGlow * 1.8h;   // R1: the embers of a burning or smouldering hex
+                color += lerp(glowLo, lerp(half3(1.0h, .5h, .13h), half3(1.0h, .32h, .05h), nightG), saturate(frontGlow * 2.0h - .5h)) * frontGlow * 1.3h;   // fb/firelook: the front line
+                half lumG = dot(color, half3(.3h, .55h, .15h));
+                color = max(lerp(lumG.xxx, color, 1.0h + .35h * glowK), 0);
                 // fb/firelook checkpoint 2b: a debug overlay of the hex grid (_SE_DebugHexGrid, set from a script), to show the fire
                 // front does not follow the hexes' edges
                 UNITY_BRANCH if (_SE_DebugHexGrid > .5)

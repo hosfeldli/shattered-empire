@@ -196,6 +196,9 @@ namespace SE.Runtime.Effects
             int st = frontStep;
             int i0 = field.ColumnOf(ViewFocus.x) - FieldRes / 2 * st, jTop = field.RowOf(ViewFocus.z) + FieldRes / 2 * st;
             field.FillWindow(frontPx, i0, jTop, FieldRes, FieldRes, st, markClock);
+            long ts = EffectsRenderer.StripStats ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            SplatFlames(i0, jTop, st);
+            if (EffectsRenderer.StripStats) { statSplatTicks += System.Diagnostics.Stopwatch.GetTimestamp() - ts; StatSplats++; }
             frontMap.SetPixelData(frontPx, 0);
             frontMap.Apply(false, false);
             frontMapLive = true;
@@ -204,7 +207,45 @@ namespace SE.Runtime.Effects
             float cx = field.CellX, cz = field.CellZ;
             float minX = field.OriginX + (i0 + .5f) * cx - .5f * st * cx, minZw = -(field.OriginZ + (jTop + .5f) * cz) - .5f * st * cz;
             Shader.SetGlobalVector(FrontRectId, new Vector4(minX, minZw, 1f / (cx * st), 1f / (cz * st)));
-            Shader.SetGlobalVector(FrontInfoId, new Vector4(FieldRes, FieldRes, st, 0f));
+            Shader.SetGlobalVector(FrontInfoId, new Vector4(FieldRes, FieldRes, st, 1f));
+        }
+
+        /// <summary>Into the window's a (FillWindow leaves it 0): how much flame stands at each texel, 0..1, from the markers'
+        /// strips (about .12 unit either side of each, tapering over the third at each end, where the bake's flames
+        /// stop short of the card's ends: splatted end to end, the gaps between flames glowed too; by its heat and its height:
+        /// a quiet stretch's low flames give little), for the terrain's glowing line under the flames (Terrain.shader, _SE_FrontInfo.w 1: the glow only where
+        /// flames stand, embers where they are low; 2026-12-30, the coordinator: at night "a broad flat ribbon where no flame
+        /// stands"). The ends are the strips' own (glided), so the glow keeps under them.</summary>
+        void SplatFlames(int i0, int jTop, int st)
+        {
+            float cx = field.CellX * st, cz = field.CellZ * st;
+            float ox = field.OriginX + (i0 + .5f) * field.CellX, oz = field.OriginZ + (jTop + .5f) * field.CellZ;   // texel (0, 0) in map
+            float r = math.max(.12f, cx * .75f);
+            for (int m = 0; m < fronts.Count; m++)
+            {
+                if (!bodyIndex.TryGetValue(MarkerKey(fronts.M[m].Id), out int bi)) continue;
+                ref var b = ref bodies[bi];
+                float v = math.saturate(b.Heat * 1.4f) * math.smoothstep(.05f, .25f, b.Height);
+                if (v < .02f) continue;
+                float3 ea = b.StripOn ? b.GA : b.EndA, eb = b.StripOn ? b.GB : b.EndB;
+                if (!b.StripOn && !b.Ends) { var ax = new float3(b.Axis.x, 0, b.Axis.y) * b.Length; ea = b.Pos - ax; eb = b.Pos + ax; }
+                if (viewPeriod > 0f) { float sh = viewPeriod * math.round((b.Pos.x - ViewFocus.x) / viewPeriod); ea.x -= sh; eb.x -= sh; }
+                float2 a2 = ea.xz, ab = eb.xz - ea.xz;
+                float l2 = math.max(math.lengthsq(ab), 1e-6f);
+                int c0 = math.max(0, (int)math.floor((math.min(ea.x, eb.x) - r - ox) / cx)), c1 = math.min(FieldRes - 1, (int)math.ceil((math.max(ea.x, eb.x) + r - ox) / cx));
+                int r0 = math.max(0, (int)math.floor((oz - math.max(ea.z, eb.z) - r) / cz)), r1 = math.min(FieldRes - 1, (int)math.ceil((oz - math.min(ea.z, eb.z) + r) / cz));
+                for (int row = r0; row <= r1; row++)
+                    for (int col = c0; col <= c1; col++)
+                    {
+                        float2 q = new float2(ox + col * cx, oz - row * cz) - a2;
+                        float u = math.saturate(math.dot(q, ab) / l2);
+                        float d = math.length(q - ab * u);
+                        if (d >= r) continue;
+                        float w = v * (1f - math.smoothstep(r * .45f, r, d)) * math.smoothstep(0f, .33f, u) * math.smoothstep(1f, .67f, u);
+                        int o = (row * FieldRes + col) * 4 + 3;
+                        if (w > math.f16tof32(frontPx[o])) frontPx[o] = (ushort)math.f32tof16(w);
+                    }
+            }
         }
 
         int frontStep = 1, frontMapI, frontMapJ, frontMapStep;

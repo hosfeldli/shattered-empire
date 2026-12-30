@@ -3,9 +3,14 @@
 //   * atlas 8 x 8 frames (frame k at column k % 8, row k / 8 from the bottom): r the flame light reaching the eye, sqrt-encoded
 //     (premultiplied by the smoke in front), g the smoke's opacity, b the flame's coverage; flow (r, g: frame k -> k + 1 in frame
 //     uv, .5 + d / (2 RANGE)) so two frames slide into each other instead of cross-dissolving;
-//   * the card turns about its own line to face the camera (the bake already holds the 45-degree view), its foot on the ground
-//     at both ends and the middle; seen end-on it turns toward the camera and shortens;
-//   * played at the real tempo of its flame height (the CPU's frames a second), each at its own frame, mirrored by its seed;
+//   * the card stands on its line up the camera's up (the bake already holds the 45-degree view), its foot on the ground at
+//     both ends and the middle; seen end-on the CPU fades it into three narrow pieces square to the view (P.z the width of
+//     the bake's window each shows, its start from the seed), so no flame stands out across the line;
+//   * played at the real tempo of its flame height: its frame (P.x) integrated on the CPU a frame at a time (FireStrips.cs
+//     TickStrip), never time x a rate that changes (that played it at -240..+290 frames a second, flashing); mirrored by its seed;
+//   * its depth taken ~.6 of its height nearer the camera (its screen position kept), so the card, leaning back from its foot,
+//     is not cut along a hard edge by rising ground, trunks or crowns at or behind the line; a trunk really in front still
+//     hides it, and a wider soft fade melts what is left;
 //   * colour from a ramp here: dark red only at the thinnest tips, orange through the body, a yellow-white core, kept at night
 //     (the night grade had turned the volumes salmon); smoke dark grey, lit warm right over the flames;
 //   * depth-tested and soft where it meets the ground or a trunk; premultiplied over.
@@ -47,7 +52,7 @@ Shader "SE/FireStrip"
                 float4 positionCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 float4 data : TEXCOORD1;    // x frame (0..64), y heat, z seed, w fog
-                float4 data2 : TEXCOORD2;   // x view depth, y soft depth (world), z fade, w the foot's v
+                float4 data2 : TEXCOORD2;   // x view depth, y soft depth (world), z fade, w the card's own u (+2 for a piece)
             };
 
             Varyings vertStrip(Attributes a, uint id : SV_InstanceID)
@@ -56,34 +61,27 @@ Shader "SE/FireStrip"
                 Varyings o = (Varyings)0;
                 float3 A = s.A.xyz, B = s.B.xyz, M = s.M.xyz;
                 float seed = s.A.w, heat = s.B.w, Hc = s.M.w;
-                float2 d2 = B.xz - A.xz;
-                float L = length(d2);
-                float2 ax = d2 / max(L, 1e-4);
-                float3 toCam = _WorldSpaceCameraPos - M;
-                float2 vh = normalize(toCam.xz + 1e-5);
-                // seen end-on the line turns toward the camera and shortens (a fire line running away from the view piles up)
-                float c = abs(dot(ax, vh));
-                float k = smoothstep(.55, .92, c);
-                float2 rightH = float2(-vh.y, vh.x);
-                float2 e2 = normalize(lerp(ax, rightH * (dot(ax, rightH) >= 0 ? 1 : -1), k) + 1e-5);
-                float Le = L * lerp(1, .75, k);
                 float u = a.uv.x, v = a.uv.y;
-                // checkpoint 2b: the foot on the front's curve (A, M and B are on the fire's contour), straightened only as it
-                // turns end-on
-                float2 bent = u < .25 ? A.xz : (u > .75 ? B.xz : M.xz);
-                float2 fxz = lerp(bent, M.xz + e2 * (u - .5) * Le, k);
-                float3 foot = float3(fxz.x, u < .25 ? A.y : (u > .75 ? B.y : M.y), fxz.y);
-                // the card's up: in the screen plane, square to its line (the bake's own 45-degree view)
-                float3 e = float3(e2.x, 0, e2.y);
-                float3 fwd = normalize(M - _WorldSpaceCameraPos);
-                float3 w = normalize(cross(fwd, e));
-                if (w.y < 0) w = -w;
+                // checkpoint 2b: the foot on the front's curve (A, M and B are on the fire's contour; a piece's three in a row
+                // square to the view)
+                float3 foot = u < .25 ? A : (u > .75 ? B : M);
+                // the card's up: the camera's, so its tongues stand upright on screen where the line slopes (the bake holds
+                // the 45-degree view)
+                float3 w = UNITY_MATRIX_V[1].xyz;
                 float3 wp = foot + w * ((v - SE_STRIP_FOOT_V) * Hc);
                 o.positionCS = TransformWorldToHClip(wp);
-                o.uv = float2(u, v);
-                float fr = frac((_SE_FxTime * s.P.x + s.P.y) / 64) * 64;
-                o.data = float4(fr, heat, seed, ComputeFogFactor(o.positionCS.z));
-                o.data2 = float4(-TransformWorldToView(wp).z, max(Hc * .12, .02), s.P.w, SE_STRIP_FOOT_V);
+                float fog = ComputeFogFactor(o.positionCS.z);
+                // the depth nearer the camera (the foot a little, the card above it .6 of its height), the screen position kept
+                float3 wpd = wp + normalize(_WorldSpaceCameraPos - wp) * (Hc * lerp(.12, .6, smoothstep(SE_STRIP_FOOT_V, SE_STRIP_FOOT_V + .3, v)));
+                float4 cd = TransformWorldToHClip(wpd);
+                o.positionCS.z = cd.z / cd.w * o.positionCS.w;
+                // a piece shows a window of the frame (its tongues at their natural size), kept off the frame's ends
+                float ww = s.P.z;
+                float tu = ww > 0 ? lerp(.1, .9 - ww, frac(seed * .3719)) + u * ww : u;
+                o.uv = float2(tu, v);
+                float fr = clamp(s.P.x, 0, 63.999);
+                o.data = float4(fr, heat, seed, fog);
+                o.data2 = float4(-TransformWorldToView(wpd).z, max(Hc * .3, .03), s.P.w, u + (ww > 0 ? 2 : 0));
                 return o;
             }
 
@@ -103,8 +101,11 @@ Shader "SE/FireStrip"
                 float e = (float)t.r * t.r;          // the flame light reaching the eye
                 float smoke = t.g, cov = t.b;
                 float fade = i.data2.z;
-                // checkpoint 2b: the strip's ends melt into its overlapping neighbours (no lone thin tongue at a hard end)
-                fade *= smoothstep(0, .16, i.uv.x) * smoothstep(1, .84, i.uv.x);
+                // checkpoint 2b: the strip's ends melt into its overlapping neighbours (no lone thin tongue at a hard end); a
+                // piece's wider, so it reads as one flame, not a cut-out
+                float lu = i.data2.w, ew = lu > 1.5 ? .3 : .16;
+                lu -= lu > 1.5 ? 2 : 0;
+                fade *= smoothstep(0, ew, lu) * smoothstep(1, 1 - ew, lu);
                 // soft where the card meets the ground or whatever stands in the fire
                 if (_SE_SoftParticles > .5)
                 {

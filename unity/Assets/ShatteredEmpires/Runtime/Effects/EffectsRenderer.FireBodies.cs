@@ -31,7 +31,7 @@ namespace SE.Runtime.Effects
 
         /// <summary>A sheet or front: Axis the unit direction it runs along (map xz), Length its half-length along it; Radius
         /// is then its half-depth across. Plain bodies have Length 0 (round).</summary>
-        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; public float3 EndA, EndB; public bool Ends; public float Fade, Eh, Er; public float3 Ep; public bool Evict; }   // fb/buildingfire anti-flash: Fade 0..1 its fade-in, Eh/Er/Ep its height, radius and root eased toward Height/Radius/Pos (buildings and hulls), Evict given way to the budget (fades out fast); GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs); EndA/EndB (map) a front marker's strip ends on the fire's contour (FireFront.cs)
+        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; public float3 EndA, EndB; public bool Ends; public float Fade, Eh, Er; public float3 Ep; public bool Evict; public float Phase, Fps, CardH; public float3 GA, GB, GR; public float4 SortD; public float K; public bool StripOn; }   // fb/buildingfire anti-flash: Fade 0..1 its fade-in, Eh/Er/Ep its height, radius and root eased toward Height/Radius/Pos (buildings and hulls), Evict given way to the budget (fades out fast); GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs); EndA/EndB (map) a front marker's strip ends on the fire's contour (FireFront.cs); Phase..StripOn: its strip's state, glided and integrated a frame at a time (FireStrips.cs TickStrip; GA/GB/GR its ends and root, map; SortD its pieces' draw depths; K how end-on it is seen, eased)
 
         [StructLayout(LayoutKind.Sequential)]
         struct FireBodyGpu
@@ -226,8 +226,9 @@ namespace SE.Runtime.Effects
         /// top 60 % of the flame in one period, a third of the gas speed; SE/FireBody's field cell is .6 of the flame's height,
         /// so the rise is counted in cells, one a puff). Integrated, not t x rate, so a flame that grows as it catches, or dies
         /// back, never jumps its field.</summary>
-        void AdvanceBodies(float dt)
+        void AdvanceBodies(float dt, bool running = true)
         {
+            stripDt = dt; stripRunning = running;
             if (dt <= 0f) return;
             // every front shares one clock, so where neighbouring segments overlap their fields match
             frontAnim += FrontPuff * dt;
@@ -243,6 +244,12 @@ namespace SE.Runtime.Effects
                 {
                     b.Eh += (b.Height - b.Eh) * ease; b.Er += (b.Radius - b.Er) * ease;
                     if (b.Kind == BodyHull || math.distancesq(b.Ep, b.Pos) > .36f) b.Ep = b.Pos; else b.Ep += (b.Pos - b.Ep) * ease;
+                }
+                if (b.Kind == BodyFront)
+                {
+                    long t0 = StripStats ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                    TickStrip(ref b, dt, running);   // its strip's ends, card and phase (FireStrips.cs)
+                    if (StripStats) statTickTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
                 }
                 int n = SubFlames(b);
                 for (int k = 0; k < n; k++)
@@ -347,7 +354,7 @@ namespace SE.Runtime.Effects
                 if (cx * cx + cz * cz > cullR2) continue;
                 var root = MapSpace.W(b.Pos);
                 if (wrapNow && periodNow > 0f) root.x += periodNow * math.round((camXNow - root.x) / periodNow);
-                if (b.Kind == BodyFront && stripMix > 0f) { AddStrip(b, root); if (stripMix >= 1f) continue; }
+                if (b.Kind == BodyFront && stripMix > 0f) { AddStrip(ref bodies[i], root); if (stripMix >= 1f) continue; }
                 // fb/buildingfire anti-flash (begin): drawn at its eased size and root (buildings, hulls), grown in and shrunk away
                 float show = BodyShow(b);
                 if (show < .02f) continue;
@@ -674,7 +681,7 @@ namespace SE.Runtime.Effects
                     // baked strip standing in the crown, its foot a third of the way up the tree among the leaves, turned to the
                     // camera (no switch to the old volumes when zooming out)
                     var root = new float3(t.x, gy + h * .32f, t.y);
-                    KeepFront(CrownStripKey(tile, slot), root, new float3(crownTan.x, 0, crownTan.y), math.clamp(cr * 1.05f, .1f, .45f), h * (.55f + .2f * ht), lvC, root.y, root.y);
+                    KeepFront(CrownStripKey(t.x, t.y), root, new float3(crownTan.x, 0, crownTan.y), math.clamp(cr * 1.05f, .1f, .45f), h * (.55f + .2f * ht), lvC, root.y, root.y);
                 }
                 else KeepFlame(tile * 8 + slot, BodyCrown, new float3(t.x, gy + h * .2f, t.y), math.clamp(cr * .85f, .07f, .36f), h * (.62f + .25f * ht), lvC);
                 slot++;
@@ -684,8 +691,18 @@ namespace SE.Runtime.Effects
             return spent + ForestSparks(p, level, close) - 1;
         }
 
+        /// <summary>A crown strip's key: its tree's (map position to 1/64 unit, the map's wrap folded in), so a crown's flame
+        /// stays on its tree (keyed by hex and slot, a key moved to the next tree when one ahead of it caught or burnt out:
+        /// 2026-12-30, its strip slid a unit in a frame). Clear of the front segments' range (from 0x50000000) and the markers'
+        /// (from 0x60000000).</summary>
+        int CrownStripKey(float x, float z)
+        {
+            if (viewPeriod > 0f) x -= viewPeriod * math.floor(x / viewPeriod);
+            int ix = (int)math.floor(x * 64f), iz = (int)math.floor(z * 64f);
+            return unchecked((int)0x58000000 + ((ix * 73856093 ^ iz * 19349663) & 0x07FFFFFF));
+        }
+
         /// <summary>Front segment keys: their own range, clear of the crown and smoulder keys (tile * 8 + k) and the others.</summary>
-        static int CrownStripKey(int tile, int slot) => unchecked((int)0x58000000 + tile * 8 + slot);
         static int FrontKey(int tile, int d, int s) => unchecked((int)0x50000000 + tile * 12 + d * 2 + s);
 
         /// <summary>Sparks and shimmer over a burning hex near the view; returns the particles spent (1 for the hex itself).</summary>
