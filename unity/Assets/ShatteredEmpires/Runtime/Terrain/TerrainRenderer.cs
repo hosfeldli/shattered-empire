@@ -250,9 +250,12 @@ namespace SE.Runtime.Landscape
         /// carry bit 8 (BlockClear); the chunk job tests only trees in those hexes against the discs. Rebuilds the chunks
         /// of old and new discs only when the set changes.
         /// </summary>
+        /// <summary>fb/treepass captures: one more disc kept clear while a capture stages plants of its own (GameBootstrap.TreePassShots).</summary>
+        public static Unity.Mathematics.float3? CaptureClearing;
         public void SetClearings(List<Unity.Mathematics.float3> discs)
         {
             EnsureLayout();
+            if (CaptureClearing.HasValue) discs = new List<Unity.Mathematics.float3>(discs) { CaptureClearing.Value };
             if (discs.Count == clearings.Length)
             {
                 bool same = true;

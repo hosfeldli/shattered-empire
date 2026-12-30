@@ -48,6 +48,15 @@ Shader "SE/Foliage"
         _GroundNoise ("Ground noise (as Terrain)", 2D) = "gray" {}
         _GroundDetail ("Ground detail (as Terrain)", 2D) = "gray" {}
         _Broadleaf ("Broadleaf 3 (edge-on card fade, soft crown terminator; fb/broadleaf)", Float) = 0
+        // fb/treepass (FoliageSprays.cs): the leaf sprays of the F4 trees and bushes
+        _TreePass ("Leaf sprays (FoliageAtlas3 top left: small leaves with their own normals)", Float) = 0
+        _LeafNTex ("Leaf spray normal xy, thinness (FoliageLeafN)", 2D) = "bump" {}
+        _TPLeaf ("Sprays: crown normal, leaf normal, leaf detail, edge-on erosion", Vector) = (1, .85, .80, .30)
+        _TPLight ("Sprays: wrap, sun left in the heart, shadow lift (tree heights), scatter", Vector) = (.45, .55, .22, .085)
+        _TPAmbLow ("Sprays: sky light in the heart", Vector) = (.60, .68, .50, 0)
+        _TPAmbHigh ("Sprays: sky light on the shell", Vector) = (1.15, 1.20, 1.04, 0)
+        _TPThru ("Sprays: colour of light through a leaf, w toward a low sun", Vector) = (1.12, 1.20, .40, .60)
+        _TPMisc ("Sprays: light from behind, ground bounce, rim, sheen", Vector) = (.55, .35, .25, .02)
     }
     SubShader
     {
@@ -94,6 +103,48 @@ Shader "SE/Foliage"
             clip(keep - frac(52.9829189 * frac(dot(p, float2(.06711056, .00583715)))) * .999 - .0005);
         }
         // ---------------------------------------------------------------- end fb/broadleaf
+        // ---------------------------------------------------------------- fb/treepass (2026-12-30)
+        // The F4 trees and bushes (tools/blender/build_trees4.py): a card is a branchlet of a few hundred small leaves
+        // (leaf_sprays.py), its cell in the top left quarter of FoliageAtlas3. What goes with it (_TreePass = 1, off with
+        // -perf-off treepass; the pines, ferns, bark and F3 cards are untouched):
+        //   - every leaf has its own tilt (FoliageLeafN), laid on the crown's normal along the card's uv axes;
+        //   - the shade is one term, the crown occlusion in the vertex alpha; leaves in the shade are lit by the sky, by the sun
+        //     the ground throws back and by the sun scattered through the crown, so a shaded side is green, not black;
+        //   - a card seen edge-on loses its leaves from the thin ones inward (a rising cutoff) instead of dissolving into dots.
+        float _TreePass;
+        float4 _TPLeaf, _TPLight, _TPAmbLow, _TPAmbHigh, _TPThru, _TPMisc;
+        TEXTURE2D(_LeafNTex); SAMPLER(sampler_LeafNTex);
+        #define SE_SPRAY_MEAN .196h   // the mean linear leaf colour of the spray cells (build_trees4.py prints it)
+        bool SE_SprayCard(float2 uv) { return _TreePass > .5 && uv.x < .5 && uv.y > .5; }
+        // how much the cutoff rises on a card seen edge-on (cardPlane: SE_CardPlane)
+        half SE_SprayEdge(float3 cardPlane, float3 positionWS)
+        {
+            float l2 = dot(cardPlane, cardPlane);
+            if (l2 < 1e-20) return 0;
+            half facing = (half)abs(dot(cardPlane * rsqrt(l2), normalize(_WorldSpaceCameraPos - positionWS)));
+            return (half)_TPLeaf.w * (1.0h - smoothstep(.05h, .32h, facing));
+        }
+        bool SE_SpraySet(float set) { return abs(set - 2.0) < .5; }   // the impostor sets baked from F4 models (TreeImpostors: 2 oak)
+        half SE_SprayDiffuse(half nl, half ao) { return saturate((nl + (half)_TPLight.x) / (1.0h + (half)_TPLight.x)) * lerp((half)_TPLight.y, 1.0h, ao); }
+        // sky light on a leaf, and the sunlit ground's light on the undersides (nc: the crown's own normal)
+        half3 SE_SprayAmbient(half3 ambient, half3 nc, half ao, half3 sunColor, half sunY)
+        {
+            half under = saturate(.4h - nc.y * .6h) * (half)_TPMisc.y;
+            return ambient * lerp((half3)_TPAmbLow.rgb, (half3)_TPAmbHigh.rgb, ao) + half3(.16h, .20h, .045h) * sunColor * (saturate(sunY) * under);
+        }
+        // the sun through the leaves (from behind, toward a low sun, and scattered inside the crown), the sky rim, a faint sheen
+        half3 SE_SprayGlow(half3 albedo, half3 n, half3 nc, half3 viewDir, half3 ambient, half3 sunColor, half3 sunDir, half ao, half thin, half lit)
+        {
+            half back = saturate(-dot(nc, sunDir)), low = saturate(-dot(viewDir, sunDir));
+            half through = (back * (half)_TPMisc.x + low * low * low * (half)_TPThru.w) * lerp(.35h, 1.0h, thin) * lerp(.5h, 1.0h, ao) * lerp(.45h, 1.0h, lit);
+            half scatter = (half)_TPLight.w * lerp(.45h, 1.0h, ao);
+            half3 c = albedo * (half3)_TPThru.rgb * sunColor * (through + scatter);
+            half rim = 1.0h - saturate(dot(n, viewDir));
+            c += albedo * ambient * (rim * rim * rim * (half)_TPMisc.z);
+            half nh = saturate(dot(n, normalize(sunDir + viewDir)));
+            return c + sunColor * (pow(nh, 20.0h) * (half)_TPMisc.w * lit * saturate(dot(n, sunDir) * 2.0h));
+        }
+        // ---------------------------------------------------------------- end fb/treepass
         TEXTURE2D(_GroundNoise); SAMPLER(sampler_GroundNoise);
         TEXTURE2D(_GroundDetail); SAMPLER(sampler_GroundDetail);
         TEXTURE2D(_LeavesTex); SAMPLER(sampler_LeavesTex);
@@ -463,14 +514,21 @@ Shader "SE/Foliage"
                 half diffuse = lerp(saturate(nl) * .75h + saturate((nl + .35h) / 1.35h) * .25h, saturate((nl + .30h) / 1.30h) * lerp(.42h, 1.0h, ao), leafK);
                 if (_Broadleaf > .5 && abs(i.impW.w - 1.0) > .5)   // fb/broadleaf: the soft crown terminator (every set but the fir)
                     diffuse = lerp(saturate(nl) * .75h + saturate((nl + .35h) / 1.35h) * .25h, saturate((nl + .52h) / 1.52h) * lerp(.40h, 1.0h, ao), leafK);
+                bool spray = _TreePass > .5 && SE_SpraySet(i.impW.w);   // fb/treepass: a set baked from an F4 model
+                if (spray) diffuse = lerp(diffuse, SE_SprayDiffuse(nl, ao), leafK);
                 half3 light = sun.color * diffuse * lit;
                 if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, n) + SE_FxLights(i.positionWS, half3(0, 1, 0)) * 1.4h * leafK;
                 half3 ambient = SE_Ambient(n) * lerp(half3(1, 1, 1), lerp(half3(.22h, .26h, .32h), half3(1.04h, 1.04h, 1.0h), ao), leafK);
+                if (spray) ambient = lerp(ambient, SE_SprayAmbient(SE_Ambient(n), n, ao, sun.color, sun.direction.y), leafK);
                 half3 color = albedo * (light + ambient);
                 half3 viewDir = (half3)normalize(GetWorldSpaceViewDir(i.positionWS));
+                if (spray) color += SE_SprayGlow(albedo, n, n, viewDir, ambient, sun.color, sun.direction, ao, .55h, lit) * leafK;
+                else
+                {
                 half back = saturate(dot(-viewDir, sun.direction));
                 color += albedo * half3(1.18h, 1.16h, .58h) * sun.color * (saturate(-nl) * .30h + pow(back, 4.0h) * .62h) * (.55h + .45h * ao) * lit * leafK;
                 color += albedo * ambient * pow(1.0h - saturate(dot(n, viewDir)), 3.0h) * .55h * leafK;
+                }
                 if (any(isnan(color)) || any(isinf(color))) color = albedo * .35h;
                 color = clamp(color, 0, 1.0h);
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), saturate(cov));
@@ -498,6 +556,21 @@ Shader "SE/Foliage"
                 half4 tex = SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, tuv, ddx(i.uv) * (grass ? .25 : 1.0), ddy(i.uv) * (grass ? .25 : 1.0));
                 half alphaWidth = max((half)fwidth(tex.a), .0001h);
                 float3 cardPlane = SE_CardPlane(i.positionWS);   // fb/broadleaf (differentiated here, used on the leaf cards below)
+                // fb/treepass: a leaf spray's own normals, along the card's uv axes (from the screen derivatives of position and uv)
+                bool spray = leaf && _Wind < 1.5 && SE_SprayCard(i.uv);
+                half3 nc = n;
+                half thin = .5h;
+                float3 dpx = ddx(i.positionWS), dpy = ddy(i.positionWS);
+                float2 dux = ddx(i.uv), duy = ddy(i.uv);
+                UNITY_BRANCH if (spray)
+                {
+                    half3 ln = SAMPLE_TEXTURE2D_GRAD(_LeafNTex, sampler_LeafNTex, i.uv * 2.0 - float2(0, 1), dux * 2.0, duy * 2.0).rgb;
+                    thin = ln.b;
+                    float s = dux.x * duy.y - duy.x * dux.y < 0 ? -1.0 : 1.0;
+                    float3 tu = (dpx * duy.y - dpy * dux.y) * s, tv = (dpy * dux.x - dpx * duy.x) * s;
+                    tu *= rsqrt(max(dot(tu, tu), 1e-20)); tv *= rsqrt(max(dot(tv, tv), 1e-20));
+                    n = (half3)normalize(nc * _TPLeaf.x + (tu * (ln.r * 2.0 - 1.0) + tv * (ln.g * 2.0 - 1.0)) * _TPLeaf.y);
+                }
                 float3 bloomP = i.objectPos / max(i.vary.z, .05) * 46.0;                 // shrub blossom cells (below), differentiated here
                 half bloomFar = smoothstep(.45h, .95h, (half)length(fwidth(bloomP)));
                 // foliage2 bark: the painted strip (u wraps by girth, v along the limb; birch for pale bark), explicit gradients
@@ -521,13 +594,15 @@ Shader "SE/Foliage"
                 {
                     // sharpened alpha-to-coverage (see the header): a one-pixel ramp at the cutoff, never a dither
                     half cut = (half)_Cutoff + fireV.a * .3h + fireV.r * .12h;   // a charring crown thins out (and a dying one, blightatmo)
+                    if (spray) cut += SE_SprayEdge(cardPlane, i.positionWS);   // fb/treepass
                     half a = (tex.a - cut) / alphaWidth + .5h;
                     clip(a - .02h);
                     coverage = saturate(a);
-                    if (SE_BroadleafCard(i.uv) && _Wind < 1.5) SE_EdgeOnClip(cardPlane, i.positionWS, i.positionCS.xy);   // fb/broadleaf
+                    if (!spray && SE_BroadleafCard(i.uv) && _Wind < 1.5) SE_EdgeOnClip(cardPlane, i.positionWS, i.positionCS.xy);   // fb/broadleaf
                     // the painted leaf light and shade, eased a quarter toward flat: at the tactical zoom a full-contrast card
                     // reads as dark speckle between the leaves (stylized realism: quiet crowns, the silhouette and light carry them)
                     detail = lerp(1.0h, tex.rgb / max((half)_LeafMean, .02h), .55h);   // trees2: eased 45% toward flat (calm at the tactical zoom; the clump value structure carries the form)
+                    if (spray) detail = lerp(1.0h, tex.rgb / SE_SPRAY_MEAN, (half)_TPLeaf.z);   // fb/treepass: small leaves carry their full light and shade
                     // a slow drift over the crown (branch to branch) and per tree, so a canopy is never one flat green
                     float3 q = i.positionWS * 9.0;
                     half patch = (half)(sin(q.x + sin(q.z * 1.3) * 1.7) * sin(q.z * .9 + q.y * 1.4) * .5 + .5);
@@ -547,10 +622,11 @@ Shader "SE/Foliage"
                         // turned autumn crown (warm tint) runs from gold to russet across its clumps, a few still green
                         float3 cc = floor(i.objectPos / max(i.vary.z, .05) * 7.0);
                         half ch = (half)SE_NHash(cc.xz * 1.7 + cc.y * 3.3 + i.vary.x * 9.0);
+                        if (spray) ch = patch; else   // fb/treepass: no blocks on the sprays, a slow drift from bough to bough
                         detail *= .86h + ch * .26h;
                         // new growth: the sunlit top of the crown paler and yellower
                         half ao2 = (half)i.grassTip.y;
-                        half tops = saturate(n.y * 1.4h - .25h) * ao2 * ao2;
+                        half tops = saturate((spray ? nc.y : n.y) * 1.4h - .25h) * ao2 * ao2;
                         detail *= lerp(half3(1, 1, 1), half3(1.14h, 1.13h, .82h), tops * .38h);
                         // shrubs (instance alpha, ChunkMeshJob.ShrubColor): blossom flecks on the outer shell, or red leaves
                         half variant = i.vary.w;
@@ -639,7 +715,7 @@ Shader "SE/Foliage"
                 {
                     // the crown's own shadow, sampled toward the sun by a fraction of the tree: the shade of other trees and
                     // buildings stays, the crown no longer shadows itself into a speckle (baked crown occlusion does that)
-                    float3 lifted = i.positionWS + sun.direction * (.10 * i.vary.z);
+                    float3 lifted = i.positionWS + sun.direction * ((spray ? _TPLight.z : .10) * i.vary.z);   // fb/treepass: further, its occlusion does the crown's own shade
                     shadow = GetMainLight(TransformWorldToShadowCoord(lifted)).shadowAttenuation;
                 }
                 half lit = shadow * sun.distanceAttenuation * (1.0h - SE_CloudShadow(i.positionWS));
@@ -648,6 +724,7 @@ Shader "SE/Foliage"
                 half canopyAO = leaf && v2 ? (half)i.grassTip.y : 1.0h;
                 if (leaf && v2) diffuse = saturate((nl + .30h) / 1.30h) * lerp(.42h, 1.0h, canopyAO);   // foliage round 2: the shaded heart gets less sun
                 if (leaf && v2 && SE_BroadleafCard(i.uv)) diffuse = saturate((nl + .52h) / 1.52h) * lerp(.40h, 1.0h, canopyAO);   // fb/broadleaf: soft terminator
+                if (spray) diffuse = SE_SprayDiffuse(nl, canopyAO);   // fb/treepass
                 if (grass) diffuse = lerp(.74h, 1.0h, saturate(nl)) * lerp(.90h, 1.0h, (half)i.grassTip.x);   // blades face every way; the tips catch more
                 half3 light = sun.color * diffuse * lit;
                 #if defined(_ADDITIONAL_LIGHTS)
@@ -662,6 +739,7 @@ Shader "SE/Foliage"
                 if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, n) + (leaf ? SE_FxLights(i.positionWS, half3(0, 1, 0)) * 1.4h : 0);
                 half3 ambient = SE_Ambient(n);
                 if (leaf && v2) ambient *= lerp(half3(.22h, .26h, .32h), half3(1.04h, 1.04h, 1.0h), canopyAO);   // foliage round 2: canopy occlusion, cool in the shade
+                if (spray) ambient = SE_SprayAmbient(SE_Ambient(n), nc, canopyAO, sun.color, sun.direction.y);   // fb/treepass
                 half3 color = albedo * (light + ambient);
                 half3 viewDir = (half3)normalize(GetWorldSpaceViewDir(i.positionWS));
                 if (grass)
@@ -670,6 +748,7 @@ Shader "SE/Foliage"
                     half back = saturate(dot(-viewDir, sun.direction));
                     color += albedo * half3(1.10h, 1.15h, .65h) * sun.color * (pow(back, 4.0h) * .55h + .08h) * (half)i.grassTip.x * lit;
                 }
+                else if (spray) color += SE_SprayGlow(albedo, n, nc, viewDir, ambient, sun.color, sun.direction, canopyAO, thin, lit);   // fb/treepass
                 else if (leaf && v2)
                 {
                     // foliage2: the sun through the leaves, warmer, strongest at the crown's thin outer leaves (their baked value
@@ -772,8 +851,9 @@ Shader "SE/Foliage"
                 if (i.surface == 14u) clip(SAMPLE_TEXTURE2D_GRAD(_LeavesTex, sampler_LeavesTex, SE_GrassUV(i.uv, i.cell), ddx(i.uv) * .25, ddy(i.uv) * .25).a - (half)_Cutoff);
                 else if (i.surface == 12u)
                 {
-                    clip(SE_LeafAlpha(i.uv) - (half)_Cutoff);
-                    if (SE_BroadleafCard(i.uv) && _Wind < 1.5) SE_EdgeOnClip(cardPlane, i.positionWS, i.positionCS.xy);   // fb/broadleaf (as the forward pass)
+                    bool spray = _Wind < 1.5 && SE_SprayCard(i.uv);   // fb/treepass
+                    clip(SE_LeafAlpha(i.uv) - (half)_Cutoff - (spray ? SE_SprayEdge(cardPlane, i.positionWS) : 0));
+                    if (!spray && SE_BroadleafCard(i.uv) && _Wind < 1.5) SE_EdgeOnClip(cardPlane, i.positionWS, i.positionCS.xy);   // fb/broadleaf (as the forward pass)
                 }
                 return 0;
             }
@@ -822,7 +902,8 @@ Shader "SE/Foliage"
                 half4 tex = SAMPLE_TEXTURE2D(_LeavesTex, sampler_LeavesTex, i.uv);
                 if (leaf) clip(tex.a - (half)_Cutoff);
                 half3 lin = SRGBToLinear(saturate(i.vcolor.rgb));
-                if (leaf) lin *= lerp(1.0h, tex.rgb / max((half)_LeafMean, .02h), .55h);
+                if (leaf && SE_SprayCard(i.uv)) lin *= lerp(1.0h, tex.rgb / SE_SPRAY_MEAN, (half)_TPLeaf.z);   // fb/treepass
+                else if (leaf) lin *= lerp(1.0h, tex.rgb / max((half)_LeafMean, .02h), .55h);
                 else if (_Foliage2 > .5 && i.surface == 13u)
                 {
                     bool birchBark = dot(i.vcolor.rgb, half3(.3h, .59h, .11h)) > .62h;
