@@ -205,7 +205,7 @@ namespace SE.Runtime.Effects
                     if ((j == smokeAt || j == smokeAt2) && R() < .85f) BuildingSmoke(OnRect(u, vv, roofY + hj * .75f), w * .6f + .03f, math.saturate(lv), ground);
                 }
                 float breachY = RoofHeight(type, mStage, b, cu, cv, rc, rs);
-                BuildingLight(tag + 200, OnRect(cu, cv, breachY + .08f), heat * (.6f + .6f * g), .6f);
+                BuildingLight(tag + 200, OnRect(cu, cv, breachY + .08f), heat * (.45f + .4f * g), .6f);   // (rework7: at .6 + .6g the roof round the breach went a pale cream at night)
                 // the roof edge in the fire's lee (or the nearest the breach in still air): a low sheet licking over it. Only an
                 // eave, where the roof holds one height along the piece: on a gable end the roof's slope left the sheet hanging in
                 // the air as a curtain with a straight foot. Its foot sits just inside the edge and a little under the roof
@@ -261,7 +261,7 @@ namespace SE.Runtime.Effects
                 }
             }
             // the ground and the walls lit: a heat spot at the foot (the fire light map)
-            if (band >= 1 || r.Share > .3f) FlameSpot(new float3(p.x, ground, p.z), radius * (.45f + .15f * band) * (1f + .45f * math.saturate(UnityEngine.Shader.GetGlobalVector(BurnFrontLightId).w)), .6f);
+            if (band >= 1 || r.Share > .3f) FlameSpot(new float3(p.x, ground, p.z), radius * (.45f + .15f * band) * (1f + .7f * math.saturate(UnityEngine.Shader.GetGlobalVector(BurnFrontLightId).w)), .6f);   // (wider at night: the street round a burning building lit)
             // a heavy, grey-black column: over the breach once the roof has gone, else out of the eaves
             if (R() < (band <= 1 ? .45f : .5f)) Plume(OnRect(cu * g, cv * g, RoofHeight(type, mStage, b, cu * g, cv * g, rc, rs) + .02f), band <= 1 ? .32f : band == 2 ? .45f : .58f, PlumeOil, band <= 1 ? .85f : 1f);
             return true;
