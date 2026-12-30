@@ -24,8 +24,19 @@ float4 _Shape;       // xyz mesh bounds centre (object space), w object-space ra
 float4 _Ranges;      // x max distance², y no-shadow distance², z LOD count, w 1 = sweep for shadow casters
 float4 _LodDistSq;   // x LOD0->1 distance², y LOD1->2 distance²
 float4 _LodArgs[6];  // per list: index count, start index, base vertex
+float4 _LodFade;     // fb/treelook: x half-width of the LOD crossfade band as a fraction of each LOD distance (0: hard switch)
 int _Count, _Cap, _Lists;
 float _Margin;
+
+// fb/treelook: an instance in a crossfade band goes into both LOD lists; its entry carries the fade in the high byte
+// (bits 24-30: the band progress t in 1/127ths, bit 31: 1 = the incoming LOD). SE/Foliage keeps a pixel of the outgoing LOD
+// where its screen noise is >= t and of the incoming one where it is < t, so the two dither to exactly one tree.
+void Append(uint list, uint i, uint fade)
+{
+    uint slot;
+    InterlockedAdd(_Args[list * 5 + 1], 1u, slot);
+    _Visible[list * (uint)_Cap + slot] = i | fade;
+}
 
 [numthreads(8, 1, 1)]
 void Clear(uint3 id : SV_DispatchThreadID)
@@ -73,8 +84,22 @@ void Cull(uint3 id : SV_DispatchThreadID)
     uint lod = 0;
     if (lods > 1 && dsq > _LodDistSq.x) lod = 1;
     if (lods > 2 && dsq > _LodDistSq.y) lod = 2;
-    uint list = lod + (noShadow ? (uint)lods : 0u);
-    uint slot;
-    InterlockedAdd(_Args[list * 5 + 1], 1u, slot);
-    _Visible[list * (uint)_Cap + slot] = i;
+    uint shadowOff = noShadow ? (uint)lods : 0u;
+    if (_LodFade.x > 0 && lods > 1)
+    {
+        float d = sqrt(dsq);
+        [unroll] for (int j = 0; j < 2; j++)
+        {
+            if (j + 1 >= lods) break;
+            float L = sqrt(j == 0 ? _LodDistSq.x : _LodDistSq.y), h = L * _LodFade.x;
+            if (abs(d - L) < h)
+            {
+                uint t = (uint)(saturate((d - (L - h)) / (2.0 * h)) * 127.0 + .5);
+                Append((uint)j + shadowOff, i, t << 24);
+                Append((uint)j + 1u + shadowOff, i, (t << 24) | 0x80000000u);
+                return;
+            }
+        }
+    }
+    Append(lod + shadowOff, i, 0u);
 }

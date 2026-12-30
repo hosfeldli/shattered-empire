@@ -38,6 +38,7 @@ namespace SE.Runtime.Rendering
         static readonly int CapId = Shader.PropertyToID("_Cap");
         static readonly int ListsId = Shader.PropertyToID("_Lists");
         static readonly int MarginId = Shader.PropertyToID("_Margin");
+        static readonly int LodFadeId = Shader.PropertyToID("_LodFade");   // fb/treelook: the dithered LOD crossfade band
         internal static readonly int DrawVisibleId = Shader.PropertyToID("_SE_Visible");
         internal static readonly int DrawVisibleParamsId = Shader.PropertyToID("_SE_VisibleParams");
 
@@ -124,7 +125,7 @@ namespace SE.Runtime.Rendering
 
         /// <summary>Clear the args of <paramref name="lists"/> lists (from <see cref="LodArgs"/>) and cull <paramref name="count"/> instances into them.</summary>
         internal static void Dispatch(GraphicsBuffer instances, int count, GraphicsBuffer visible, GraphicsBuffer args, int cap, int lists,
-            Vector4 shape, Vector4 ranges, Vector4 lodDistSq, float imageOffset, float casterHeight, float margin)
+            Vector4 shape, Vector4 ranges, Vector4 lodDistSq, float imageOffset, float casterHeight, float margin, float lodFade = 0f)
         {
             cs.SetBuffer(clearKernel, ArgsId, args);
             cs.SetVectorArray(LodArgsId, LodArgs);
@@ -144,6 +145,7 @@ namespace SE.Runtime.Rendering
             cs.SetInt(CountId, count);
             cs.SetInt(CapId, cap);
             cs.SetFloat(MarginId, margin);
+            cs.SetVector(LodFadeId, new Vector4(lodFade, 0f, 0f, 0f));
             cs.Dispatch(cullKernel, (count + 63) / 64, 1, 1);
             Tally(count);
         }

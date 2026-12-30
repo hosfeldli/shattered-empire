@@ -100,6 +100,20 @@ namespace SE.Runtime.Horde
         readonly Clinger[] clingers = new Clinger[4096];
         int clingerCount;
 
+        /// <summary>
+        /// fb/tidemass (2026-12-29): the tide as a crowd of persistent creatures (MireCrowd) instead of the bodies invented per
+        /// hex below; null or PerfFlags.OffTideCrowd: the per-hex bodies on the heap (the before). The thrown, the Worm's
+        /// clingers and the husks are drawn on top either way.
+        /// </summary>
+        public MireCrowdBase Crowd;
+        bool gpuDraw;
+        Vector3 lastEye;
+        Material[] gpuMats;
+        bool gpuMeshes;
+        /// <summary>fb/tidemass: the dirt a running creature kicks up (map position on the ground, map heading, on the corrupted film).</summary>
+        public Action<float3, float3, bool> CrowdDust;
+        public static bool CrowdOn => !SE.Runtime.PerfFlags.OffTideCrowd;
+
         public MireBodies()
         {
             var shader = Resources.Load<Shader>("Shaders/MireCreature");
@@ -198,6 +212,7 @@ namespace SE.Runtime.Horde
         {
             if (curN != null) { Array.Clear(curN, 0, n); Array.Clear(prevN, 0, n); shownCount = 0; revision = -1; }
             flyerCount = 0; clingerCount = 0; huskHead = huskCount = 0;
+            Crowd?.Clear();
             if (hitAt != null) for (int i = 0; i < hitAt.Length; i++) hitAt[i] = -100f;
             for (int l = 0; l < 3; l++) batches[l]?.Clear();
             Drawn0 = Drawn1 = DrawnImpostor = Thrown = Husks = 0;
@@ -218,7 +233,7 @@ namespace SE.Runtime.Horde
         {
             if (!Heap.Tiles.IsCreated) return 0f;
             if (!Heap.ObstCells.IsCreated) Heap.SetObstacles(Obstacles);
-            return MireHeap.Surface(Heap.Tiles, Heap.W, Heap.H, Heap.Wrap, Heap.Fuse, Heap.Cap, Heap.ObstCells, Heap.Obst, Heap.Moves, Heap.Wounds, new float2(x, z), time, out _) * M;
+            return MireHeap.Surface(Heap.Tiles, Heap.W, Heap.H, Heap.Wrap, Heap.Fuse, Heap.Cap, Heap.ObstCells, Heap.Obst, Heap.Moves, Heap.Wounds, new float2(x, z), time, out _, MireHeap.Film) * M;
         }
 
         /// <summary>
@@ -246,8 +261,10 @@ namespace SE.Runtime.Horde
         public void NoteThrow(WorldModel world, float x, float z, float radius, int count, float time)
         {
             if (!ok || world == null || !world.Ready) return;
+            if (Crowd != null && CrowdOn) Crowd.NoteBlast(x, z, radius, time);
             int k = Fx ? Math.Min(44, Math.Max(count > 0 ? 6 : 0, count / 3)) : Math.Min(24, Math.Max(count > 0 ? 3 : 0, count / 4));
             uint seed = (uint)(x * 1000f) * 73856093u ^ (uint)(z * 1000f) * 19349663u ^ (uint)(time * 60f);
+            if (Crowd != null && CrowdOn) k = Math.Min(k, 10);   // fb/tidemass: the crowd's own bodies fly; a few gibs on top
             for (int i = 0; i < k && flyerCount < flyers.Length; i++)
             {
                 float a = U(seed, i * 7) * 6.2832f, r = radius * .5f * U(seed, i * 7 + 1);
@@ -297,6 +314,7 @@ namespace SE.Runtime.Horde
             if (!Fx || hitAt == null || world == null || !world.Ready) return;
             int t = world.Grid.TileAt(x, z);
             if ((uint)t < (uint)hitAt.Length) hitAt[t] = time;
+            Crowd?.NoteHit(t, time);
         }
         static uint Pcg(uint v)
         {
@@ -322,6 +340,44 @@ namespace SE.Runtime.Horde
             Shader.SetGlobalFloat(HordeTimeId, time);
             for (int l = 0; l < 2; l++) batches[l].Shadows = Shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
             if (revision != f.Revision) Track(f, time);
+            gpuDraw = false;
+            if (Crowd is MireCrowdGpu gpu && CrowdOn && gpu.Ok)
+            {
+                // fb/tidemass (60,000 creatures): the GPU crowd simulates and draws the living itself (indirect draws); the
+                // thrown, clingers and husks go first in its buffers
+                GeometryUtility.CalculateFrustumPlanes(cam, planes);
+                float pk = cam.orthographic ? 0f : cam.pixelHeight / (2f * Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad));
+                float op = cam.orthographic ? cam.pixelHeight / (2f * Mathf.Max(.01f, cam.orthographicSize)) : 0f;
+                if (!gpuMeshes) { gpu.SetMeshes(batches[0].Mesh, batches[1].Mesh, batches[2].Mesh); gpuMats = new[] { batches[0].Material, batches[1].Material, batches[2].Material }; gpuMeshes = true; }
+                int k0 = 0, k1 = 0, k2 = 0;
+                Thrown = Fly(f, world, eye, pk, op, time, dt, ref k0, ref k1, ref k2, los, his);
+                Cling(eye, pk, op, ref k0, ref k1, ref k2, los, his);
+                Husks = DrawHusks(world, eye, pk, op, camX, time, ref k0, ref k1, ref k2, los, his);
+                gpu.Budget0 = Budget0; gpu.Budget1 = Budget1; gpu.BudgetImpostor = BudgetImpostor;
+                gpu.Step(f, Heap, world, Obstacles, cam, planes, eye, camX, time, dt, outs, k0, k1, k2, CrowdDust);
+                for (int l = 0; l < 3; l++) batches[l].Clear();
+                gpuDraw = true; lastEye = eye;
+                Drawn0 = gpu.Drawn0; Drawn1 = gpu.Drawn1; DrawnImpostor = gpu.Drawn2;
+                return;
+            }
+            if (Crowd is MireCrowd cpuCrowd && CrowdOn)
+            {
+                // fb/tidemass: the crowd (MireCrowd) writes the living from offset 0; the thrown, clingers and husks follow
+                GeometryUtility.CalculateFrustumPlanes(cam, planes);
+                float pk = cam.orthographic ? 0f : cam.pixelHeight / (2f * Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad));
+                float op = cam.orthographic ? cam.pixelHeight / (2f * Mathf.Max(.01f, cam.orthographicSize)) : 0f;
+                cpuCrowd.Budget0 = Budget0; cpuCrowd.Budget1 = Budget1; cpuCrowd.BudgetImpostor = BudgetImpostor;
+                cpuCrowd.Step(f, Heap, world, cam, planes, eye, camX, time, dt, outs[0], outs[1], outs[2], out int k0, out int k1, out int k2, los, his, CrowdDust);
+                Thrown = Fly(f, world, eye, pk, op, time, dt, ref k0, ref k1, ref k2, los, his);
+                Cling(eye, pk, op, ref k0, ref k1, ref k2, los, his);
+                Husks = DrawHusks(world, eye, pk, op, camX, time, ref k0, ref k1, ref k2, los, his);
+                for (int l = 0; l < 3; l++) if (los[l].x > his[l].x) { los[l] = eye; his[l] = eye; }
+                batches[0].UploadRange(outs[0], 0, k0, los[0], his[0]);
+                batches[1].UploadRange(outs[1], 0, k1, los[1], his[1]);
+                batches[2].UploadRange(outs[2], 0, k2, los[2], his[2]);
+                Drawn0 = k0; Drawn1 = k1; DrawnImpostor = k2;
+                return;
+            }
 
             // ---- visible hexes and their level by on-screen size; budgets raise the thresholds until they fit
             GeometryUtility.CalculateFrustumPlanes(cam, planes);
@@ -626,6 +682,7 @@ namespace SE.Runtime.Horde
         public void Draw()
         {
             if (!ok) return;
+            if (gpuDraw && Crowd is MireCrowdGpu gpu) { gpu.Draw(gpuMats, Shadows ? ShadowCastingMode.On : ShadowCastingMode.Off, lastEye); return; }
             for (int l = 0; l < 3; l++) batches[l].Draw();
         }
 
@@ -640,6 +697,7 @@ namespace SE.Runtime.Horde
             for (int l = 0; l < 2; l++) if (vats[l] != null) UnityEngine.Object.Destroy(vats[l]);
             if (work.IsCreated) work.Dispose();
             Heap.Dispose();
+            Crowd?.Dispose(); Crowd = null;
             ok = false;
         }
 

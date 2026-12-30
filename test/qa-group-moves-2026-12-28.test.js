@@ -83,7 +83,9 @@ test('200 mixed units on an attack order march there as a group: 98 % respond wi
   const foe = g.spawn(g.civs[1], 'rifle_squad', at(h, d, 26), .02), spot = g.spawn(g.civs[0], 'rifle_squad', foe, 1.2);
   for (const o of [foe, spot]) { o.hp = o.maxHp = 1e7; o.stance = 'holdFire'; }
   for (let i = 0; i < 12; i++) g.tick();   // the spotter's sight reaches the target
-  const m = measure(g, units, { c: 'attack', units: units.map((u) => u.id), target: foe.id }, foe, 75);
+  // fb/forestdrive (2026-12-29): 90 s, was 75: the march crosses woods, where the heavy hulls now shove through at .5-.6 of
+  // their open pace (user: large vehicles slow in forest), so the group arrives later; the respond and arrive shares stand
+  const m = measure(g, units, { c: 'attack', units: units.map((u) => u.id), target: foe.id }, foe, 90);
   assert.equal(m.noOrder, 0);
   assert.ok(m.start2s >= .98, `responded within 2 s: ${(m.start2s * 100).toFixed(1)} %`);
   assert.ok(m.arrive >= .95, `arrived: ${(m.arrive * 100).toFixed(1)} %`);

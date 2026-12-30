@@ -57,6 +57,7 @@ import { dxBetween, tileAt, wrapX, TILE_X, TILE_Z } from './actionNavigation.js'
 import { emit } from './combat.js';
 import { MIRE, isMire, mirePour, mireState } from './mire.js';
 import { EFFECT, MUT, mutOn } from './mireMutations.js';
+import { tideNotify } from './tideNotices.js';   // fb/tidemass: the Tide's alerts are silent
 
 export const STRAIN_KINDS = ['brute', 'spitter', 'bulwark', 'delver', 'swarm'];
 export const STRAIN_TYPES = { brute: 'blight_brute', spitter: 'blight_spitter', bulwark: 'blight_bulwark', delver: 'blight_delver', swarm: 'blight_swarm' };
@@ -65,12 +66,12 @@ export const STRAIN_TYPES = { brute: 'blight_brute', spitter: 'blight_spitter', 
 export const STRAINS = {
   brute: { from: 3, perHive: 1, every: 8, max: 10, sg: .8, hp: 420, speed: .78, worth: 60, reach: 1.1, reachB: 1.5, windup: .9, cd: 2.6, dmg: 40, vsB: 3.4,
     slamR: .9, spill: 30, burn: .06 },
-  spitter: { from: 5, perHive: 1, every: 10, max: 8, sg: .5, hp: 150, speed: .9, worth: 30, range: 6.5, near: 1.2, windup: 1.1, cd: 5.2, flight: 1.5, dmg: 28, r: .85,
+  spitter: { from: 5, intro: 4, perHive: 1, every: 10, max: 8, sg: .5, hp: 150, speed: .9, worth: 30, range: 6.5, near: 1.2, windup: 1.1, cd: 5.2, flight: 1.5, dmg: 28, r: .85,
     pool: 14, burn: .12 },
   // mire2: the bulwark wards the mass round it (hordePacks.hordeWard); it has no blow of its own
-  bulwark: { from: 6, perHive: 1, every: 9, max: 5, sg: .45, hp: 950, speed: .58, worth: 90, ward: 2.6, wardMul: .4, spill: 45, burn: .04 },
+  bulwark: { from: 6, intro: 5, perHive: 1, every: 9, max: 5, sg: .45, hp: 950, speed: .58, worth: 90, ward: 2.6, wardMul: .4, spill: 45, burn: .04 },
   // mire2: the delver tunnels to the rear (dig), surfaces after a tremor (rise) with a pool of the Mire, then breaks like a brute
-  delver: { from: 7, perHive: 1, every: 8, max: 6, sg: .5, hp: 340, speed: .85, worth: 70, dig: 1.5, rise: 2.6, pool: 90, poolPerWave: 6, poolMax: 360, reach: 1.1, reachB: 1.5,
+  delver: { from: 7, intro: 6, perHive: 1, every: 8, max: 6, sg: .5, hp: 340, speed: .85, worth: 70, dig: 1.5, rise: 2.6, pool: 90, poolPerWave: 6, poolMax: 360, reach: 1.1, reachB: 1.5,
     windup: .8, cd: 2.4, dmg: 32, vsB: 3, slamR: .85, spill: 20, burn: .08, stun: 2.5 },
   // mire2: the swarm flies straight over walls at soft targets and eats them (dps a second within r); a low aircraft
   swarm: { from: 6, perHive: 1, every: 7, max: 10, sg: .6, hp: 150, speed: 1.7, worth: 40, r: .95, dps: 7, vsB: 1.5, reach: 14, alt: .55, spill: 0, burn: .2 },
@@ -136,7 +137,11 @@ export function strainsFor(h, wave, nests) {
   return STRAIN_KINDS.map((k) => {
     const S = STRAINS[k];
     const from = k === 'swarm' && swarmed ? Math.min(S.from, 4) : S.from;
-    if (wave < from || nests <= 0) return 0;
+    if (nests <= 0) return 0;
+    // fb/tidemass (2026-12-29; the user: "I haven't seen the new enemies"): a strain's introduction. From its `intro` wave
+    // (before its full `from` one) a wave brings one specimen, whatever the nests, so every kind turns up by wave 6 and is
+    // announced (a banner and a ping on the client) before it comes in numbers
+    if (wave < from) return S.intro && wave >= S.intro ? Math.max(0, Math.min(1, S.max - alive[k])) : 0;
     let want = nests * (S.perHive + Math.floor((wave - from) / S.every)) + Math.floor(grade * S.sg);
     if (doubled) want = Math.ceil(want * EFFECT.hives);
     if (k === 'swarm' && swarmed) want *= 3;
@@ -189,7 +194,7 @@ function born(game, h, k, x, z, t, hpMul = 1) {
 function announce(game, st, k, t) {
   if (st.seen & BIT[k]) return;
   st.seen |= BIT[k];
-  for (const c of game.civs) if (!c.horde && c.alive) game.notify(c.id, NOTICE[k][1], { kind: 'warning', level: 'major', title: NOTICE[k][0], tile: t });
+  for (const c of game.civs) if (!c.horde && c.alive) tideNotify(game, c.id, NOTICE[k][1], { kind: 'warning', level: 'major', title: NOTICE[k][0], tile: t });
 }
 
 /** A delver digs in at (x, z): it tunnels to the defence's rear (rearTarget), with no unit until it surfaces. */
@@ -199,6 +204,8 @@ function dig(game, h, st, x, z, t) {
     const u = born(game, h, 'delver', x, z, t);
     if (!u) return;
     st.list.push({ uid: u.id, k: 'delver', tile: t, ph: PH_WALK, at: 0, ax: 0, az: 0, tgt: 0, ready: r2(game.time + 1.5), hx: 0, hz: 0, half: 0 });
+    emit(game, { k: 'horde', o: 'strain', a: t, b: t, s: u.id, bx: x, bz: z, ty: 'born', d: 3 });   // fb/tidemass: was silent
+    announce(game, st, 'delver', t);
     return;
   }
   // it comes up beside its goal, on the side it came from (never inside the structure)
@@ -378,7 +385,7 @@ function tunnel(game, h, st, s) {
       emit(game, { k: 'horde', o: 'strain', a: s.tile, b: s.tile, s: 0, bx: s.ax, bz: s.az, ty: 'rise', d: 3, f: S.rise });
       const team = game.civs[game.buildings.get(s.tgt)?.owner]?.team;
       for (const c of game.civs) if (!c.horde && c.alive && (team == null || c.team === team))
-        game.notify(c.id, 'A Delver is breaking the surface inside your lines.', { kind: 'warning', level: 'major', title: 'Delver', tile: s.tile });
+        tideNotify(game, c.id, 'A Delver is breaking the surface inside your lines.', { kind: 'warning', level: 'major', title: 'Delver', tile: s.tile });
     }
     return false;
   }

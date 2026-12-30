@@ -145,7 +145,7 @@ test('coalition: the AI rivals of a runaway human leader ally against it, from m
   assert.equal(inPact(g, 2, 3), true);
   assert.equal(g.hostile(1, 0), true, 'and keep fighting the leader');
   assert.equal(g.hostile(0, 3), true);
-  assert.ok(g.outbox.some(([to, m]) => to === -1 && /Rivals are allying against/.test(m.text)), 'everyone is told');
+  assert.ok(!g.outbox.some(([to, m]) => to === -1 && /Rivals are allying against/.test(m.text)), 'no notice (quiet alerts, 2026-12-29)');
   at(g, COALITION.from + 100);
   assert.ok(coalitionStep(g, power([7000, 4000, 3000, 2000])), 'kept while the leader is well ahead');
   at(g, COALITION.from + 120);

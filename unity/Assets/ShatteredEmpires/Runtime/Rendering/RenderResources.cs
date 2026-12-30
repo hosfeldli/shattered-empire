@@ -72,6 +72,7 @@ namespace SE.Runtime.Rendering
                     TreeFoliage.SetFloat("_Foliage2", 1f);
                     TreeFoliage.SetFloat("_LeafMean", FoliageLeafMean2);
                     TreeFoliage.SetTexture("_LeavesTex", atlas2);
+                    TreeFoliage.SetFloat("_Broadleaf", PerfFlags.OffBroadleaf ? 0f : 1f);   // fb/broadleaf: edge-on card fade, soft crown terminator
                 }
                 Rock = new Material(foliageShader) { name = "SE Rock", enableInstancing = true };
                 Rock.SetFloat("_Rock", 1f);

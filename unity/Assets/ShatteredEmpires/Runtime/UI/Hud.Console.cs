@@ -13,7 +13,7 @@ namespace SE.Runtime.UI
     /// Bottom-left, docked to the minimap: the slim Materials / Power / Units bars with
     /// their net rates (their left edges follow the bezel), the idle-units button, an all-production button, the local-view (Z) toggle, and the attack
     /// banner ("CINDERHOLD UNDER ATTACK · Space to jump") raised with a minimap ping on every new attack.
-    /// Bottom centre: the Build (B) and Terrain (T) buttons, which toggle workstream G's radial wheels
+    /// Bottom centre: the Defense (B) and Infrastructure (T) buttons, which toggle workstream G's radial wheels
     /// (Hud.Base.cs: ToggleBuildWheel / ToggleTerrainWheel, BuildWheelOpen / TerrainWheelOpen); the console, dock and
     /// selection panel are registered with G's RegisterWheelKeepOut so no wheel covers them. Everything is built
     /// once; text changes only when its value does; counts are refreshed four times a second.
@@ -96,7 +96,7 @@ namespace SE.Runtime.UI
             // bottom centre: Build · B and Infrastructure · T (fb/infra 2026-12-28: was Terrain)
             dock = UiKit.Fx(El("se-dock", root), "se-fx--cup");   // rises into place (centred by translate -50%)
             dock.pickingMode = PickingMode.Ignore;
-            dockBuild = DockButton("build", null, () => { if (DockBuildPressed != null) DockBuildPressed(); else ToggleBuildWheel(false); });
+            dockBuild = DockButton("defense", null, () => { if (DockBuildPressed != null) DockBuildPressed(); else ToggleBuildWheel(false); });
             dockTerrain = DockButton("infrastructure", null, () => { if (DockTerrainPressed != null) DockTerrainPressed(); else ToggleTerrainWheel(false); });
             // the wheels (G) keep clear of everything docked
             RegisterWheelKeepOut(console); RegisterWheelKeepOut(dock); RegisterWheelKeepOut(card);
@@ -171,9 +171,9 @@ namespace SE.Runtime.UI
             if (!action) { UiKit.HideNow(attackBanner); attackUntil = 0; }
             if (action)
             {
-                SetDockLabel(dockBuild, "Build · " + HudKey("build", "B"));
+                SetDockLabel(dockBuild, "Defense · " + HudKey("build", "B"));
                 SetDockLabel(dockTerrain, "Infrastructure · " + HudKey("terrain", "T"));
-                dockBuild.tooltip = "Build\nDefenses, trenches and Field Repair. Defenses and trenches can also go on neutral ground.";
+                dockBuild.tooltip = "Defense (" + HudKey("build", "B") + ")\nTrenches, watchtowers, bunkers, anti-armor, anti-air and artillery emplacements, Field Repair and sensor posts. Defenses and trenches can also go on neutral ground.";
                 dockTerrain.tooltip = "Infrastructure (" + HudKey("terrain", "T") + ")\nRoads (dirt, gravel, paved) and bridges (footbridge, timber trestle, steel girder) with a live preview, plus the earthworks brush (raise, lower, flatten, smooth) on the outer arc.";
                 zoomButton.tooltip = "Local view (" + HudKey("minimap_zoom", "Z") + ")\nCycle the minimap: whole map, the area around the camera, then a closer view.";
                 idleButton.tooltip = "Idle units (" + HudKey("idle_units", "F1") + ")\nSelects every idle unit and jumps to one; again for the next. Ctrl+" + HudKey("idle_units", "F1") + " selects without moving the camera.";
@@ -298,28 +298,9 @@ namespace SE.Runtime.UI
             if (!session.ActionRts || session.Spectator || !session.World.Ready) return;
             var g = session.World.Grid;
             int tile = g.TileAt(x, z);
-            if (tile >= 0) session.LastAlertTile = tile;
-            bool samePlace = !float.IsNaN(lastAttackPoint.x) && Mathf.Abs(g.DxWrap(lastAttackPoint.x, x)) < 10f && Mathf.Abs(lastAttackPoint.y - z) < 10f;
-            bool fresh = !samePlace || now - lastAttackAt > 20f;
-            lastAttackAt = now;
-            lastAttackPoint = new Vector2(x, z);
-            if (!fresh) return;
-            // name the base it is at, else the forces
-            string place = null;
-            float best = float.MaxValue;
-            foreach (var s in session.Objectives.Values)
-            {
-                if (!s.IsBase || s.Owner != session.CivId) continue;
-                float dx = g.DxWrap(s.X, x), dz = s.Z - z, d = dx * dx + dz * dz;
-                float reach = Mathf.Max(6f, s.Radius * 2f);
-                if (d < reach * reach && d < best) { best = d; place = s.Name; }
-            }
-            attackText.text = (string.IsNullOrEmpty(place) ? "FORCES" : place.ToUpperInvariant()) + " UNDER ATTACK";
-            attackHint.text = HudKey("alert", "Space") + " to jump";
-            UiKit.Show(attackBanner);
-            attackUntil = now + 6f;
-            if (App.GameSettings.AlertSounds) game?.Audio?.Ui("notify");
-            LogEvent(attackText.text, "critical", tile);   // the event log (Hud.Navigation.cs)
+            if (tile >= 0) session.LastAlertTile = tile;   // the alert key still jumps to the latest fight
+            // quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked, the
+            // notifications are just annoying"): no banner, sound or event-log line; the minimap ping alone marks it
         }
 
         void JumpToAlert()

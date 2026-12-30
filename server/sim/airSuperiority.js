@@ -17,7 +17,9 @@ import { resumeOf, returnToBase } from './actionAir.js';   // (circular through 
 import { rangeBonus } from './actionUnitUpgrades.js';
 
 export const DOGFIGHT = {
-  cone: 1.05,     // half-angle (rad) of the nose cone a missile can be launched in
+  // airflight (2026-12-29, user: "jets doing anti-air don't look correct"): 1.05 -> .6 (about 34 degrees): a missile leaves
+  // along the nose at a quarry the jet is pointing at, never at one sixty degrees off to the side
+  cone: .6,       // half-angle (rad) of the nose cone a missile can be launched in
   scan: 6,        // search radius around itself (no station)
   leash: 6.5,     // how far from its station centre it will chase (an area patrol: its radius + 1.5)
   drop: 9,        // a chase further than this from its station is broken off

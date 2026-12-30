@@ -66,8 +66,12 @@ Shader "SE/Terrain"
         // player's defense ring of influence (0.5 = the edge, inside > 0.5), same encoding as the territory alpha.
         // _SE_InfluenceParams: x strength (0 off, faint when idle, 1 while placing a defense), y range. _SE_InfluenceColor: sRGB team colour.
         TEXTURE2D(_SE_InfluenceTex);
+        TEXTURE2D(_SE_CanopyTex); float4 _SE_CanopyParams;   // fb/treelook: crown coverage (CanopyField.cs); x on, y shade, z sun offset, w occlusion
         float4 _SE_InfluenceParams;
         float4 _SE_InfluenceColor;
+        // fb/grassgpu (Rendering/GrassField.cs): x 1 while the blade field draws, y its level-of-detail scale, z/w its logical-distance
+        // fade; rect: xy min, z 1 / size of its square, w the level at which far blades start to fade
+        float4 _SE_GrassField, _SE_GrassRect;
 
         float SE_Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
         float SE_Noise(float2 p)
@@ -424,6 +428,18 @@ Shader "SE/Terrain"
                     albedo = lerp(albedo, albedo * half3(1.06h, 1.12h, .80h), saturate(sward * 2.2h - 1.2h) * swVis * .60h);
                     swardGrad = (sA.ba - .5h) * 2.0h * swVis;
                 }
+                // fb/grassgpu: under the blade field the ground between the blades is in their shade (a field reads full, not
+                // see-through); the shade fades out exactly as the blades do (their square's edge, their far level, the zoom)
+                UNITY_BRANCH if (_SE_GrassField.x > .5)
+                {
+                    float2 gr = (wp.xz - _SE_GrassRect.xy) * _SE_GrassRect.z;
+                    half gEdge = (half)saturate(min(min(gr.x, 1.0 - gr.x), min(gr.y, 1.0 - gr.y)) * 16.0);
+                    half gLam = (half)max(log2(max(distance(_WorldSpaceCameraPos, wp) * _SE_GrassField.y, 1e-6)), 0.0);
+                    half under = gEdge * (1.0h - smoothstep((half)_SE_GrassRect.w, (half)_SE_GrassRect.w + 1.0h, gLam))
+                        * (1.0h - smoothstep((half)_SE_GrassField.z, (half)_SE_GrassField.w, (half)camDist)) * grassy * (1.0h - worn) * (1.0h - sparse * .5h);
+                    half3 deep = lerp(half3(.66h, .72h, .58h), half3(.78h, .82h, .74h), (half)saturate((gLam - 1.0h) / 2.4h));   // the sward's shaded floor between the blades
+                    albedo *= lerp(half3(1, 1, 1), deep, under);
+                }
 
                 // Biome materials (world round 3, maps request: arid maps carry DESERT, boreal TUNDRA, wetland MARSH).
                 // The weights blend across hex edges like the colour, so each material fades in at its border.
@@ -775,7 +791,7 @@ Shader "SE/Terrain"
                     half rotK = smoothstep(.12h, .62h, rot + (rn - .5h) * .38h) * (1.0h - apron);
                     half lum = dot(albedo, half3(.30h, .59h, .11h));
                     half3 dead = lerp(half3(lum, lum, lum) * half3(.78h, .77h, .74h), earth * half3(.40h, .39h, .37h), .3h + .3h * rn);
-                    albedo = lerp(albedo, dead, rotK * .92h);
+                    albedo = lerp(albedo, dead, rotK * .92h * (half)(_SE_BlightParams.y > 0 ? _SE_BlightParams.y : 1));   // y: fb/tidemass, fainter after the crowd
                 }
                 half damp =smoothstep(.60h, .85h, m2) * vegetated * .5h;
                 // ground under falling rain is wet at once (regional rain, WeatherField); the server's wetness builds up slowly
@@ -820,6 +836,20 @@ Shader "SE/Terrain"
                 n = SE_Relief(wp, n, clod, (scar * .5h + soilness) * .012h * (.2h + nearDetail * .8h));
 
                 half3 color = SE_Shade(albedo, wp, n, 0);
+                // fb/treelook: past the tree shadow band (36 from the eye, where the crowns stop casting) the ground under a wood
+                // keeps their shade: the crown field read toward the sun by the crown height takes out most of the direct light,
+                // the field under the point a little of the sky (CanopyField.cs). Faded in across the band edge.
+                UNITY_BRANCH if (_SE_CanopyParams.x > .5 && camDist > 30.0)
+                {
+                    float3 sunDir = _MainLightPosition.xyz;
+                    float2 toSun = sunDir.xz / max(sunDir.y, .30) * _SE_CanopyParams.z;
+                    half crown = SAMPLE_TEXTURE2D_LOD(_SE_CanopyTex, sampler_SE_GroundTex, SE_MapUV(wp + float3(toSun.x, 0, toSun.y)), 0).r;
+                    half under = SAMPLE_TEXTURE2D_LOD(_SE_CanopyTex, sampler_SE_GroundTex, SE_MapUV(wp), 0).r;
+                    half band = smoothstep(32.0h, 40.0h, (half)camDist) * (1.0h - apron);
+                    half3 sky = albedo * SE_Ambient(n);
+                    color -= max(color - sky, 0) * crown * (half)_SE_CanopyParams.y * band;
+                    color *= 1.0h - under * (half)_SE_CanopyParams.w * band;
+                }
                 half3 viewDir = normalize(GetWorldSpaceViewDir(wp));
                 Light sun = GetMainLight();
                 half sheen = pow(saturate(dot(n, normalize(sun.direction + viewDir))), 24.0h) * wet * .015h;   // R28: damp, not glossy

@@ -213,6 +213,7 @@ namespace SE.Runtime.Effects
                 f.Last = p;
             }
             UpdateAAMissiles(dt);   // aircombat: the small AA missiles (EffectsRenderer.AAMissiles.cs)
+            UpdateFalls(dt);   // airflight: aircraft shot down, falling (EffectsRenderer.AirBlast.cs)
             missileBodies.MarkDirty();
             EndShells();
         }

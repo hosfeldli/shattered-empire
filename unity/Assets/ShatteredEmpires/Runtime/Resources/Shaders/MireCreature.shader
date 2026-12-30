@@ -20,6 +20,7 @@ Shader "SE/MireCreature"
         _Impostor ("Impostor quad", Float) = 0
         _Gloss ("Chitin gloss", Range(0, 1)) = .5
         _Ember ("Ember colour", Color) = (1, .36, .07, 1)
+        _Strain ("Strain accent (rgb, a strength)", Color) = (0, 0, 0, 0)
     }
     SubShader
     {
@@ -38,6 +39,7 @@ Shader "SE/MireCreature"
         float _HordeTime, _Impostor, _Gloss;
         float _SE_MireWet;   // trailer pass 4 (-perf-off mirewet)
         float4 _Ember;
+        float4 _Strain;   // fb/tidemass: a strain's own accent (eyes, seams and an outline rim); a = 0 for the mass
 
         float3 MC_RotX(float3 p, float a) { float s, c; sincos(a, s, c); return float3(p.x, p.y * c - p.z * s, p.y * s + p.z * c); }
         float3 MC_RotY(float3 p, float a) { float s, c; sincos(a, s, c); return float3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); }
@@ -268,7 +270,13 @@ Shader "SE/MireCreature"
                 emis *= min(1.0h, 1.6h / peak);
                 emis.g = min(emis.g, emis.r * .36h);
                 emis.b = min(emis.b, emis.r * .08h);
+                // fb/tidemass (2026-12-29; the user: "special units are hard to distinguish"): a strain's eyes, seams and sac burn
+                // in its own colour (not the mass's ember) and a coloured rim outlines its silhouette, so in a dense horde each
+                // one reads at a glance by colour as well as by its shape and size
+                half sk = (half)_Strain.a;
+                emis = lerp(emis, (half3)_Strain.rgb * glow * 1.7h * flicker, sk);
                 color += emis;
+                color += (half3)_Strain.rgb * sk * pow(1.0h - nv, 3.2h) * .8h;
                 // a hit: its cracks flare and a brief warm rim (trailer pass 4: the flat .6 sheen lit a dark body into a pale
                 // cream ghost at the lens; -perf-off mirewet keeps it)
                 if (_SE_MireWet > .5)

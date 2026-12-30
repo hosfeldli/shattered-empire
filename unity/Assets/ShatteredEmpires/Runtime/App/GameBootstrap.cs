@@ -88,7 +88,7 @@ namespace SE.Runtime.App
         float probeAt;
         string shotSegment = "";
         float shotAt;
-        double stallNet, stallPresent, stallTerrain, stallCity, stallUnits;
+        double stallNet, stallPresent, stallTerrain, stallCity, stallUnits, lastBootMs;
         int stallMsgs, gcLast, gc1Last;
         static double Ms(long since) => (Stopwatch.GetTimestamp() - since) * 1000.0 / Stopwatch.Frequency;
 
@@ -200,6 +200,7 @@ namespace SE.Runtime.App
             units.BurningBody = fx.BurningMan;   // fb/firelook: the flames on a man dying burning (UnitRenderer.BurnDeath.cs)
             wildlife = new Wildlife();
             fx.Blast += wildlife.Disturb;
+            fx.Blast += SE.Runtime.Rendering.TreeInteraction.Blast;   // fb/treelook: trees lean from the shock front
             atmosphere = new Atmosphere(cam, sun);
             weather = new WeatherPresenter();
             atmosphere.RegionalWeather = true;
@@ -343,6 +344,7 @@ namespace SE.Runtime.App
             }
             atmosphere?.ApplyQuality(GameSettings.AmbientOcclusion, GameSettings.PostProcessing && GameSettings.DepthOfField, GameSettings.ShadowQuality);
             terrain.TreeDensity = GameSettings.VegetationDensity; terrain.TreeDistance = GameSettings.VegetationDistance; terrain.LodDistance = GameSettings.TerrainDetail;
+            ApplyGrassQuality();   // fb/grassgpu (GameBootstrap.GrassField.cs)
             fx.Intensity = GameSettings.EffectsQuality;
             units.OperationalDistance = GameSettings.UnitDetail;
             units.ApplyBattleDetail(opts.Has("battle-detail") ? Mathf.Clamp(opts.Int("battle-detail", GameSettings.BattleDetail), 0, 3) : GameSettings.BattleDetail);   // scale phase 2
@@ -918,6 +920,7 @@ namespace SE.Runtime.App
             recent.Add(frameMs);
             double mainMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
             perf.Sample(frameMs, mainMs);
+            lastBootMs = mainMs;   // fb/farfps: the stress report's bootstrap share (GameBootstrap.Scale.cs)
             SoakSample(frameMs, mainMs);
             SoakFrameEnd(mainMs);   // fb/lateperf2
             TelemetryFrame(frameMs, mainMs);   // diagnostics (GameBootstrap.Telemetry.cs, docs/TELEMETRY.md)
@@ -961,6 +964,7 @@ namespace SE.Runtime.App
             if (phase == Phase.Playing && !reviewCapturing) commander.Update(time, overUi || BodyCamTakesPointer || BattleCamTakesPointer);
             long tq = Stopwatch.GetTimestamp();
             PhaseAllocMark(-1);
+            phaseCyc = ThreadCycles.Now();   // fb/farfps
             PhaseMarkers[0].Begin();
             PresentHorde(dt);   // BLIGHT survival mode (GameBootstrap.Horde.cs); reads this frame's events first
             NoteBattleEvents();   // fb/cinecam: the battle camera's interest field
@@ -1000,6 +1004,7 @@ namespace SE.Runtime.App
             Mark(3, ref tq);
             warzone.ServerTime = session.ServerTime;
             warzone.Update(session.Trenches, session.TrenchRevision, session.Battlefield, session.BattlefieldRevision, DefenceSignature(), ground.IsWasteland);
+            ForestDriveFrame(dt);   // fb/forestdrive: worn lanes to the terrain, trees felled ahead of hulls and bent beside them
             Mark(4, ref tq);
             Mark(5, ref tq);
             stallCity = Ms(ts); ts = Stopwatch.GetTimestamp();
@@ -1077,6 +1082,7 @@ namespace SE.Runtime.App
             long td = Stopwatch.GetTimestamp();
             SE.Runtime.Rendering.InstanceBatch.ProbeNoShadows = (gpuProbeShadow & 1) != 0;   // fb/lateperf2: -perf-probe, one category's shadows off
             if ((gpuProbeSkip & 1) == 0) terrain.Draw(images, cam.transform.position);   // fb/squadjob: -stress-gpu-probe skips a category at a time
+            if ((gpuProbeSkip & 1) == 0) DrawGrassField(dt);   // fb/grassgpu (GameBootstrap.GrassField.cs)
             DrawMark(0, ref td);
             shroud?.Draw(cam, phase == Phase.Playing && world.Ready, fog.Enabled, world.Grid.Wrap, new Vector2(atmosphere.WindMap.x, atmosphere.WindMap.z), dt, atmosphere.Dim);
             atmosphere.NeedsDepth = shroud != null && shroud.Active;
@@ -1121,8 +1127,15 @@ namespace SE.Runtime.App
         static readonly Unity.Profiling.ProfilerMarker[] PhaseMarkers = System.Array.ConvertAll(PhaseNames, n => new Unity.Profiling.ProfilerMarker("SE.Present." + n));
         static readonly Unity.Profiling.ProfilerMarker NetMarker = new Unity.Profiling.ProfilerMarker("SE.Net"), HudMarker = new Unity.Profiling.ProfilerMarker("SE.Hud"),
             UnitsMarker = new Unity.Profiling.ProfilerMarker("SE.Units.Update"), AnimateMarker = new Unity.Profiling.ProfilerMarker("SE.City.Animate"), HudOverlayMarker = new Unity.Profiling.ProfilerMarker("SE.Hud.Overlays");
+        /// <summary>fb/farfps: main-thread CPU cycles per phase this frame (ThreadCycles: a phase that waits on another thread
+        /// shows far fewer cycles per ms than one that computes; the stress report's "SCALE loop" line).</summary>
+        readonly double[] phaseMc = new double[10];
+        ulong phaseCyc;
         void Mark(int k, ref long since)
         {
+            ulong cyc = ThreadCycles.Now();
+            phaseMc[k] = phaseCyc == 0 || cyc < phaseCyc ? 0 : (cyc - phaseCyc) * 1e-6;
+            phaseCyc = cyc;
             PhaseMarkers[k].End();
             if (k + 1 < PhaseMarkers.Length) PhaseMarkers[k + 1].Begin();
             long now = Stopwatch.GetTimestamp();
@@ -1541,6 +1554,7 @@ namespace SE.Runtime.App
                                 audioDirector?.Loss(p, e.Owner == session.CivId, rts.Distance);   // fb/music
                             }
                         }
+                        else if (IsAircraftType(t)) PresentShotDown(e, t, p, reach);   // airflight: an aircraft destroyed in the air (GameBootstrap.Air.cs)
                         else if (!t.Contains("drone") && t != "fighter" && t != "jet_fighter" && t != "bomber" && t != "helicopter" && Near(p, reach))
                         {
                             fx.Blood(p, .075f);
@@ -1755,7 +1769,7 @@ namespace SE.Runtime.App
 
         void OnDestroy()
         {
-            terrain?.Dispose(); city?.Dispose(); warzone?.Dispose(); units?.Dispose(); fx?.Dispose(); wildlife?.Dispose(); fog?.Dispose(); shroud?.Dispose(); ground?.Dispose(); relief?.Dispose();
+            terrain?.Dispose(); grassField?.Dispose(); city?.Dispose(); warzone?.Dispose(); units?.Dispose(); fx?.Dispose(); wildlife?.Dispose(); fog?.Dispose(); shroud?.Dispose(); ground?.Dispose(); relief?.Dispose();
             atmosphere?.Dispose(); weather?.Dispose(); audioDirector?.Dispose(); commander?.Dispose(); DisposeHorde();
             net?.Dispose();
             session?.World.Dispose();

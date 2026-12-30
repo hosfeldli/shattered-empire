@@ -38,7 +38,7 @@ namespace SE.Runtime.UI
         /// turret just show that one"): tells CityRenderer.DefenceSlots how loudly to draw the empty slots this frame. A slot
         /// clicked (or its wheel open): only that slot. A turret clicked: no slots at all, the turret's wheel is the subject.
         /// The base wheel open, or the base selected: that base's slots in full, locked and road-blocked ones included. The
-        /// build wheel open: every base's. Otherwise the slots stay quiet and brighten only as the pointer comes near.
+        /// defense wheel open: every base's. Otherwise the slots stay quiet and brighten only as the pointer comes near.
         /// </summary>
         void PublishSlotFocus(bool active)
         {

@@ -52,6 +52,9 @@ namespace SE.Core.Protocol
         public BurntRecord[] Burnt = Array.Empty<BurntRecord>();
         /// <summary>fb/rubble: rubble heaps ('rb').</summary>
         public RubbleRecord[] Rubble = Array.Empty<RubbleRecord>();
+        /// <summary>fb/forestdrive: worn tracks ('tk'): per hex, Value = the 6 x 2-bit edge levels (bits 2d..2d+1: the edge toward
+        /// neighbour d, 1 trail or felled lane, 2 track, 3 dirt road; server forestDrive.js).</summary>
+        public TileValue[] Tracks = Array.Empty<TileValue>();
     }
 
     /// <summary>
@@ -64,6 +67,7 @@ namespace SE.Core.Protocol
         public BattlefieldState Updated = new BattlefieldState();
         public int[] CratersGone, WrecksGone, ImpactsGone, ScorchGone, WearGone, SmokeGone, IntensityGone;
         public int[] BurningGone, BurntGone, RubbleGone;
+        public int[] TracksGone;   // fb/forestdrive
     }
 
     /// <summary>Rows grouped by tile, in the order the server listed them within a tile (crater stamping keeps the first six).</summary>
@@ -127,11 +131,12 @@ namespace SE.Core.Protocol
         readonly TileGroups<TileValue> burning = new TileGroups<TileValue>(r => r.Tile);
         readonly TileGroups<BurntRecord> burnt = new TileGroups<BurntRecord>(r => r.Tile);
         readonly TileGroups<RubbleRecord> rubble = new TileGroups<RubbleRecord>(r => r.Tile);
+        readonly TileGroups<TileValue> tracks = new TileGroups<TileValue>(r => r.Tile);   // fb/forestdrive
 
         public void Clear()
         {
             craters.Clear(); wrecks.Clear(); impacts.Clear(); scorch.Clear(); wear.Clear(); smoke.Clear(); intensity.Clear();
-            burning.Clear(); burnt.Clear(); rubble.Clear();
+            burning.Clear(); burnt.Clear(); rubble.Clear(); tracks.Clear();
             Version = -1;
         }
 
@@ -139,7 +144,7 @@ namespace SE.Core.Protocol
         {
             craters.Reset(s.Craters); wrecks.Reset(s.Wrecks); impacts.Reset(s.Impacts);
             scorch.Reset(s.Scorch); wear.Reset(s.Wear); smoke.Reset(s.Smoke); intensity.Reset(s.Intensity);
-            burning.Reset(s.Burning); burnt.Reset(s.Burnt); rubble.Reset(s.Rubble);
+            burning.Reset(s.Burning); burnt.Reset(s.Burnt); rubble.Reset(s.Rubble); tracks.Reset(s.Tracks);
             Version = version;
         }
 
@@ -148,7 +153,7 @@ namespace SE.Core.Protocol
             var u = d.Updated;
             craters.Apply(u.Craters, d.CratersGone); wrecks.Apply(u.Wrecks, d.WrecksGone); impacts.Apply(u.Impacts, d.ImpactsGone);
             scorch.Apply(u.Scorch, d.ScorchGone); wear.Apply(u.Wear, d.WearGone); smoke.Apply(u.Smoke, d.SmokeGone); intensity.Apply(u.Intensity, d.IntensityGone);
-            burning.Apply(u.Burning, d.BurningGone); burnt.Apply(u.Burnt, d.BurntGone); rubble.Apply(u.Rubble, d.RubbleGone);
+            burning.Apply(u.Burning, d.BurningGone); burnt.Apply(u.Burnt, d.BurntGone); rubble.Apply(u.Rubble, d.RubbleGone); tracks.Apply(u.Tracks, d.TracksGone);
             Version = d.Version;
         }
 
@@ -156,7 +161,7 @@ namespace SE.Core.Protocol
         {
             Craters = craters.ToArray(), Wrecks = wrecks.ToArray(), Impacts = impacts.ToArray(),
             Scorch = scorch.ToArray(), Wear = wear.ToArray(), Smoke = smoke.ToArray(), Intensity = intensity.ToArray(),
-            Burning = burning.ToArray(), Burnt = burnt.ToArray(), Rubble = rubble.ToArray(),
+            Burning = burning.ToArray(), Burnt = burnt.ToArray(), Rubble = rubble.ToArray(), Tracks = tracks.ToArray(),
         };
     }
 
@@ -289,6 +294,7 @@ namespace SE.Core.Protocol
             if (bf["bn"] is JArray na) foreach (var x in na) if (x is JArray r && r.Count >= 2)
                 bn.Add(new BurntRecord { Tile = I(r[0], -1), Stage = I(r[1]), Dir = r.Count > 2 ? I(r[2], -1) : -1, Burnt = r.Count <= 3 || I(r[3]) == 1 });
             s.Burnt = bn.ToArray();
+            s.Tracks = Values(bf["tk"], 1f);   // fb/forestdrive
             return s;
         }
 
@@ -304,6 +310,7 @@ namespace SE.Core.Protocol
                 CratersGone = Tiles(r?["c"]), WrecksGone = Tiles(r?["w"]), ImpactsGone = Tiles(r?["m"]),
                 ScorchGone = Tiles(r?["sc"]), WearGone = Tiles(r?["wr"]), SmokeGone = Tiles(r?["s"]), IntensityGone = Tiles(r?["i"]),
                 BurningGone = Tiles(r?["fb"]), BurntGone = Tiles(r?["bn"]), RubbleGone = Tiles(r?["rb"]),
+                TracksGone = Tiles(r?["tk"]),
             };
         }
 

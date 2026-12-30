@@ -172,8 +172,11 @@ namespace SE.Runtime.App
 
         Color32[] RenderShot(int w, int h)
         {
-            var target = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-            target.antiAliasing = 1;
+            // fb/treelook: with the game's MSAA (URP takes a target texture's sample count instead of the asset's), so a shot shows
+            // the leaves' alpha-to-coverage edges as the game does, not as a hard cutout
+            int msaa = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline is UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset urp ? Mathf.Max(1, urp.msaaSampleCount) : 1;
+            var target = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, msaa);
+            var resolved = msaa > 1 ? RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 1) : target;
             var before = RenderTexture.active;
             float aspect = rts.Cam.aspect;
             var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
@@ -181,7 +184,8 @@ namespace SE.Runtime.App
             {
                 rts.Cam.aspect = w / (float)h;
                 RenderPipeline.SubmitRenderRequest(rts.Cam, new RenderPipeline.StandardRequest { destination = target });
-                RenderTexture.active = target;
+                if (resolved != target) Graphics.Blit(target, resolved);
+                RenderTexture.active = resolved;
                 tex.ReadPixels(new Rect(0, 0, w, h), 0, 0); tex.Apply();
                 return tex.GetPixels32();
             }
@@ -190,6 +194,7 @@ namespace SE.Runtime.App
                 rts.Cam.aspect = aspect;
                 RenderTexture.active = before;
                 RenderTexture.ReleaseTemporary(target); Destroy(tex);
+                if (resolved != target) RenderTexture.ReleaseTemporary(resolved);
             }
         }
 

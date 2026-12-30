@@ -37,8 +37,20 @@ namespace SE.Runtime.Horde
 
         /// <summary>Hexes corrupted now (read only; tests and captures).</summary>
         public int Count => live.Count;
+        /// <summary>fb/tidemass (2026-12-29): the crowd tide: a hex the mass holds stays its own colour (the creatures carry the
+        /// mass); the grey shows, fainter (<c>_SE_BlightParams.y</c>), only on ground the tide has left, as it recovers.</summary>
+        public bool AfterOnly;
+        public const float AfterStrength = .55f;
         /// <summary>Corruption 0..1 of hex t.</summary>
         public float At(int t) => t >= 0 && t < level.Length ? level[t] : 0f;
+
+        /// <summary>blightmaps (2026-12-29): the Tide's wilds of a generated Blight world (server defs.BLIGHT_WILDS,
+        /// blightMaps.blightWilds): a standing grey under the land beyond the heartland's wall, one byte per hex (0..255), laid
+        /// under the Mire's own corruption (the texture shows the larger). Null: none. Applied at the next update.</summary>
+        byte[] floor;
+        bool floorDone;
+        public void SetFloor(byte[] perHex) { floor = perHex; floorDone = false; }
+        byte Floor(int t) => floor != null && t < floor.Length ? floor[t] : (byte)0;
 
         void Ensure(MireField f)
         {
@@ -61,11 +73,18 @@ namespace SE.Runtime.Horde
         /// </summary>
         public void Update(MireField f, float dt, bool enabled)
         {
-            if (f == null || f.Q == null) return;
+            // (blightmaps: the wilds' floor needs only the grid, so it shows from the start, before the field's first data)
+            if (f == null || f.Q == null && (floor == null || f.N <= 0)) return;
             if (!enabled) { if (on) { on = false; Shader.SetGlobalVector(ParamsId, Vector4.zero); } return; }
             Ensure(f);
+            if (!floorDone && floor != null && floor.Length == f.N)
+            {
+                floorDone = true;
+                for (int t = 0; t < f.N; t++) if (floor[t] > px[t]) { px[t] = floor[t]; dirty = true; }
+                if (dirty) { dirty = false; tex.SetPixelData(px, 0); tex.Apply(false, false); }
+            }
             clock += dt;
-            if (clock >= Tick)
+            if (clock >= Tick && f.Q != null)
             {
                 float step = clock;
                 clock = 0f;
@@ -80,8 +99,8 @@ namespace SE.Runtime.Horde
                     if (level[t] >= 1f) continue;
                     level[t] = Mathf.Min(1f, level[t] + rise * k);
                     if (!listed[t]) { listed[t] = true; live.Add(t); }
-                    px[t] = (byte)(level[t] * 255f);
-                    dirty = true;
+                    byte held = AfterOnly ? Floor(t) : (byte)Mathf.Max(Floor(t), level[t] * 255f);
+                    if (held != px[t]) { px[t] = held; dirty = true; }
                 }
                 // the corrupted hexes the mass has left recover slowly
                 for (int k = live.Count - 1; k >= 0; k--)
@@ -89,14 +108,15 @@ namespace SE.Runtime.Horde
                     int t = live[k];
                     if (f.CreaturesOf(f.Q[t]) >= fuse * ClearAt) continue;
                     level[t] = Mathf.Max(0f, level[t] - heal);
-                    byte b = (byte)(level[t] * 255f);
+                    byte b = (byte)Mathf.Max(Floor(t), level[t] * (floor != null && AfterOnly ? 255f * AfterStrength : 255f));
                     if (b != px[t]) { px[t] = b; dirty = true; }
                     if (level[t] <= 0f) { listed[t] = false; live[k] = live[live.Count - 1]; live.RemoveAt(live.Count - 1); }
                 }
                 if (dirty) { dirty = false; tex.SetPixelData(px, 0); tex.Apply(false, false); }
             }
             Shader.SetGlobalTexture(TexId, tex);
-            Shader.SetGlobalVector(ParamsId, new Vector4(live.Count > 0 ? 1f : 0f, 0f, 0f, 0f));
+            // (with the wilds the after-tide grey is scaled into the texture instead, so the wilds draw at full strength)
+            Shader.SetGlobalVector(ParamsId, new Vector4(live.Count > 0 || floorDone ? 1f : 0f, AfterOnly && floor == null ? AfterStrength : 1f, 0f, 0f));
             on = true;
         }
 
@@ -104,7 +124,7 @@ namespace SE.Runtime.Horde
         public void Clear()
         {
             System.Array.Clear(level, 0, level.Length); System.Array.Clear(px, 0, px.Length); System.Array.Clear(listed, 0, listed.Length);
-            live.Clear(); clock = 0f; dirty = false;
+            live.Clear(); clock = 0f; dirty = false; floor = null; floorDone = false;
             if (tex != null) { tex.SetPixelData(px, 0); tex.Apply(false, false); }
             Shader.SetGlobalVector(ParamsId, Vector4.zero);
             on = false;

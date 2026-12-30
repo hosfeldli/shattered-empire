@@ -170,6 +170,7 @@ namespace SE.Runtime.Horde
         public void Announce(string text, string sub, Color color, float time, string kicker = null)
         {
             int tone = ToneOf(color);
+            if (!Callouts && tone != 2) return;   // tidemass: no callouts of what the Tide is doing; results (relief) stay
             int pri = tone == 0 ? (color.g < .22f ? 3 : 2) : 1;
             kicker ??= tone == 0 ? SE.Runtime.UI.ModeNames.EnemyUpper : tone == 1 ? "WARNING" : "RESPITE";
             var toneColor = tone == 0 ? G.Danger : tone == 1 ? G.Ember : G.Rot;
@@ -180,6 +181,14 @@ namespace SE.Runtime.Horde
             }
             Begin(kicker, text, sub, toneColor, pri, time);
         }
+
+        /// <summary>
+        /// fb/tidemass (2026-12-29; the user: "remove the alerts and information on what the AI is doing and what's being
+        /// attacked, the notifications are just annoying"): off, the Tide gets no danger or warning banners (waves, strains,
+        /// moves, bosses, breaches), no minimap pings and no screen-edge threat markers. Relief banners (a wave survived, a hive
+        /// or the Heart burned, a boss slain, a pile collapsed) still show. The server's twin is server/sim/tideNotices.js.
+        /// </summary>
+        public static bool Callouts = false;
 
         /// <summary>0 danger (red), 1 warning (amber, orange), 2 relief (the Blight's green).</summary>
         static int ToneOf(Color c) => c.g > c.r + .04f ? 2 : c.g > .45f ? 1 : 0;
@@ -551,7 +560,7 @@ namespace SE.Runtime.Horde
                 if (!float.IsNaN(panelBottom)) topLimit = Mathf.Max(110f, panelBottom);
                 var panelRef = root.panel;
                 float w = root.resolvedStyle.width, h = root.resolvedStyle.height;
-                if (panelRef != null && w > 10 && h > 10)
+                if (Callouts && panelRef != null && w > 10 && h > 10)
                 {
                     foreach (var t in s.Threats)
                     {

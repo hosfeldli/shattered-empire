@@ -80,8 +80,7 @@ namespace SE.Runtime.Audio
             // fb/music: building-site recordings replace the synthesized hammer and welder (AudioSynth.Construction.cs fills the rest)
             Shot("cn_hammer", "cn_hammer_01", "cn_hammer_02", "cn_hammer_03", "cn_hammer_04", "cn_hammer_05");
             Shot("cn_weld", "cn_weld_01", "cn_weld_02", "cn_weld_03");
-            // the Mire's creatures: recordings that HordeAudio.Register mixes with its synthesized calls
-            Shot("blight_screech", "mire_screech_01", "mire_screech_02", "mire_screech_03");
+            // the Mire's creatures: recordings only (fb/tidemass: HordeAudio no longer synthesizes any; it reuses these for its telegraphs)
             Shot("blight_growl", "mire_growl_01", "mire_growl_02", "mire_growl_03", "mire_growl_04");
             Shot("blight_spit", "mire_hiss_01", "mire_hiss_02");
             // stingers from the generated score
@@ -119,7 +118,6 @@ namespace SE.Runtime.Audio
             Shot("bc_cloth", "bc_cloth_0", "bc_cloth_1");
             Shot("bc_rifle_close", "rifle_01", "rifle_02");
             Shot("bc_rifle_close_heavy", "rifle_03", "rifle_01");
-            Shot("blight_chitter", "blight_chitter_0", "blight_chitter_1", "blight_chitter_2", "blight_chitter_3");
             Shot("blight_crunch", "blight_crunch_0", "blight_crunch_1", "blight_crunch_2", "blight_crunch_3");
             Shot("blight_worm_leap", "blight_worm_leap_0", "blight_worm_leap_1");
             Shot("blight_worm_dive", "blight_worm_dive_0", "blight_worm_dive_1");
@@ -131,7 +129,7 @@ namespace SE.Runtime.Audio
                 ("city", "amb_city"), ("construction", "amb_construction"), ("river_close", "amb_river_close"), ("tracks", "tracks_detail"), ("tracks", "tracks_01"), ("battle", "amb_battle"), ("birds", "amb_birds"), ("music_menu_main", "sc_menu_theme"), ("fire", "amb_fire"),
                 ("dread", "amb_dread"), ("wind_high", "amb_wind_high"), ("storm", "amb_wind_storm"), ("rain_heavy", "amb_rain_heavy"),
                 ("fire_large", "amb_fire_large"), ("coast", "amb_coast"), ("stream", "amb_stream"),
-                ("bc_breath_calm", "bc_breath_calm"), ("bc_breath_hard", "bc_breath_hard"), ("blight_swarm_far", "blight_swarm_far"), ("blight_swarm_near", "blight_swarm_near") })
+                ("bc_breath_calm", "bc_breath_calm"), ("bc_breath_hard", "bc_breath_hard") })
             {
                 var clip = Clip(pair.Item2);
                 if (clip != null) Loops[pair.Item1] = clip;

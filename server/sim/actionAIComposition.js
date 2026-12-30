@@ -333,5 +333,5 @@ export function announce(game, civ, p, top, note) {
   const foe = owner != null && game.civs[owner];
   if (!foe?.human || game.time - (c.told[owner] ?? -1e9) < COMP.tell) return;
   c.told[owner] = game.time;
-  game.notify(owner, `${civ.name || 'The enemy'} has scouted your ${what} and is answering with ${with_}.`, { kind: 'war', level: 'info' });
+  /* quiet alerts (2026-12-29, user: "remove the alerts and information on what the AI is doing and what's being attacked"): no message */
 }

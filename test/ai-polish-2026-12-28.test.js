@@ -135,7 +135,7 @@ test('decided: a crushing lead finishes a rival on up to ENDGAME.most bases', ()
   assert.equal(decided({ time: ENDGAME.real + 1 }, { ...p, adapt: { ratio: ENDGAME.lead } }, target, bases(ENDGAME.left + 1)), false);
 });
 
-test('scaleNotice tells the human side when the boost starts, grows and ends; scaleWire gives the HUD figure', () => {
+test('scaleNotice sends no message any more; scaleWire still gives the HUD figure', () => {
   const g = create([ai, { human: true }]);
   const sent = [];
   const notify = g.notify.bind(g);
@@ -143,15 +143,10 @@ test('scaleNotice tells the human side when the boost starts, grows and ends; sc
   const civ = g.civs[0], a = civ.aiPlan.adapt = { boost: .15 };
   at(g, 600);
   A._test.scaleNotice(g, civ, a);
-  assert.equal(sent.length, 1); assert.equal(sent[0][0], 1); assert.ok(/\+15% income/.test(sent[0][1]), sent[0][1]);
-  a.boost = .22; A._test.scaleNotice(g, civ, a);
-  assert.equal(sent.length, 1, 'a small rise is not told again');
   at(g, 600 + A.SCALE_TELL.every + 1); a.boost = .38; A._test.scaleNotice(g, civ, a);
-  assert.equal(sent.length, 2, 'a rise of 20 points later on is');
   a.boost = 0; A._test.scaleNotice(g, civ, a);
-  assert.ok(/normal income/.test(sent[2][1]), 'and the end');
   a.boost = -.2; A._test.scaleNotice(g, civ, a);
-  assert.ok(/less income/.test(sent[3][1]), sent[3][1]);
+  assert.equal(sent.length, 0, 'no income notices');
   assert.deepEqual(A.scaleWire(g, g.civs[1]), { b: -20, n: civ.name });
   a.boost = .02;
   assert.equal(A.scaleWire(g, g.civs[1]), undefined, 'nothing under 5 %');

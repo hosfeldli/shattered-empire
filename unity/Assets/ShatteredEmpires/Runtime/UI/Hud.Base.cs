@@ -21,8 +21,8 @@ namespace SE.Runtime.UI
     /// <item>Building wheel: the top segment is building upgrades (era level, any techs the server offers), then
     /// training (green progress ring and queued count per unit), missiles. Outer arc: rally, reinforce,
     /// repair, demolish. Several buildings (or bases) selected share one roster and batch-queue across them.</item>
-    /// <item>Build wheel (B / dock button): trench, road, watchtower, bunker, AT, AA, outpost, new base;
-    /// support emplacements on the outer arc. Placement is validated by the server (own territory; defenses also on neutral ground,
+    /// <item>Defense wheel (B / dock button; the Build wheel until 2026-12-29): trench, watchtower, bunker, anti-armor,
+    /// AA, Field Repair, artillery; support emplacements (sensor post) on the outer arc. Placement is validated by the server (own territory; defenses also on neutral ground,
     /// at ×3 beyond the ring of influence), and
     /// the reason is shown at the cursor.</item>
     /// <item>Terrain wheel (T / dock button): raise, lower, flatten, smooth, painted as a brush stroke (server command <c>terrain</c> with points + radius; Commander.Terrain.cs).</item>
@@ -70,15 +70,16 @@ namespace SE.Runtime.UI
         public bool BuildWheelOpen => wheel != null && wheel.IsOpen && wheelKind == "build";
         public bool TerrainWheelOpen => wheel != null && wheel.IsOpen && wheelKind == "terrain";
 
-        /// <summary>The Build wheel (B or the dock's Build button): every defense and improvement, outpost and new base.</summary>
+        /// <summary>The Defense wheel (B or the dock's Defense button; the user, 2026-12-29: "Change the build menu to the defense
+        /// menu"): every field defense, trenches and the support posts. The input action and the methods keep the old "build" names.</summary>
         public void OpenBuildWheel(bool keyboard = false)
         {
             if (wheel == null || session.Spectator || !session.ActionRts) return;
             if (commander.Current != Commander.Mode.Select) commander.Cancel();
             CloseWheel();
             wheelKind = "build";
-            wheel.Open("Build", "build", BuildWheelItems(), DockAnchor, null, BuildWheelSupport(), keyboard);
-            wheel.SubjectDetail = () => "Defenses and improvements · your land or neutral ground";
+            wheel.Open("Defense", "defense", BuildWheelItems(), DockAnchor, null, BuildWheelSupport(), keyboard);
+            wheel.SubjectDetail = () => "Defenses, trenches and support posts · your land or neutral ground";
         }
 
         /// <summary>The Infrastructure wheel (T or the dock's Infrastructure button, fb/infra 2026-12-28): road qualities and
@@ -1946,7 +1947,7 @@ namespace SE.Runtime.UI
             return list;
         }
 
-        // ------------------------------------------------------------------ Build wheel (B)
+        // ------------------------------------------------------------------ Defense wheel (B)
         /// <summary>The nine segments, in order clockwise from the top (plan §2.G).</summary>
         // 2026-11-20 (Ticket 3): the New Base option is gone; the artillery emplacement takes its segment
         // fb/nooutpost (2026-12-24, user: "remove the outpost from the game and replace its spot with field repair"): the

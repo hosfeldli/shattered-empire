@@ -472,7 +472,7 @@ namespace SE.Runtime.Horde
         static float U(uint h, int k) => Pcg(h + (uint)k * 2654435761u) * (1f / 4294967296f);
 
         /// <summary>SE/MireCreature's yaw / pitch / roll (RotY(yaw) RotX(-pitch) RotZ(roll), model +z forward, +y up) for a body facing fwd with its back to up (Unity space).</summary>
-        static void Pose(Vector3 fwd, Vector3 up, out float yaw, out float pitch, out float roll)
+        internal static void Pose(Vector3 fwd, Vector3 up, out float yaw, out float pitch, out float roll)
         {
             fwd -= Vector3.Dot(fwd, up) * up;
             if (fwd.sqrMagnitude < 1e-8f) fwd = Vector3.Cross(up, Mathf.Abs(up.y) > .9f ? Vector3.right : Vector3.up);
@@ -688,6 +688,10 @@ namespace SE.Runtime.Horde
         }
 
         /// <summary>The maw: a thick lip ring at z 0, fourteen teeth hooking inward toward +z, a molten throat disc behind.</summary>
+        static Mesh mawShared;
+        /// <summary>The maw mesh, built once and shared (MireForms: the Spitter's and the spires' mouths).</summary>
+        internal static Mesh MawMeshShared() => mawShared != null ? mawShared : (mawShared = MawMesh());
+
         static Mesh MawMesh()
         {
             var v = new List<Vector3>(); var nrm = new List<Vector3>(); var col = new List<Color>(); var idx = new List<int>();

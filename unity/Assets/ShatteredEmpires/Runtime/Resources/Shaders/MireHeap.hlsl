@@ -16,6 +16,10 @@ TEXTURE2D(_MirePrev);
 TEXTURE2D(_MireNext);
 float _MireBlend;
 float4 _MireGrid, _MireParams;   // (W, H, period, wrap); (fuse, cap x layers, time, cap)
+// fb/tidemass (2026-12-29): 1 = the slick is a film of corrupted ground under the crowd of creatures (MireCrowd), a few
+// centimetres high, no heap, no banks, fusing from a third of the fuse; 0 = the heap of tar as before (-perf-off tidecrowd).
+// MireHeap.cs Surface(film) is the CPU twin.
+float _SE_MireFilm;
 
 static const float MIRE_M = 1.0 / 25.0;        // world units a metre (WorldScale.MetresPerUnit)
 static const float MIRE_HEAP_MAX = 7.5;        // metres a hex's heap tends to (MireHeap.cs HeapMax)
@@ -102,7 +106,7 @@ float MireHeapShape(float H, float n) { return H * lerp(1, .3 + 1.6 * n * n, sat
 // how fused a point is (0 loose bodies .. 1 one mass), with a noisy edge (merging, pinching blobs)
 float MireFused(float3 f, float2 m, float t)
 {
-    float fuse = _MireParams.x;
+    float fuse = _MireParams.x * (_SE_MireFilm > .5 ? .35 : 1);
     float edge = (MireFbm(m * 2.3 + float2(t * .07, -t * .05)) - .5) * fuse * .9;
     return saturate((f.x + edge - fuse * .8) / (fuse * .9)) * (1 - f.z);
 }
@@ -347,6 +351,14 @@ float MireHeight(float2 m, float t, out float fused, out float3 f)
     // the mass churns: quicker and deeper where it is thick (bodies shoving over each other)
     float heave = (MireNoise(m * 2.3 + float2(t * .8, t * .55)) - .5) * (.25 + .7 * dens) * fused;
     float smooth = smoothstep(0, .35, fused);
+    [branch] if (_SE_MireFilm > .5)
+    {
+        // fb/tidemass: a film on the ground; the moves' tells and the wounds still raise it a little
+        float film = .06 * fused + heave * .08;
+        if (lift != 0) film = max(film + lift * smooth * .5, .02 * fused);
+        if (wlift != 0) film = max(film + wlift * smooth * .25, 0);
+        return film * MIRE_M;
+    }
     // never below the ground (a vertex sunk under it dragged whole triangles of the fused surface under the terrain);
     // unfused ground is clipped in the fragment instead, and a fused one rides half a metre up
     float heap = H * smooth + .35 * fused + heave + .5 * saturate(fused * 3);

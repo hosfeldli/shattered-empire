@@ -4,6 +4,7 @@ import { mutableCounters } from './lateFields.js';
 import { ACTION_BUILDINGS, ACTION_UNITS } from './actionDefinitions.js';
 import { distance, dxBetween, hyp, HILL_PACE, OPEN_COST, SpatialIndex, tileAt, wrapX, trenchPosition } from './actionNavigation.js';
 import { addWear, crushWreck, rubblePace } from './battlefield.js';
+import { heavyPace, notePassage, pushMul } from './forestDrive.js';   // fb/forestdrive: hulls push through forest, traffic wears tracks
 import { touchesWreck } from './actionNavigation.js';   // fb/rubble: which hull a vehicle is pressed against
 import { flyAircraft } from './actionFlight.js';
 import { slotIn } from './stepRate.js';
@@ -1263,8 +1264,10 @@ function unitMotion0(game, span) {
     const c = game.nav.cost(u.tile, u.x, u.z, def);
     // HILLS_MOUNTAINS (2026-11-19): infantry climb hills at HILL_PACE off a road (a road keeps its own, faster pace)
     const hillPace = !def.air && HILL_PACE[def.move] && game.world.terr[u.tile] === T.HILLS && c >= (OPEN_COST[def.move] || 1) ? HILL_PACE[def.move] : Infinity;
-    const terrainPace = def.air ? 1 : Math.min(hillPace, TERRAIN_PACE(c / (OPEN_COST[def.move] || 1)));
+    // fb/forestdrive: a heavy hull's pace follows its cost without the 0.8 floor (pushing through forest at .6, .5 dense)
+    const terrainPace = def.air ? 1 : Math.min(hillPace, (def.heavyHull ? heavyPace : TERRAIN_PACE)(c / (OPEN_COST[def.move] || 1)));
     let pace = def.air ? def.speed : def.speed * GROUND_PACE * terrainPace;
+    if (def.heavyHull) pace *= pushMul(game, u.tile, def);   // fb/forestdrive: shoving trees over (slower for lighter hulls, dense cores)
     // 2026-11-20 upgrades (actionUnitUpgrades.speedMul): the infantry carrier's sprint (the engineers' car went 2026-12-19)
     if (u.mods) pace *= speedMul(game, u);   // R49: + the terrain lines (forest, hills, marsh)   // aircraft_systems is drop tanks now (actionAir)
     if (def.move === 'infantry') { const tp = transitPace(game, u, def); if (tp !== 1) pace *= tp; }   // fb/ruinperks: metro tunnels
@@ -1485,7 +1488,7 @@ function unitMotion0(game, span) {
       u.x = nx; u.z = nz;
       u.vx = dxBetween(ox, nx) / dt; u.vz = (nz - oz) / dt;
       const nextTile = tileAt(nx, nz);
-      if (nextTile !== u.tile && !def.air) addWear(game, nextTile, def.move, def);
+      if (nextTile !== u.tile && !def.air) { addWear(game, nextTile, def.move, def); if (def.move !== 'infantry') notePassage(game, u.tile, nextTile, def); }
       u.tile = nextTile;
       if (!def.air) index.moved(u, ox, oz);
       u.blocked = 0; if (u.wreckHeld) u.wreckHeld = 0;

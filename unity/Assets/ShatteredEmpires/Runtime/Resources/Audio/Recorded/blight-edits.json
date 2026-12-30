@@ -41,54 +41,6 @@
   ],
   "outputs": [
     {
-      "file": "blight_swarm_far.ogg",
-      "seconds": 16,
-      "loop": true,
-      "processing": "tools/blight-swarm-audio.mjs blight_swarm_far, volume=-21.90dB",
-      "integratedLufs": -20.4,
-      "truePeakDbfs": -3.1
-    },
-    {
-      "file": "blight_swarm_near.ogg",
-      "seconds": 12,
-      "loop": true,
-      "processing": "tools/blight-swarm-audio.mjs blight_swarm_near, volume=-28.00dB",
-      "integratedLufs": -25.5,
-      "truePeakDbfs": -3.9
-    },
-    {
-      "file": "blight_chitter_0.ogg",
-      "seconds": 0.324,
-      "loop": false,
-      "processing": "tools/blight-swarm-audio.mjs blight_chitter_0, volume=-4.60dB",
-      "integratedLufs": -70,
-      "truePeakDbfs": -3.2
-    },
-    {
-      "file": "blight_chitter_1.ogg",
-      "seconds": 0.324,
-      "loop": false,
-      "processing": "tools/blight-swarm-audio.mjs blight_chitter_1, volume=-6.60dB",
-      "integratedLufs": -70,
-      "truePeakDbfs": -3.1
-    },
-    {
-      "file": "blight_chitter_2.ogg",
-      "seconds": 0.756,
-      "loop": false,
-      "processing": "tools/blight-swarm-audio.mjs blight_chitter_2, volume=-4.50dB",
-      "integratedLufs": -19.7,
-      "truePeakDbfs": -3.2
-    },
-    {
-      "file": "blight_chitter_3.ogg",
-      "seconds": 0.756,
-      "loop": false,
-      "processing": "tools/blight-swarm-audio.mjs blight_chitter_3, volume=-4.30dB",
-      "integratedLufs": -19.9,
-      "truePeakDbfs": -3.2
-    },
-    {
       "file": "blight_crunch_0.ogg",
       "seconds": 0.34,
       "loop": false,
@@ -102,7 +54,7 @@
       "loop": false,
       "processing": "tools/blight-swarm-audio.mjs blight_crunch_1, volume=-1.50dB",
       "integratedLufs": -70,
-      "truePeakDbfs": -1.4
+      "truePeakDbfs": -1.5
     },
     {
       "file": "blight_crunch_2.ogg",
@@ -110,7 +62,7 @@
       "loop": false,
       "processing": "tools/blight-swarm-audio.mjs blight_crunch_2, volume=-1.50dB",
       "integratedLufs": -70,
-      "truePeakDbfs": -1.4
+      "truePeakDbfs": -1.5
     },
     {
       "file": "blight_crunch_3.ogg",
@@ -118,55 +70,55 @@
       "loop": false,
       "processing": "tools/blight-swarm-audio.mjs blight_crunch_3, volume=-1.50dB",
       "integratedLufs": -70,
-      "truePeakDbfs": -1.7
+      "truePeakDbfs": -1.4
     },
     {
       "file": "blight_worm_leap_0.ogg",
       "seconds": 2.6,
       "loop": false,
       "processing": "tools/blight-swarm-audio.mjs blight_worm_leap_0, volume=-1.00dB",
-      "integratedLufs": -17.8,
-      "truePeakDbfs": -1.4
+      "integratedLufs": -16.2,
+      "truePeakDbfs": -1.3
     },
     {
       "file": "blight_worm_dive_0.ogg",
       "seconds": 2.4,
       "loop": false,
       "processing": "tools/blight-swarm-audio.mjs blight_worm_dive_0, volume=-1.00dB",
-      "integratedLufs": -22.6,
-      "truePeakDbfs": -1.7
+      "integratedLufs": -20.3,
+      "truePeakDbfs": -1.1
     },
     {
       "file": "blight_worm_erupt_0.ogg",
       "seconds": 2.8,
       "loop": false,
       "processing": "tools/blight-swarm-audio.mjs blight_worm_erupt_0, volume=-1.00dB",
-      "integratedLufs": -20.3,
-      "truePeakDbfs": -1.2
+      "integratedLufs": -18.2,
+      "truePeakDbfs": -0.8
     },
     {
       "file": "blight_worm_leap_1.ogg",
       "seconds": 2.6,
       "loop": false,
-      "processing": "tools/blight-swarm-audio.mjs blight_worm_leap_1, volume=-1.10dB",
-      "integratedLufs": -16.8,
-      "truePeakDbfs": -1.1
+      "processing": "tools/blight-swarm-audio.mjs blight_worm_leap_1, volume=-1.00dB",
+      "integratedLufs": -16.6,
+      "truePeakDbfs": -1.3
     },
     {
       "file": "blight_worm_dive_1.ogg",
       "seconds": 2.4,
       "loop": false,
-      "processing": "tools/blight-swarm-audio.mjs blight_worm_dive_1, volume=-1.10dB",
-      "integratedLufs": -22.1,
+      "processing": "tools/blight-swarm-audio.mjs blight_worm_dive_1, volume=-1.00dB",
+      "integratedLufs": -21.7,
       "truePeakDbfs": -1.1
     },
     {
       "file": "blight_worm_erupt_1.ogg",
       "seconds": 2.8,
       "loop": false,
-      "processing": "tools/blight-swarm-audio.mjs blight_worm_erupt_1, volume=-1.10dB",
-      "integratedLufs": -19.6,
-      "truePeakDbfs": -1.1
+      "processing": "tools/blight-swarm-audio.mjs blight_worm_erupt_1, volume=-1.00dB",
+      "integratedLufs": -17.8,
+      "truePeakDbfs": -0.6
     }
   ]
 }

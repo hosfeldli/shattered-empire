@@ -46,6 +46,7 @@ import { hash2 } from './rng.js';
 import { MIRE, mireMoveHooks, mirePour, mireTake, mireThreats } from './mire.js';
 import { directed, movesFor } from './hordeDirector.js';
 import { ENEMY_NAME } from './modeNames.js';   // baseui 2026-12-28b: the mode's player-facing names
+import { tideNotify } from './tideNotices.js';   // fb/tidemass: the Tide's alerts are silent
 
 export const KINDS = ['flank', 'breach', 'lunge', 'volley'];
 
@@ -207,7 +208,7 @@ function announce(game, h, mv, e) {
   if (mv.seen & bit) return;
   mv.seen |= bit;
   const [title, text] = NOTICE[e.k];
-  for (const c of game.civs) if (!c.horde && c.alive) game.notify(c.id, text, { kind: 'warning', level: 'critical', title, ...(tile >= 0 && { tile }) });
+  for (const c of game.civs) if (!c.horde && c.alive) tideNotify(game, c.id, text, { kind: 'warning', level: 'critical', title, ...(tile >= 0 && { tile }) });
 }
 
 // ------------------------------------------------------------------ what the defence looks like (once per attempt)
