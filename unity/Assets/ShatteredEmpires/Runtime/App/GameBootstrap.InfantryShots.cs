@@ -151,7 +151,7 @@ namespace SE.Runtime.App
                 {
                     var sp = P(slopes[i]);
                     if (Vector3.Distance(sp, rc) < 3.5f) { log.Append(" near"); continue; }
-                    float cost = Clutter(sp) * 1.5f - (float)slopes[i]["rise"] * 20f;
+                    float cost = Clutter(sp) * 1.5f - (float)slopes[i]["rise"] * 50f;   // a steeper slope is worth some clutter
                     log.Append($" {cost:0.0}");
                     if (cost < bestCost) { bestCost = cost; bestSlope = i; }
                 }

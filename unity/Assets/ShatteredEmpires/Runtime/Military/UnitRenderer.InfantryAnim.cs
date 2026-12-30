@@ -159,16 +159,18 @@ namespace SE.Runtime.Military
 
         /// <summary>
         /// Man f's hole of a squad of <paramref name="men"/> dug in (squad id): (across, forward) in the dig frame, map units. A
-        /// loose, slightly bowed line abreast facing the dig heading, uneven intervals and depth (shared with EffectsRenderer).
+        /// loose, slightly bowed line abreast facing the dig heading in two staggered ranks, about two metres between holes so
+        /// each pit and its spoil stand apart in the grass (packed into the squad's disc they ran together into a trench line),
+        /// uneven intervals and depth (shared with EffectsRenderer).
         /// </summary>
         public static float2 DugSpot(int f, int men, int id)
         {
             men = math.max(1, men);
             uint h = math.hash(new int2(id, f * 13 + 5));
             float j0 = (h & 1023u) / 1023f - .5f, j1 = ((h >> 10) & 1023u) / 1023f - .5f;
-            float gap = math.min(.058f, 2f * .2f / math.max(1, men - 1));
-            float across = (f - (men - 1) * .5f) * gap + j0 * gap * .3f;
-            float forward = ((f & 1) == 0 ? .012f : -.012f) + j1 * .016f - across * across * 1.1f;
+            float gap = math.min(.062f, .56f / math.max(1, men - 1));
+            float across = (f - (men - 1) * .5f) * gap + j0 * gap * .22f;
+            float forward = ((f & 1) == 0 ? .027f : -.027f) + j1 * .012f - across * across * .9f;
             return new float2(across, forward);
         }
 

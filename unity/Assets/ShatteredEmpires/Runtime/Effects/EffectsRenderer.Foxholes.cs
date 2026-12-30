@@ -31,7 +31,7 @@ namespace SE.Runtime.Effects
         Material holeMaterial;
         bool holesTried;
         /// <summary>The pit's size (quad across, along; the pit itself is ~.8 / .66 of half of it) and depth per dig level (world units).</summary>
-        const float HoleAcross1 = .09f, HoleAlong1 = .082f, HoleDepth1 = .009f, HoleAcross2 = .108f, HoleAlong2 = .1f, HoleDepth2 = .02f;
+        const float HoleAcross1 = .09f, HoleAlong1 = .082f, HoleDepth1 = .009f, HoleAcross2 = .098f, HoleAlong2 = .09f, HoleDepth2 = .02f;
 
         void EnsureHoles()
         {
@@ -132,7 +132,7 @@ namespace SE.Runtime.Effects
             EnsureHoles();
             if (holes == null) return;
             if (dugSquads.Count > 4096) dugSquads.Clear();
-            if (known) holes.ExpireNear(at.x, at.y, .26f, markClock);   // dug deeper: the shallow holes give way to the deep ones
+            if (known) holes.ExpireNear(at.x, at.y, .38f, markClock);   // dug deeper: the shallow holes give way to the deep ones
             dugSquads[id] = new Dug { Level = level, At = at };
             math.sincos(yaw, out float sn, out float cs);
             float shade = math.lerp(1f, .7f, math.saturate(wet));

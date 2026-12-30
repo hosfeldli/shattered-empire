@@ -66,7 +66,8 @@ tracks, they should not".
   the renderer and the marks), walks to it, faces out, works a few seconds (the `work` pose) and sinks into it (.009, deeper
   .019 at level 2). Each hole is one instance of `SE/Foxhole`: an analytic pit with a wobbly lip, a front-heavy lumpy spoil
   berm and clods, lit from finite-difference normals, tilted to the terrain, in the battlefield-mark queue (before units).
-  The old flat decals and the scrape line are gone.
+  The old flat decals and the scrape line are gone. On desert and on grass beside the sea (drawn as a beach) the spoil is
+  pale sand (`UnitRenderer.SandyGround`).
 - **Foot marks**: foot units are picked by the server's move class (`move: 'infantry'` in the definitions: the six squad
   types and the repair drone team), cached per type; they call no `TrampleMark` and no vehicle marks. The IFVs are
   'tracked' and now lay tracks; the Blight's creatures lay no ruts or exhaust. Troops' paths still show in the GPU grass
@@ -116,8 +117,8 @@ crouch replaces the sink).
   longer pop up to standing height for half a second.
 - A new kneel: weight on the rear leg, the knee on the ground, rifle up, the feet planted, fitted to slopes. Soldiers step
   into and out of it, go from kneeling to prone and back without standing up, and ease between walking and standing still.
-- Infantry that dig in now make a foxhole each, with a spoil berm, on an arc facing the enemy, and climb into them; the thin
-  dig-in lines are gone.
+- Infantry that dig in now make a foxhole each, with a spoil berm, on an arc across their front, and climb into them; the
+  spoil is pale on sand and beaches. The thin dig-in lines are gone.
 
 ### Fixes
 - Infantry and the Repair Drone Team no longer leave tyre-like marks on the ground; IFVs now leave tracks, and the Blight's

@@ -95,7 +95,7 @@ Shader "SE/Foxhole"
                 float3 s = Surface(p, seed);
                 // the edge breaks up into the ground (no clean outline)
                 float r = length(p / float2(.40, .33));
-                float edge = 1 - smoothstep(1.55, 2.35, r + (Hash(floor(p * 23)) - .5) * .35);
+                float edge = 1 - smoothstep(1.45, 2.1, r + (Hash(floor(p * 23)) - .5) * .3);
                 half a = saturate(max(s.z * 1.2, s.y) * edge + s.z * .15) * i.color.a;
                 clip(a - .02h);
                 // the normal from the height field (world units: depth over the quad's half size)
