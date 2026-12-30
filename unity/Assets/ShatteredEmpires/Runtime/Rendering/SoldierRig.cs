@@ -195,12 +195,14 @@ namespace SE.Runtime.Rendering
         /// fb/polishmove (2026-12-28, editor only): re-importing InstancedLit.shader during Play broke the soldiers until
         /// Play restarted. A runtime material's values can be rebuilt from the shader's Properties block on re-import, which
         /// loses the undeclared bone texture and resets _Skinned and the mask: without them the skinning reads nothing. Put
-        /// them back when they are gone (three property reads per role a frame; compiled out of players).
+        /// them back when they are gone (one property read per role a frame; compiled out of players).
         /// </summary>
         public void EditorReassert()
         {
             if (Material == null || Animation == null) return;
-            if (Material.GetTexture(AnimTexId) == Animation && Material.GetFloat(SkinnedId) > .5f) return;
+            // _Skinned alone tells: a re-import resets it together with the texture. Never read the texture back here: the shader does not
+            // declare _SE_AnimTex, so GetTexture logs an error per role a frame, which filled the console and the memory (2026-12-29 crash).
+            if (Material.GetFloat(SkinnedId) > .5f) return;
             Material.SetFloat(SkinnedId, 1);
             Material.SetTexture(AnimTexId, Animation);
             Material.SetFloat(UpperMaskId, UpperMask);
