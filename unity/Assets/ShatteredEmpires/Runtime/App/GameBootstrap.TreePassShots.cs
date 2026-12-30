@@ -2,7 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using SE.Runtime.Rendering;
-using SE.Runtime.Terrain;
+using SE.Runtime.Landscape;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -38,17 +38,18 @@ namespace SE.Runtime.App
             for (int t = 0; t < g.N; t++)
             {
                 if (!Open(t)) continue;
-                bool all = true; float x = g.CenterX(t), z = g.CenterZ(t), h = w.GroundHeight(x, z), rough = 0f;
-                for (int d = 0; d < 6 && all; d++) { int n = g.Nb[t * 6 + d]; all = Open(n); if (all) rough = Mathf.Max(rough, Mathf.Abs(w.GroundHeight(g.CenterX(n), g.CenterZ(n)) - h)); }
-                if (!all) continue;
-                foreach (var o in session.Objectives.Values) { float ox = g.DxWrap(o.X, x), oz = z - o.Z; if (ox * ox + oz * oz < 49f) { all = false; break; } }
+                float x = g.CenterX(t), z = g.CenterZ(t), h = w.GroundHeight(x, z), rough = 0f; int shut = 0;
+                for (int d = 0; d < 6; d++) { int n = g.Nb[t * 6 + d]; if (!Open(n)) shut++; else rough = Mathf.Max(rough, Mathf.Abs(w.GroundHeight(g.CenterX(n), g.CenterZ(n)) - h)); }
+                float near = float.MaxValue;
+                foreach (var o in session.Objectives.Values) { float ox = g.DxWrap(o.X, x), oz = z - o.Z; near = Mathf.Min(near, ox * ox + oz * oz); }
+                near = Mathf.Sqrt(near);
                 float dx = g.DxWrap(home.x, x), dz = z - home.z, dist = Mathf.Sqrt(dx * dx + dz * dz);
-                if (!all || dist < 5f || dist > 40f) continue;
-                float cost = rough * 60f + dist * .1f;
+                if (dist < 5f || dist > 60f) continue;
+                float cost = rough * 60f + dist * .05f + shut * 6f + Mathf.Max(0f, 7f - near) * 4f;
                 if (cost < bestCost) { bestCost = cost; best = t; }
             }
             var at = best >= 0 ? new Vector3(g.CenterX(best), 0, g.CenterZ(best)) : home + new Vector3(6f, 0, 0);
-            Debug.Log($"FB-SHOTS treepass meadow hex {best} at {at.x:0.0},{at.z:0.0}");
+            Debug.Log($"FB-SHOTS treepass meadow hex {best} cost {bestCost:0.0} at {at.x:0.0},{at.z:0.0}");
             TerrainRenderer.CaptureClearing = new float3(at.x, at.z, 3.4f);
 
             var today = new Material(RenderResources.TreeFoliage) { name = "treepass today" };

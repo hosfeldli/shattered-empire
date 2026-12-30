@@ -121,6 +121,9 @@ def cut_polygon(alpha, sides):
 
 
 CELL = {}
+# the leaves' own colour (linear): measured against photographs (a lime and a wood edge in June), green over red is 1.2-1.3 in
+# sRGB, not the 1.5 the species tints alone give; the mean stays SE_SPRAY_MEAN (Foliage.shader)
+GRADE = np.array((1.24, .94, .80)); MEAN = .196
 def load_sprays():
     atlas = LS.png_read(os.path.join(TEX, 'FoliageAtlas2.png'))
     nmap = np.zeros((1024, 1024, 4), np.float32); nmap[...] = (.5, .5, .5, 1)
@@ -132,6 +135,9 @@ def load_sprays():
             if cache: os.makedirs(CACHE, exist_ok=True); np.savez(cache, c=c, a=a, n=n, l=l)
         s = a.shape[0]
         a = a.copy(); a[:3] = a[-3:] = 0; a[:, :3] = a[:, -3:] = 0      # nothing leaks into the next cell
+        lc = np.where(c <= .04045, c / 12.92, ((np.maximum(c, 0) + .055) / 1.055) ** 2.4) * GRADE
+        lc *= MEAN / float((lc[a > .35] @ np.array([.3, .59, .11])).mean())
+        c = np.where(lc <= .0031308, lc * 12.92, 1.055 * np.maximum(lc, 1e-9) ** (1 / 2.4) - .055)
         atlas[cy:cy + s, cx:cx + s, :3] = c; atlas[cy:cy + s, cx:cx + s, 3] = a
         y = cy - 1024
         nmap[y:y + s, cx:cx + s, :2] = np.clip(n[..., :2] * .5 + .5, 0, 1); nmap[y:y + s, cx:cx + s, 2] = l
@@ -374,6 +380,38 @@ def crown_puffs(sp, seed):
     return out
 
 
+def fewest_cards(cards, want, puffs, sq, sp, lo, ground):
+    """Which of the candidate branchlets to keep: one at a time, the one that closes most of what still shows through the crown
+    from twelve directions round it (30 and 52 degrees up, the game's own views). The crown closes with the fewest cards, so
+    small leaves cost no more layers than the large ones did, and no direction looks through a hole."""
+    G = 40; views = [(math.radians(y), math.radians(p)) for p, o in ((30, 0), (52, 30)) for y in range(o, 360, 60)]
+    C = np.array([c for c, _ in puffs]); R = np.array([q for _, q in puffs]); mid = C.mean(0); half = float((np.linalg.norm(C - mid, axis=1) + R).max()) * 1.12
+    ax = (np.arange(G) + .5) / G * 2 - 1; gx, gy = np.meshgrid(ax * half, ax * half); gx, gy = gx.ravel(), gy.ravel()
+    M = np.zeros((len(cards), len(views), G * G), np.float32); T = np.zeros((len(views), G * G), np.float32)
+    P = []
+    for root, twig, face, size, cell, flip, bo, h, v in cards:
+        q = Mesh('q'); spray_card(q, cell, root, twig, face, size, flip, lambda p, n: n, lambda p, i: (0, 0, 0, 0), lo, sp['arch'], sp['droop'])
+        P.append(np.array([a[0] for a in q.v[(0 if lo else 1):]]) - mid)
+    for j, (y, p) in enumerate(views):
+        vd = np.array([math.sin(y) * math.cos(p), math.sin(p), math.cos(y) * math.cos(p)]); ri = np.array([math.cos(y), 0, -math.sin(y)]); up = np.cross(vd, ri)
+        for c, q in zip(C, R):
+            c = c - mid; T[j] = np.maximum(T[j], ((gx - c @ ri) ** 2 + ((gy - c @ up) / (.5 + .5 * sq)) ** 2 < (q * .93) ** 2))
+        if ground: T[j] *= (gy > -mid[1] * math.cos(p) - .35 * half * math.sin(p))
+        for k, pts in enumerate(P):
+            x, yv = pts @ ri, pts @ up; ins = np.ones(G * G, bool); area = .5 * np.sum(x * np.roll(yv, -1) - np.roll(x, -1) * yv); s = 1 if area > 0 else -1
+            for a in range(len(x)):
+                b = (a + 1) % len(x); ins &= ((x[b] - x[a]) * (gy - yv[a]) - (yv[b] - yv[a]) * (gx - x[a])) * s >= 0
+            fn = np.cross(pts[1] - pts[0], pts[3] - pts[0]); fn = fn / max(1e-9, np.linalg.norm(fn)); f = abs(fn @ vd)
+            front = cards[k][2] @ vd if isinstance(cards[k][2], np.ndarray) else float(np.dot(cards[k][2], vd))
+            M[k, j] = ins * (.70 * min(1., max(0., (f - .08) / .30)) * (1. if front > 0 else .55))
+    M = M.reshape(len(cards), -1); T = T.reshape(-1); left = np.ones(G * G * len(views), np.float32); keep = []; free = np.ones(len(cards), bool)
+    for _ in range(min(want, len(cards))):
+        gain = M @ (left * left * T) / (M.sum(1) ** .35 + 1.); gain[~free] = -1; k = int(gain.argmax())
+        keep.append(k); free[k] = False; left *= 1 - M[k]
+    print('[se]   closed %.1f%% of the crown with %d of %d cards' % (100 * (1 - float((left * T).sum() / T.sum())), len(keep), len(cards)))
+    return [cards[k] for k in sorted(keep)]
+
+
 def leaf_shell(m, r, sp, puffs, lo, ground=False):
     """The leaves: branchlets all over the open side of every mass, growing out of it and facing the light, hanging at the rim.
     A place that lies inside a neighbouring mass gets none (it would never be seen), so the count goes into the visible shell."""
@@ -393,9 +431,12 @@ def leaf_shell(m, r, sp, puffs, lo, ground=False):
                 if j != k:
                     e = p - C[j]; e[1] /= sq; inside = min(inside, float(np.linalg.norm(e) / R[j]))
             if ground and p[1] < .02: p[1] = .02 + r.random() * .04
+            if k == sp.get('heart'):            # the mass in the middle: a few leaves deep inside, so no hole shows through the crown
+                if d[1] < -.3: continue
+                inside = 9.; p = p - np.array(d) * q * .25
             places.append((inside, k, d, p))
-    # the deepest places go first until the wanted number is left
-    places.sort(key=lambda t: -t[0]); places = places[:want]; r.shuffle(places)
+    places = [t for t in places if t[0] > .60]        # deep inside a neighbour: never seen
+    r.shuffle(places)
     cards = []
     for inside, k, d, p in places:
         j = lambda s: (r.gauss(0, s), r.gauss(0, s), r.gauss(0, s))
@@ -411,6 +452,7 @@ def leaf_shell(m, r, sp, puffs, lo, ground=False):
         root = add(tuple(p - np.array(d) * size * sp['sink']), t2, -size * sp['back'])
         if ground: root = (root[0], max(.015, root[1]), root[2])
         cards.append((root, twig, face, size, r.choice(sp['cells']), r.random() < .5, k, r.gauss(0, 1), r.gauss(0, 1)))
+    cards = fewest_cards(cards, want, puffs, sq, sp, lo, ground)
     # young shoots standing up out of the top (a hazel's or an elder's outline is never a smooth dome)
     for q in range(int(round(sp.get('shoots', 0) * (.6 if lo else 1.)))):
         k = r.choices(range(len(puffs)), [max(.02, c[1] - bottom) for c, _ in puffs])[0]; c, rad = puffs[k]
@@ -446,7 +488,7 @@ def leaf_shell(m, r, sp, puffs, lo, ground=False):
 def shade_bark(m, n0, n1, blobs):
     ao = sky([v[0] for v in m.v[n0:n1]], blobs, .5)
     for k in range(n0, n1):
-        p, n, c, s, uv = m.v[k]; f = .62 + .38 * float(ao[k - n0])
+        p, n, c, s, uv = m.v[k]; f = .74 + .26 * float(ao[k - n0])
         m.v[k] = (p, n, (int(c[0] * f), int(c[1] * f), int(c[2] * f), c[3]), s, uv)
 
 
@@ -482,15 +524,15 @@ def bush(name, sp, seed, lo=False):
     return m
 
 
-BARK = (.50, .44, .37)
+BARK = (.62, .56, .48)
 # tiers: (masses, ring radius, height, mass radius, height jitter), the crown from the top down
 OAK4 = dict(trunk_h=.17, trunk_r=.031, flare=.55, lean=.030, env_c=(0, .47, 0), env_r=(.40, .29, .38), env_ymin=.20, attractors=420, step=.030,
             influence=.21, kill=.052, trop=.0, seed_limbs=6, seed_el=(.12, .55), seed_len=.22, seed_drop=.6, shell=.42, grow_from=.65, min_bark=.25,
-            tiers=[(1, .02, .635, .200, .01), (1, .0, .46, .20, .0), (5, .185, .555, .165, .025), (7, .305, .405, .150, .035), (5, .260, .290, .115, .02)], uneven=.10, squash=.82,
-            bark=BARK, cards=215, over=2.0, under=.45, size=(.135, .180), cells=['oak'], up=.55, scatter=.24, hang=.30, sink=.30, back=1.05, arch=.20, droop=.30,
-            blob=.92, opacity=.80, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.30, lo_size=1.55)
-BUSH4 = dict(stems=6, lean=0., bark=(.42, .35, .28), tiers=[(1, .05, .44, .20, .02), (3, .19, .33, .20, .05), (6, .335, .165, .165, .04)], uneven=.16, squash=.90, cards=92, shoots=6, over=1.6, under=.45,
-             size=(.24, .32), cells=['hazel'], up=.50, scatter=.24, hang=.25, sink=.35, back=1.05, arch=.22, droop=.30,
+            tiers=[(1, .02, .635, .200, .01), (1, .0, .46, .20, .0), (5, .175, .560, .158, .025), (7, .268, .410, .145, .035), (5, .228, .290, .112, .02)], uneven=.10, squash=.82,
+            bark=BARK, cards=210, over=3.6, under=.45, size=(.135, .180), cells=['oak'], up=.55, scatter=.24, hang=.30, sink=.30, back=1.05, arch=.20, droop=.30,
+            blob=.92, opacity=.80, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.30, lo_size=1.55, heart=1)
+BUSH4 = dict(stems=6, lean=0., bark=(.54, .47, .39), tiers=[(1, .05, .44, .20, .02), (1, .0, .24, .24, .0), (3, .19, .33, .19, .05), (7, .335, .165, .160, .045)], uneven=.16, squash=.92, heart=1, cards=126, shoots=8, over=3.2, under=.45,
+             size=(.20, .28), cells=['hazel'], up=.42, scatter=.40, hang=.22, sink=.35, back=1.05, arch=.22, droop=.30,
              blob=.92, opacity=.75, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.36, lo_size=1.50)
 
 if __name__ == '__main__':

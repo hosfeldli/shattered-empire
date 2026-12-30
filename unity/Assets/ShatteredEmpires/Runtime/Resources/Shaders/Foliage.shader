@@ -51,12 +51,12 @@ Shader "SE/Foliage"
         // fb/treepass (FoliageSprays.cs): the leaf sprays of the F4 trees and bushes
         _TreePass ("Leaf sprays (FoliageAtlas3 top left: small leaves with their own normals)", Float) = 0
         _LeafNTex ("Leaf spray normal xy, thinness (FoliageLeafN)", 2D) = "bump" {}
-        _TPLeaf ("Sprays: crown normal, leaf normal, leaf detail, edge-on erosion", Vector) = (1, .85, .80, .72)
-        _TPLight ("Sprays: wrap, sun left in the heart, shadow lift (tree heights), scatter", Vector) = (.45, .55, .22, .085)
-        _TPAmbLow ("Sprays: sky light in the heart", Vector) = (.60, .68, .50, 0)
-        _TPAmbHigh ("Sprays: sky light on the shell", Vector) = (1.15, 1.20, 1.04, 0)
-        _TPThru ("Sprays: colour of light through a leaf, w toward a low sun", Vector) = (1.12, 1.20, .40, .60)
-        _TPMisc ("Sprays: light from behind, ground bounce, rim, sheen", Vector) = (.55, .35, .25, .02)
+        _TPLeaf ("Sprays: crown normal, leaf normal, leaf detail, edge-on erosion", Vector) = (1, .75, .80, .72)
+        _TPLight ("Sprays: wrap, sun left in the heart, shadow lift (tree heights), scatter", Vector) = (.30, .40, .18, .045)
+        _TPAmbLow ("Sprays: sky light in the heart", Vector) = (.42, .46, .36, 0)
+        _TPAmbHigh ("Sprays: sky light on the shell", Vector) = (.95, .98, .88, 0)
+        _TPThru ("Sprays: colour of light through a leaf, w toward a low sun", Vector) = (1.10, 1.06, .42, .45)
+        _TPMisc ("Sprays: light from behind, ground bounce, rim, sheen", Vector) = (.40, .22, .25, .02)
     }
     SubShader
     {
@@ -494,6 +494,7 @@ Shader "SE/Foliage"
                 half3 albedo = SRGBToLinear(saturate(baked * lerp(half3(1, 1, 1), i.color.rgb, leafK)));
                 half value = .84h + i.vary.x * .28h;
                 half3 hue = lerp(half3(1.09h, 1.03h, .82h), half3(.91h, 1.0h, 1.09h), saturate(i.vary.y * 1.1h + .07h));
+                if (_TreePass > .5 && SE_SpraySet(i.impW.w)) hue = lerp(half3(1.10h, 1.01h, .84h), half3(.93h, 1.0h, 1.02h), i.vary.y);   // fb/treepass
                 if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
                 albedo *= lerp(half3(1, 1, 1), value * hue, leafK);
                 half4 fireV = i.fireI;
@@ -614,6 +615,7 @@ Shader "SE/Foliage"
                         // foliage round 2: trees differ more from each other (value, yellow-green to blue-green, a few olive)
                         value = .84h + i.vary.x * .28h + (patch - .5h) * .12h;
                         hue = lerp(half3(1.09h, 1.03h, .82h), half3(.91h, 1.0h, 1.09h), saturate(i.vary.y * 1.1h - .05h + patch * .25h));
+                        if (spray) hue = lerp(half3(1.10h, 1.01h, .84h), half3(.93h, 1.0h, 1.02h), saturate(i.vary.y * 1.0h + (patch - .5h) * .30h));   // fb/treepass: yellow-green to a deep green, never blue
                         if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
                     }
                     detail *= value * hue;
