@@ -708,6 +708,7 @@ namespace SE.Runtime.Session
             }
             DrawAttackTargets();     // red reticles on ordered attack targets (Commander.AttackTarget.cs)
             DrawAirOrders(time);     // airctl: selected aircraft's orders at altitude (Commander.AirWing.cs)
+            DrawBombLanes(images);   // fb/bombchevron: a selected bomber's run as chevrons (Commander.AirWing.cs)
             routeLines.DrawImages(images);
         }
 

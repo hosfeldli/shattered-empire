@@ -387,7 +387,9 @@ namespace SE.Runtime.Military
                 {
                     // the beat before he goes: struck, in the pose he last showed
                     frameA = c.FromFrame >= 0f ? c.FromFrame : rig.Frame(SoldierRig.Clip.Aim, 0f);
-                    frameB = rig.Frame(SoldierRig.Clip.Flinch, life + 1f); weight = .8f; upper = true;
+                    // fb/infantryanim: the flinch of his own stance, played so it ends on the stance as he starts to fall (the old one
+                    // held the standing aim: a kneeling or prone man's torso rose to standing height for the beat)
+                    frameB = PerfFlags.OffInfantryAnim ? rig.Frame(SoldierRig.Clip.Flinch, life + 1f) : rig.Frame(rig.FlinchFor(frameA), FlinchLength + life); weight = .8f; upper = true;
                 }
                 else if (burning) { frameA = bA; frameB = bB; weight = bW; upper = bUpper; }
                 else

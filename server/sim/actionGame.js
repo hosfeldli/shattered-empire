@@ -63,7 +63,9 @@ import { stageQa } from './devQaScenario.js';   // fb/qamove: the behavioural UI
 import { stageAir } from './devAirScenario.js';   // airctl: the air control capture staging
 import { stageAirCombat } from './devAirCombatScenario.js';   // aircombat: the bombing run and AA missile captures
 import { stageAirFlight } from './devAirFlightScenario.js';   // airflight: the dogfight, anti-air, gun-run and SAM captures
+import { stageBombRun } from './devBombRunScenario.js';   // fb/bombchevron: a bomber's planned run beside a Tide gate lane
 import { stageForestDrive } from './devForestDriveScenario.js';   // fb/forestdrive: heavy hulls in forest (captures)
+import { stageInfantry } from './devInfantryScenario.js';   // fb/infantryanim: flinches, stances, foxholes and foot marks (captures)
 import { stageCrater } from './devGroundFixScenario.js';   // fb/groundfix: tanks in craters by the base walls (captures)
 import { SOA_K } from '../snapBinary.js';
 import { recordStep } from './stepRate.js';   // Round 6: adaptive tick rate
@@ -1327,9 +1329,11 @@ export class ActionGame extends Game {
     if (key === 'fbupgrades') return stageUpgrades(this);   // fb/upgrade1 2026-12-28: upgraded units under fire, the base and barracks wheels
     if (key === 'fbqa') return stageQa(this);   // fb/qamove 2026-12-28: an idle army of 120 and two targets for the UI round (tools/qa-ui-round.ps1)
     if (key === 'fbcrater') return stageCrater(this);   // fb/groundfix 2026-12-29: tanks parked in craters by the base walls
+    if (key === 'fbinfantry' || typeof key === 'string' && key.startsWith('fbinfantry@')) return stageInfantry(this, key);   // fb/infantryanim 2026-12-29: flinching, kneeling, digging-in squads and the foot-marks lane
     if (key === 'fbforest' || key === 'fbforestworn') return stageForestDrive(this, key);   // fb/forestdrive 2026-12-29: a tank column in a wood, a worn track network
     if (key === 'fbaircombat') return stageAirCombat(this);   // aircombat 2026-12-28: a bomber on a column, AA missiles against flares and chaff
     if (key === 'fbairflight') return stageAirFlight(this);   // airflight 2026-12-29: dogfights, jets on helicopters, the Warthog's gun run, SAM detonations
+    if (key === 'fbbombrun') return stageBombRun(this);   // fb/bombchevron 2026-12-29: bomber runs beside a Black Tide gate lane (needs objective 'horde', a lane map)
     if (key === 'fbair') return stageAir(this);   // airctl 2026-12-28: an air wing over a ground column (the air control captures)
     if (key === 'fbarty') return stageArty(this);   // fb/jank 2026-12-27: a firing line (SP guns, mortar, tank, field gun) on a target group
     if (key === 'fbveh') return stageVehicles(this);   // vehicles 2026-12-22: every vehicle in a row (the realism pass)

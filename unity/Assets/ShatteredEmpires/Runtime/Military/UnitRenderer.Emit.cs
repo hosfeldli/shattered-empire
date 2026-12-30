@@ -324,7 +324,7 @@ namespace SE.Runtime.Military
                         figKneel = pins.Pin(figKneel), figLean = pins.Pin(figLean),
                         figPx = pins.Pin(figPx), figPz = pins.Pin(figPz), figWalk = pins.Pin(figWalk),
                         figClip = pins.Pin(figClip), figStance = pins.Pin(figStance), figTrans = pins.Pin(figTrans), figFadeAt = pins.Pin(figFadeAt),
-                        frameNo = frameNo, time = time, dt = dt,
+                        frameNo = frameNo, time = time, dt = dt, crouch = !PerfFlags.OffInfantryAnim,
                     };
                     h = sj.ScheduleParallel(squadCount, 8, default);
                 }
@@ -441,6 +441,7 @@ namespace SE.Runtime.Military
             [NativeDisableUnsafePtrRestriction] public byte* figWalk;
             public int frameNo;
             public float time, dt;
+            public bool crouch;   // fb/infantryanim: kneeling simple figures crouch instead of sinking (AddSimpleFigure)
 
             static float TraitB(int seed, int k) => math.frac(math.sin(seed * 12.9898f + k * 78.233f) * 43758.5453f);
             static float DeltaAngle(float a, float b)
@@ -717,9 +718,9 @@ namespace SE.Runtime.Military
                     float heading = figureFacing + j * 0.1f;
                     {
                         float runL = run * loco;
-                        float bob = loco * math.abs(math.sin(gaitPhase)) * math.lerp(.012f, .03f, runL) - kneelW * .15f;
-                        var rot = math.mul(quaternion.RotateY(MapSpace.Yaw(heading)), quaternion.EulerZXY(.05f * loco + .14f * runL + lean, 0, bank));
-                        Emit(o, ref n, model, InstanceData.TRS(MapSpace.W(foot + new float3(0, bob * scale, 0)), rot, new float3(scale), r.Color));
+                        float bob = loco * math.abs(math.sin(gaitPhase)) * math.lerp(.012f, .03f, runL) - (crouch ? 0f : kneelW * .15f);
+                        var rot = math.mul(quaternion.RotateY(MapSpace.Yaw(heading)), quaternion.EulerZXY(.05f * loco + .14f * runL + lean + (crouch ? kneelW * .12f : 0f), 0, bank));
+                        Emit(o, ref n, model, InstanceData.TRS(MapSpace.W(foot + new float3(0, bob * scale, 0)), rot, crouch ? new float3(scale, scale * (1f - .32f * kneelW), scale) : new float3(scale), r.Color));
                     }
                     // SimpleKit
                     int equipment = r.Equipment;

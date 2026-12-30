@@ -27,8 +27,11 @@ namespace SE.Runtime.Rendering
             DieBack, DieKnees, DieCrumple, DieTumble, DieTumbleL, DieThrown,
             // trailer pass 3: the victors' cheer after a capture (rifle punched up overhead, a bounce on the toes)
             Cheer,
+            // fb/infantryanim (2026-12-29): kneel <-> prone without standing up, and flinches built on the stance each plays over
+            // (aiming a / b, low ready, kneeling, prone), so the hit torso never jumps to another stance's height
+            KneelToProne, ProneToKneel, FlinchA, FlinchB, FlinchLow, FlinchKneel, FlinchProne,
         }
-        public const int ClipCount = (int)Clip.Cheer + 1;
+        public const int ClipCount = (int)Clip.FlinchProne + 1;
         public struct ClipInfo { public int Start, Count; public float Fps; public bool Loop; }
 
         public Mesh Mesh;
@@ -56,6 +59,7 @@ namespace SE.Runtime.Rendering
             "die_fwd", "die_spin", "die_blast", "die_kneel", "die_prone", "die_burn",
             "die_back", "die_knees", "die_crumple", "die_tumble", "die_tumble_l", "die_thrown",
             "cheer",
+            "kneel_to_prone", "prone_to_kneel", "flinch_a", "flinch_b", "flinch_low", "flinch_kneel", "flinch_prone",
         };
 
         // Fallback for a clip missing from the bake (ANIMATION.md §3), followed until a baked clip is found.
@@ -67,6 +71,7 @@ namespace SE.Runtime.Rendering
             Clip.Die, Clip.Die, Clip.Die, Clip.Die, Clip.Die, Clip.DieFwd,
             Clip.Die, Clip.DieFwd, Clip.DieFwd, Clip.DieBlast, Clip.DieBlast, Clip.DieFwd,
             Clip.Idle,
+            Clip.ToProne, Clip.FromProne, Clip.Flinch, Clip.FlinchA, Clip.FlinchA, Clip.FlinchA, Clip.FlinchA,
         };
 
         static readonly int UpperMaskId = Shader.PropertyToID("_SE_UpperMask");
@@ -92,6 +97,29 @@ namespace SE.Runtime.Rendering
             Clip.Walk => .6071f, Clip.WalkAim => .5f, Clip.Run => 1.3636f, Clip.Dash => 1.35f, Clip.Retreat => 2.7273f, Clip.Crawl => .28f,
             _ => 0f,
         };
+
+        /// <summary>
+        /// fb/infantryanim: the flinch built on the stance of the clip a frame belongs to (kneeling, prone, low ready or aiming),
+        /// so a hit layered over that frame keeps the torso where it is; the old standing-aim Flinch when the bake has none.
+        /// </summary>
+        public Clip FlinchFor(float frame)
+        {
+            var c = Clip.Aim;
+            for (int k = 0; k < ClipCount; k++)
+            {
+                var ci = Clips[k];
+                if (ci.Count > 0 && frame >= ci.Start && frame <= ci.Start + ci.Count) { c = (Clip)k; break; }
+            }
+            var f = c switch
+            {
+                Clip.Kneel or Clip.KneelFire or Clip.KneelReload or Clip.ToKneel or Clip.ProneToKneel or Clip.Deploy or Clip.Work or Clip.Cower => Clip.FlinchKneel,
+                Clip.Prone or Clip.ProneFire or Clip.ProneReload or Clip.Crawl or Clip.Dive or Clip.ToProne or Clip.KneelToProne => Clip.FlinchProne,
+                Clip.Idle or Clip.IdleLook or Clip.IdleCheck or Clip.Walk or Clip.Run or Clip.Dash or Clip.Retreat or Clip.Hop or Clip.Cheer
+                    or Clip.FromKneel or Clip.FromProne => Clip.FlinchLow,
+                _ => Clip.FlinchA,
+            };
+            return Has(f) ? f : Clip.Flinch;
+        }
 
         /// <summary>The clip's length in seconds (0 when nothing is baked for it).</summary>
         public float Duration(Clip clip)
