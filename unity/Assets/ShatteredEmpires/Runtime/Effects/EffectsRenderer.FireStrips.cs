@@ -15,8 +15,11 @@ namespace SE.Runtime.Effects
     ///   * each strip runs a third longer than its segment's share of the edge (neighbours overlap by about a third) and a gap is
     ///     a low strip (FrontBodies), never nothing;
     ///   * its foot follows the ground at both ends and the middle (the ends' heights kept with the body, GyA / GyB);
-    ///   * it turns about its own line to face the camera (the bake is a side view at ~45 degrees down, as the combat camera);
-    ///     seen end-on it turns toward the camera and shortens, so a line running away from the view piles up as a real one;
+    ///   * it stands on its line, up the camera's up (the bake is a side view at ~45 degrees down, as the combat camera), so its
+    ///     tongues stand upright on screen where the line slopes; seen end-on (a line running away from the view) it fades
+    ///     into three narrow pieces standing on the line, square to the view, each a window of the bake a third as wide
+    ///     (tongues at their natural size), so the line reads as a column of single flames on it and none stands out across
+    ///     it (the turned, shortened strip stuck out ~6 m into the grass and the black like a comb, 2026-12-30);
     ///   * colour from a ramp in the shader (FireStrip.shader): day, night and the zone grade stay the game's.
     /// The ground under it: the FRONT LINE MAP (<see cref="FrontMapRes"/>², RGHalf, a window round the view, 15 Hz): r a glowing
     /// line along every front segment's foot (about half a flame's height wide), g the char just behind it (the burning side), so
@@ -27,7 +30,7 @@ namespace SE.Runtime.Effects
     /// </summary>
     public sealed partial class EffectsRenderer
     {
-        const int MaxStrips = 1536, FrontMapRes = 256;
+        const int MaxStrips = 2048, FrontMapRes = 256;
         // the bake (build_fire_strip.py): the frame is 5.1 m wide over a 4.5 m burner, its foot .14 m above the frame's bottom
         // on the 1.91 m screen-up axis, flames ~1.5 m
         const float StripFrameOverFuel = 5.1f / 4.5f, StripFootV = .14f / 1.91f, StripAspect = 288f / 768f, StripFlameM = 1.5f, StripFrameM = 5.1f;
@@ -38,7 +41,7 @@ namespace SE.Runtime.Effects
             public float4 A;   // xyz the card's left foot (Unity world), w seed
             public float4 B;   // xyz its right foot, w heat
             public float4 M;   // xyz its middle foot, w the card's height (world, along its face)
-            public float4 P;   // x frames a second, y frame offset, z variant, w fade
+            public float4 P;   // x its frame (0..64, integrated on the CPU: TickStrip), y unused, z the bake's window width (0 the whole frame; a piece), w fade
         }
 
         /// <summary>Look-dev knobs (live through script eval): x the ramp's heat scale, y the core's emission, z the flame's
@@ -49,6 +52,8 @@ namespace SE.Runtime.Effects
         static readonly int StripLookId = Shader.PropertyToID("_SE_StripLook");
         readonly StripGpu[] stripGpu = new StripGpu[MaxStrips];
         int stripCount;
+        float3 stripCam, stripFwd;   // the camera (Unity world): how end-on each strip is seen, the draw order
+        const float PieceW = .3f;   // an end-on strip's pieces: each this share of the strip's length and of the bake's frame
         GraphicsBuffer stripBuffer;
         Material stripMaterial;
         Mesh stripMesh;
@@ -90,60 +95,228 @@ namespace SE.Runtime.Effects
         {
             stripCount = 0;
             if (PerfFlags.OffFireStrip || !SheetsOn || !StripsReady()) { Shader.SetGlobalFloat(FrontStripMixId, 0f); return 0f; }
+            var cam = Camera.main;
+            stripCam = cam != null ? (float3)cam.transform.position : float3.zero;
+            stripFwd = cam != null ? (float3)cam.transform.forward : new float3(0, 0, 1);
             float mix = 1f - math.smoothstep(5.5f, 7.5f, ViewDistance);
             if (mix < .002f) mix = 0f; else if (mix > .998f) mix = 1f;
             Shader.SetGlobalFloat(FrontStripMixId, mix);
             return mix;
         }
 
-        /// <summary>One front body as a strip (root its middle foot in Unity world, wrapped as the body's).</summary>
-        void AddStrip(in FireBody b, float3 root)
+        /// <summary>A strip's targets this frame (map, from its root): its two ends, its card height and its tempo.</summary>
+        void StripTargets(in FireBody b, out float3 oa, out float3 ob, out float cardH, out float fps)
         {
-            if (stripCount >= MaxStrips || b.Heat < .02f) return;
-            var ax = MapSpace.W(new float3(b.Axis.x, 0, b.Axis.y));
-            float half = StripHalf(b.Length) * StripTune.y;
-            float3 a = root - ax * half, c = root + ax * half;
-            a.y = MapSpace.W(new float3(0, b.GyA, 0)).y; c.y = MapSpace.W(new float3(0, b.GyB, 0)).y;
+            float half;
             if (b.Ends)
             {
-                // checkpoint 2b: a front marker's strip, its two ends laid on the field's contour (it bends with the line);
-                // its image the root's (the body's wrap shift)
-                float3 sh = root - MapSpace.W(b.Pos);
-                a = MapSpace.W(b.EndA) + sh; c = MapSpace.W(b.EndB) + sh;
-                float2 m2 = (a.xz + c.xz) * .5f;
-                float2 tw = c.xz - a.xz;
+                // checkpoint 2b: a front marker's strip, its two ends laid on the field's contour (it bends with the line)
+                oa = b.EndA - b.Pos; ob = b.EndB - b.Pos;
+                float2 m2 = (oa.xz + ob.xz) * .5f, tw = ob.xz - oa.xz;
                 float lw = math.length(tw);
                 half = math.max(lw * .5f * StripTune.y, .05f);
-                if (lw > 1e-4f) { a.xz = m2 - tw / lw * half; c.xz = m2 + tw / lw * half; }
+                if (lw > 1e-4f) { oa.xz = m2 - tw / lw * half; ob.xz = m2 + tw / lw * half; }
+            }
+            else
+            {
+                half = StripHalf(b.Length) * StripTune.y;
+                var ax = new float3(b.Axis.x, 0, b.Axis.y) * half;
+                oa = -ax; ob = ax; oa.y = b.GyA - b.Pos.y; ob.y = b.GyB - b.Pos.y;
             }
             // the strip's flames as tall as the body's, within what the bake stands: the card scales uniformly with its length and
             // stretches up at most a third
             float len = half * 2f, natural = len * StripFlameM / StripFrameM;   // the bake's flame height on a card this long
             float want = b.Height * (.45f + .55f * b.Heat);
             float stretch = math.clamp(want / math.max(natural, .01f), .35f, 1.35f) * StripTune.x;
-            float cardH = len * StripAspect * stretch;
+            cardH = len * StripAspect * stretch;
             // real tempo: a flame h metres tall (a game unit is 12 m) puffs ~1.5 / sqrt(h) Hz; the sim ran at 24 fps with ~1.5 m
             // flames, so it plays at 24 sqrt(1.5 / h)
             float hm = math.max(natural * stretch * 12f, .3f);
-            float fps = 24f * math.sqrt(StripFlameM / hm);
-            stripGpu[stripCount++] = new StripGpu
-            {
-                A = new float4(a, b.Seed), B = new float4(c, b.Heat), M = new float4(root, cardH),
-                P = new float4(fps, math.frac(b.Seed * .6180339f) * 64f, 0f, math.smoothstep(.02f, .3f, b.Heat)),   // checkpoint 2b: a dying front fades, it does not pop
-            };
+            fps = 24f * math.sqrt(StripFlameM / hm);
         }
+
+        /// <summary>A front body's strip, once a frame (AdvanceBodies), on or off screen (2026-12-30, the user saw flames flash,
+        /// jump and clip): its root and its two ends (map) glide toward this frame's targets (at most .6 unit/s, easing over
+        /// ~.3 s), its card height over ~.3 s and its tempo over ~1 s, so a walked end that snaps, a marker that steps or goes off
+        /// the line never jumps the strip; each end goes to the target nearer it (when the line's direction turns over, its
+        /// ends never pass through each other, so its flames neither shrink to nothing nor mirror); and its frame PHASE is
+        /// integrated here (dt x frames a second), never time x a rate that changes (which played the bake at -240..+290 frames
+        /// a second 150 s into a match, and worse with time). Stops while the game is paused. A new strip starts at its targets
+        /// (its fade, from the heat, at 0).</summary>
+        void TickStrip(ref FireBody b, float dt, bool running)
+        {
+            StripTargets(b, out var oa, out var ob, out float cardH, out float fps);
+            float3 ta = b.Pos + oa, tb = b.Pos + ob;
+            if (!b.StripOn)
+            {
+                b.StripOn = true; b.GR = b.Pos; b.GA = ta; b.GB = tb; b.CardH = cardH; b.Fps = fps; b.Phase = math.frac(b.Seed * .6180339f) * 64f;
+                return;
+            }
+            if (dt <= 0f) return;
+            if (math.length(MapDelta(b.GA, tb)) + math.length(MapDelta(b.GB, ta)) < math.length(MapDelta(b.GA, ta)) + math.length(MapDelta(b.GB, tb))) { var sw = ta; ta = tb; tb = sw; }
+            b.GR = Glide(b.GR, b.Pos, dt); b.GA = Glide(b.GA, ta, dt); b.GB = Glide(b.GB, tb, dt);
+            b.CardH += (cardH - b.CardH) * (1f - math.exp(-dt / .3f));
+            b.Fps += (fps - b.Fps) * (1f - math.exp(-dt));
+            if (running) { b.Phase += dt * b.Fps; if (b.Phase >= 64f) b.Phase -= 64f * math.floor(b.Phase / 64f); }
+        }
+
+        /// <summary>From one map point to another, the nearest way round a wrapping map.</summary>
+        float3 MapDelta(float3 from, float3 to)
+        {
+            var d = to - from;
+            if (viewPeriod > 0f) d.x -= viewPeriod * math.round(d.x / viewPeriod);
+            return d;
+        }
+
+        float3 Glide(float3 cur, float3 tgt, float dt)
+        {
+            float3 d = MapDelta(cur, tgt);
+            // further than this is another flame (a body is keyed by its flame, so not expected), not a slide across the ground
+            if (math.lengthsq(d) > 2.5f * 2.5f) return tgt;
+            d *= 1f - math.exp(-dt / .3f);
+            float l = math.length(d), cap = .6f * dt;
+            return cur + (l > cap ? d * (cap / l) : d);
+        }
+
+        /// <summary>A strip's draw depth (from the camera along its view, negated: back to front sorts it first), held until it
+        /// moves .1 unit, so two at about one depth do not trade places a frame at a time.</summary>
+        float HeldDepth(ref FireBody b, int sub, float3 m)
+        {
+            float d = -math.dot(m - stripCam, stripFwd), h = b.SortD[sub];
+            if (math.abs(d - h) > .1f) { b.SortD[sub] = d; return d; }
+            return h;
+        }
+
+        /// <summary>One front body as a strip (root its middle foot in Unity world, wrapped as the body's).</summary>
+        void AddStrip(ref FireBody b, float3 root)
+        {
+            if (stripCount >= MaxStrips || b.Heat < .02f || !b.StripOn) return;
+            // its glided root and ends, from the body's (the wrap the body's)
+            float3 rt = root + MapSpace.W(MapDelta(b.Pos, b.GR));
+            float3 a = root + MapSpace.W(MapDelta(b.Pos, b.GA)), c = root + MapSpace.W(MapDelta(b.Pos, b.GB));
+            float cardH = b.CardH, fps = b.Fps;
+            float len = math.max(math.length(c.xz - a.xz), .05f);
+            float fade = math.smoothstep(.02f, .3f, b.Heat);   // checkpoint 2b: a dying front fades, it does not pop
+            // how end-on the strip is seen (its line against the horizontal view at its middle): the whole strip as it lies fades
+            // out as three pieces standing on the line fade in
+            float2 ah = c.xz - a.xz, vh = math.normalizesafe(stripCam.xz - rt.xz, new float2(0f, 1f));
+            // (eased over ~.3 s: a short strip whose ends turned, or a line turning end-on, crossfaded to its pieces in a frame)
+            b.K += (math.smoothstep(.5f, .85f, math.abs(math.dot(ah / len, vh))) - b.K) * (1f - math.exp(-stripDt / .3f));
+            float k = b.K;
+            if (k < .98f)
+            {
+                stripKey[stripCount] = b.Key; stripSub[stripCount] = 0; stripFps[stripCount] = fps; stripSortD[stripCount] = HeldDepth(ref b, 0, rt);
+                stripGpu[stripCount++] = new StripGpu
+                {
+                    A = new float4(a, b.Seed), B = new float4(c, b.Heat), M = new float4(rt, cardH),
+                    P = new float4(b.Phase, 0f, 0f, fade * (1f - k)),
+                };
+            }
+            if (k > .02f)
+            {
+                // at the middle and ~.62 of the way to each end (on the contour), square to the view, the strip's card height
+                // varied by their own seed, each its own window of the bake and its frame a fixed offset from the strip's
+                float2 right = new float2(-vh.y, vh.x) * (len * PieceW * .5f);
+                for (int q = 0; q < 3 && stripCount < MaxStrips; q++)
+                {
+                    float3 p = q == 0 ? rt : math.lerp(rt, q == 1 ? a : c, .62f);
+                    float sd = b.Seed + 13.1f * (q + 1);
+                    float3 pa = p, pb = p;
+                    pa.xz -= right; pb.xz += right;
+                    float ph = b.Phase + math.frac(sd * .6180339f) * 64f;
+                    stripKey[stripCount] = b.Key; stripSub[stripCount] = (byte)(q + 1); stripFps[stripCount] = fps; stripSortD[stripCount] = HeldDepth(ref b, q + 1, p);
+                    stripGpu[stripCount++] = new StripGpu
+                    {
+                        A = new float4(pa, sd), B = new float4(pb, b.Heat), M = new float4(p, cardH * (.75f + .45f * math.frac(sd * 2.7183f))),
+                        P = new float4(ph >= 64f ? ph - 64f : ph, 0f, PieceW, fade * k),
+                    };
+                }
+            }
+        }
+
+        // the draw order (back to front) and, for the hand-back's check, each strip's last frame
+        readonly int[] stripKey = new int[MaxStrips], stripOrder = new int[MaxStrips];
+        readonly byte[] stripSub = new byte[MaxStrips];
+        readonly float[] stripFps = new float[MaxStrips];
+        readonly float[] stripSortD = new float[MaxStrips];
+        readonly double[] stripDepth = new double[MaxStrips];
+        readonly StripGpu[] stripSorted = new StripGpu[MaxStrips];
+        float stripDt; bool stripRunning;
+
+        /// <summary>The strips' smoothness counters (set StripStats, read after a run; FireStrips.cs DrawStrips): the largest
+        /// error of a frame's phase advance against dt x its frames a second (a share), the smallest advance, the largest step of
+        /// an end, of the middle foot, of the card height and of the fade a frame (and whose: key and piece), and the swaps in draw
+        /// order between overlapping strips.</summary>
+        public static bool StripStats;
+        public static int StatStripFrames, StatSwaps, StatEndKey, StatEndSub, StatFadeKey, StatFadeSub;
+        public static float StatPhaseErr, StatPhaseMin = 1e9f, StatEndStep, StatRootStep, StatHStep, StatFadeStep;
+        public static void ResetStripStats() { StatStripFrames = StatSwaps = StatEndKey = StatEndSub = StatFadeKey = StatFadeSub = StatSplats = 0; StatPhaseErr = StatEndStep = StatRootStep = StatHStep = StatFadeStep = 0f; StatPhaseMin = 1e9f; statTickTicks = statSplatTicks = 0; }
+        /// <summary>The CPU the strips' state and the flame splat cost while counting: ms a frame (TickStrip, all bodies) and ms a
+        /// window refill (SplatFlames).</summary>
+        public static double StatTickMs => StatStripFrames > 0 ? statTickTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / StatStripFrames : 0;
+        public static double StatSplatMs => StatSplats > 0 ? statSplatTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / StatSplats : 0;
+        public static int StatSplats;
+        static long statTickTicks, statSplatTicks;
+        struct StripPrev { public float3 A, B, M; public float H, Ph, W; public int Rank, Frame; }
+        readonly System.Collections.Generic.Dictionary<long, StripPrev> stripPrev = new System.Collections.Generic.Dictionary<long, StripPrev>(1024);
 
         void DrawStrips(Bounds bounds, float mix)
         {
             if (stripCount == 0 || mix <= 0f || stripMaterial == null) return;
             if (mix < 1f) for (int i = 0; i < stripCount; i++) stripGpu[i].P.w *= mix;
-            stripBuffer.SetData(stripGpu, 0, 0, stripCount);
+            // back to front (each piece's depth held until it moves .1 unit: AddStrip), ties by identity (premultiplied over:
+            // strips that overlap and swapped their order from one frame to the next, as bodies and markers were removed by moving
+            // the last into the gap, or as two at about one depth wobbled past each other, flashed)
+            for (int i = 0; i < stripCount; i++)
+            {
+                stripOrder[i] = i;
+                stripDepth[i] = stripSortD[i] - ((uint)stripKey[i] * 4.0 + stripSub[i]) * 1e-15;
+            }
+            System.Array.Sort(stripDepth, stripOrder, 0, stripCount);
+            for (int i = 0; i < stripCount; i++) stripSorted[i] = stripGpu[stripOrder[i]];
+            if (StripStats) CountStripStats();
+            stripBuffer.SetData(stripSorted, 0, 0, stripCount);
             stripBlock.SetBuffer(StripsId, stripBuffer);
             stripBlock.SetTexture(StripAtlasId, stripAtlas);
             stripBlock.SetTexture(StripFlowId, stripFlow != null ? stripFlow : (Texture)Texture2D.grayTexture);
             stripBlock.SetFloat(FxTimeId, fxClock);
             stripBlock.SetVector(StripLookId, StripLook);
             Graphics.RenderMeshPrimitives(new RenderParams(stripMaterial) { worldBounds = bounds, matProps = stripBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, stripMesh, 0, stripCount);
+        }
+
+        void CountStripStats()
+        {
+            int frame = ++StatStripFrames;
+            if (stripPrev.Count > 16384) stripPrev.Clear();
+            StripPrev last = default; bool lastHad = false;
+            for (int r = 0; r < stripCount; r++)
+            {
+                int i = stripOrder[r];
+                ref var s = ref stripSorted[r];
+                long id = ((long)(uint)stripKey[i] << 2) | stripSub[i];
+                bool had = stripPrev.TryGetValue(id, out var pv) && pv.Frame == frame - 1;
+                if (had)
+                {
+                    float es = math.max(math.distance(s.A.xyz, pv.A), math.distance(s.B.xyz, pv.B)), fs = math.abs(s.P.w - pv.W);
+                    if (es > StatEndStep) { StatEndStep = es; StatEndKey = stripKey[i]; StatEndSub = stripSub[i]; }
+                    if (fs > StatFadeStep) { StatFadeStep = fs; StatFadeKey = stripKey[i]; StatFadeSub = stripSub[i]; }
+                    StatRootStep = math.max(StatRootStep, math.distance(s.M.xyz, pv.M));
+                    StatHStep = math.max(StatHStep, math.abs(s.M.w - pv.H));
+                    float adv = s.P.x - pv.Ph;
+                    if (adv < -32f) adv += 64f;
+                    float want = stripDt * stripFps[i];
+                    if (stripRunning && want > 1e-4f)
+                    {
+                        StatPhaseErr = math.max(StatPhaseErr, math.abs(adv / want - 1f));
+                        StatPhaseMin = math.min(StatPhaseMin, adv);
+                    }
+                    // two neighbours in this frame's order that were the other way round last frame, where they overlap
+                    if (lastHad && last.Rank > pv.Rank && math.distance(s.M.xz, stripSorted[r - 1].M.xz) < .5f * (math.distance(s.A.xz, s.B.xz) + math.distance(stripSorted[r - 1].A.xz, stripSorted[r - 1].B.xz)))
+                        StatSwaps++;
+                }
+                last = pv; lastHad = had;
+                stripPrev[id] = new StripPrev { A = s.A.xyz, B = s.B.xyz, M = s.M.xyz, H = s.M.w, Ph = s.P.x, W = s.P.w, Rank = r, Frame = frame };
+            }
         }
 
         void DisposeStrips()
