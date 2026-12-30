@@ -47,6 +47,9 @@ namespace SE.Runtime.Effects
             var launch = dir * speed + new float3(0, climb, 0);
             float groundTo = GroundOr(to);
             float endW = math.clamp(len * spread * .2f, .06f, .2f);
+            // (rework8 review: by night the stream's end went a pale peach, near white: the night grade desaturates and cools the
+            // whole frame) deeper orange toward the end and at night, so it stays fire-coloured; the core only near the nozzle
+            float gloom = math.saturate(UnityEngine.Shader.GetGlobalVector(BurnFrontLightId).w);
             // ---- the stream
             const int segs = 6;
             float step = far ? .1f : .075f;
@@ -70,12 +73,13 @@ namespace SE.Runtime.Effects
                     var axis = (b - a) * 1.5f;
                     if (i == segs - 1) mid -= (b - a) * .25f;   // the last segment ends where the stream does
                     float um = (u0 + u1) * .5f;
-                    float width = (.014f + .06f * um + endW * 1.25f * math.pow(um, 1.6f)) * bulk * zs * (.55f + .45f * tail);
-                    float breakUp = 1f - .8f * math.smoothstep(.6f, 1f, um);   // the end is torn pieces, not a blunt tube
+                    float width = (.014f + .06f * um + endW * .9f * math.pow(um, 1.6f)) * bulk * zs * (.55f + .45f * tail);
+                    float breakUp = 1f - .85f * math.smoothstep(.55f, 1f, um);   // the end is torn pieces, not a blunt tube (rework8: the overlapping laps piled into one soft bright ball)
                     // its place along the stream and the fuel's speed, in this segment's half-lengths
                     float half = math.max(math.length(axis) * .5f, 1e-3f);
                     emitDelay = t0;
-                    EmitRibbon(mid, new float3(0, .015f * um, 0), width, width * .5f * um, lapStep * 2.6f, math.lerp(FlameHot, FlameCore, (1f - um) * .35f), FlameDeep,
+                    var c0 = math.lerp(math.lerp(FlameHot, FlameCore, (1f - um) * .35f * (1f - .6f * gloom)), FlameDeep, math.saturate(um * 1.4f - .6f) * .45f + .22f * gloom);
+                    EmitRibbon(mid, new float3(0, .015f * um, 0), width, width * .5f * um, lapStep * 2.6f, c0, FlameDeep,
                         .92f * breakUp, false, .45f, um * arcLen / half, speed / half, axis, 0f, i == segs - 1);
                     // a soft hot core near the nozzle only (a full-length bright streak read as a laser beam)
                     if (um < .32f && (lead || (k & 1) == 0))
@@ -89,11 +93,11 @@ namespace SE.Runtime.Effects
                     var p0 = ArcPoint(from, launch, fall, flight * u) + side * (sway * len * u + (R() - .5f) * endW * .8f);
                     float room = math.max(0f, len * (1f - u));
                     var v0 = dir * math.min(speed * .2f * (1f - u), room * 3f) + side * (R() - .5f) * .12f + new float3(Wind.x * .04f, .03f + R() * .04f, Wind.z * .04f);
-                    float s = (.04f + endW * .7f * u) * bulk * zs * (.8f + R() * .4f);
+                    float s = (.035f + endW * .55f * u) * bulk * zs * (.8f + R() * .4f);
                     float half = s * 1.2f;
-                    EmitRibbon(p0, v0, s, s * .9f, .28f + R() * .14f, FlameHot, FlameDeep, .82f, false, .35f, R() * 20f, speed * .15f / half, dir * s * 2.4f, 3.2f, true);
+                    EmitRibbon(p0, v0, s, s * .9f, .28f + R() * .14f, math.lerp(FlameHot, FlameDeep, .3f + .25f * gloom), FlameDeep, .76f, false, .35f, R() * 20f, speed * .15f / half, dir * s * 2.4f, 3.2f, true);
                     // and black smoke curling off the burning fuel as it goes (a real stream sheds it all along its last half)
-                    if (lead && near && (k & 3) == 0)
+                    if (lead && near && (k & 1) == 0)
                         FireSmoke6(p0 + new float3(0, s * .6f, 0), v0 * .5f + new float3(Wind.x * .06f, .12f + R() * .06f, Wind.z * .06f), s * .6f, s * 1.6f, 1.4f + R() * .8f,
                             new float3(.05f, .045f, .04f), new float3(.2f, .19f, .18f), .35f, .45f, .05f, .2f, groundTo);
                 }

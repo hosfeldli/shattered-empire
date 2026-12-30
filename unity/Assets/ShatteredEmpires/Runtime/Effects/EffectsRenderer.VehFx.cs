@@ -117,7 +117,7 @@ namespace SE.Runtime.Effects
                 {
                     switch (slot)
                     {
-                        case 0: p = point - f * (.32f * len) + sd * (.22f * wid) + new float3(0, deck - .015f, 0); r = .042f + .02f * k; h = .2f + .24f * k; break;    // engine grille
+                        case 0: p = point - f * (.32f * len) + sd * (.22f * wid) + new float3(0, deck - .015f, 0); r = .048f + .022f * k; h = .24f + .26f * k; break;    // engine grille
                         case 1: p = point - f * (.36f * len) - sd * (.24f * wid) + new float3(0, deck - .015f, 0); r = .036f + .016f * k; h = .16f + .18f * k; break;   // the other grille
                         case 2: p = point + f * (.04f * len) + sd * (.12f * wid) + new float3(0, deck + .02f, 0); r = .026f + .01f * k; h = .14f + .14f * k; break;    // turret hatch
                         default: p = point + f * (.34f * len) - sd * (.16f * wid) + new float3(0, deck - .02f, 0); r = .022f + .008f * k; h = .1f + .1f * k; break;   // driver's hatch
@@ -135,7 +135,10 @@ namespace SE.Runtime.Effects
                 }
                 float sw = Swell(j);
                 h *= (.8f + .4f * Hash01(sk, 10 + j)) * (.85f + .3f * sw) * (.45f + .55f * grow);
-                float lv = (.45f + .45f * k) * (.6f + .4f * sw) * (.5f + .5f * grow);
+                // (rework8 review: from the play camera the tongues read as small flat-orange flecks half hidden by the deck stowage;
+                // the photos show a compact, bright yellow-orange tongue 1-2x the hull's height) hotter, so the body draws taller and
+                // its core yellow
+                float lv = (.68f + .32f * k) * (.78f + .22f * sw) * (.55f + .45f * grow);
                 PutFlame(key + j, shape, BodyHull, p, sd, r * 1.6f * (.9f + .2f * Hash01(sk, 20 + j)), h, lv);   // (2r: with its edge flames the fire stood wider than the hull, off its sides)
                 if (h > bigH) { bigH = h; bigTop = p + new float3(0, h * .85f, 0); }
                 // (no raymarched volume over the grille as well: its box cut the tongue with a straight side, and it doubled it)

@@ -459,7 +459,7 @@ namespace SE.Runtime.Effects
         {
             if (PerfFlags.OffBldLight || bldLightCount == 0) return;
             float gloom = math.saturate(Shader.GetGlobalVector(BurnFrontLightId).w);
-            float night = math.lerp(1f, 2.1f, gloom);
+            float night = math.lerp(1f, 3.2f, gloom);   // (rework8 review: at night the walls and the street round a burning building still read nearly unlit)
             for (int i = 0; i < bldLightCount; i++)
             {
                 float fade = math.saturate((bldLightUntil[i] - fxClock) / .4f);
@@ -471,7 +471,7 @@ namespace SE.Runtime.Effects
                     continue;
                 }
                 var s = bldLightAt[i];
-                SplatCore(s.xyz, .2f * s.w * fade * night, (.5f + .22f * s.w) * (1f + .25f * gloom), minX, minZ, texel);   // (.13, then 1.6x at night, was too faint to see at night: the walls and the ground round it went black)
+                SplatCore(s.xyz, .2f * s.w * fade * night, (.5f + .22f * s.w) * (1f + .45f * gloom), minX, minZ, texel);   // (.13, then 1.6x at night, was too faint to see at night: the walls and the ground round it went black)
             }
         }
 
