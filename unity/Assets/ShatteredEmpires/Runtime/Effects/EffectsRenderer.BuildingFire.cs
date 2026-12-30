@@ -78,7 +78,7 @@ namespace SE.Runtime.Effects
 
         /// <summary>The window flames, the roof breach and the roof edge from the building's real openings, by the stage each room
         /// has reached (fb/buildingfire rework, the research report's building rows); false when it has none known. Keys: the
-        /// building's tag (0x30000000 ^ seed * 256): openings 4 apart from 0, roof flamelets from 200, the roof edge 216, the
+        /// building's tag (0x30000000 ^ seed * 256): openings 4 apart from 0, roof flamelets from 200, the roof edge 216-219, the
         /// collapse from 220, the rubble and the smoulder from 232.</summary>
         bool BuildingFireOpenings(float3 p, float radius, List<FootRect> rects, int band, int seed, string type, float yaw)
         {
@@ -201,9 +201,19 @@ namespace SE.Runtime.Effects
                     float eu2 = best == 0 ? 1f : best == 1 ? -1f : 0f, ev2 = best == 2 ? 1f : best == 3 ? -1f : 0f;
                     float len = eu2 != 0f ? b.HalfD * 2f : b.HalfW * 2f;
                     float along = eu2 != 0f ? math.clamp(cv, -b.HalfD * .5f, b.HalfD * .5f) : math.clamp(cu, -b.HalfW * .5f, b.HalfW * .5f);
-                    var edge = eu2 != 0f ? OnRect(eu2 * b.HalfW * .97f, along, b.Top - .04f) : OnRect(along, ev2 * b.HalfD * .97f, b.Top - .04f);
-                    PutFlame(tag + 216, lod == 2 ? ElTongue : ElSheet, BodySeat, edge, RectDir(eu2, ev2), math.min(len * .8f, (eu2 != 0f ? ev : eu) * 2f + .04f),
+                    // a short piece near the breach (two segments at most: a long run along the eave read as a row of blobs), and
+                    // once the whole roof burns a second, smaller one further along with bare eave between
+                    float3 EdgeAt(float a) => eu2 != 0f ? OnRect(eu2 * b.HalfW * .97f, a, b.Top - .04f) : OnRect(a, ev2 * b.HalfD * .97f, b.Top - .04f);
+                    float ew = math.min(len * .45f, .2f + .25f * g);
+                    PutFlame(tag + 216, lod == 2 ? ElTongue : ElSheet, BodySeat, EdgeAt(along), RectDir(eu2, ev2), ew,
                         (.1f + .12f * g) * (.85f + .3f * Surge(seed, 980)) + .04f, heat * (.65f + .25f * g));
+                    if (g > .7f && lod < 2 && len > .7f)
+                    {
+                        float side = along > 0f ? -1f : 1f, a2 = along + side * (ew * .5f + .12f + .1f * Hash01(seed, 985) + .1f);
+                        a2 = math.clamp(a2, -len * .42f, len * .42f);
+                        PutFlame(tag + 219, ElTongue, BodySeat, EdgeAt(a2), RectDir(eu2, ev2), .09f + .06f * Hash01(seed, 986),
+                            (.08f + .1f * g) * (.8f + .4f * Surge(seed, 987)) + .04f, heat * (.55f + .25f * g));
+                    }
                 }
                 // sparks lifting off the burning roof, carried downwind
                 if (band >= 3 && R() < .35f && ViewDistance < 50f)
