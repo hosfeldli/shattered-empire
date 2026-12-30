@@ -37,10 +37,44 @@ namespace SE.Runtime.Cities
         {
             h = 0f;
             if (type == null || !roofOf.TryGetValue(type, out var g) || g == null) return false;
+            return Sample(g, x, z, out h) && h > .05f;
+        }
+
+        static bool Sample(RoofGrid g, float x, float z, out float h)
+        {
+            h = 0f;
             int i = (int)math.floor((x - g.X0) / g.Cell), j = (int)math.floor((z - g.Z0) / g.Cell);
             if (i < 0 || j < 0 || i >= g.NX || j >= g.NZ) return false;
             h = g.H[j * g.NX + i];
-            return h > .05f;
+            return true;
+        }
+
+        static readonly Dictionary<string, RoofGrid[]> roofStages = new Dictionary<string, RoofGrid[]>();
+        static readonly RoofGrid NoRoof = new RoofGrid();
+
+        /// <summary>As <see cref="RoofAt(string, float, float, out float)"/> on the model as it stands at damage stage `stage`
+        /// (MeshStage: 1 damaged, 2 heavily damaged): what is left of its roof, or where it has gone, the top of what stands
+        /// (a broken wall, the rubble: about the floor when nothing is left over that spot, h then 0..05); false off the model.
+        /// Its grid is read from that stage's mesh the first time it is asked for. Stage 0, or a stage with no model: the intact
+        /// roof.</summary>
+        public static bool RoofAt(string type, int stage, float x, float z, out float h)
+        {
+            h = 0f;
+            if (stage <= 0 || type == null) return RoofAt(type, x, z, out h);
+            stage = math.min(stage, 3);
+            if (!roofStages.TryGetValue(type, out var arr)) { arr = new RoofGrid[4]; roofStages[type] = arr; }
+            if (arr[stage] == null)
+            {
+                string key = StagedKey(type, 1);
+                RoofGrid grid = null;
+                if (key != null) ModelLibrary.GetEdited("Bld_" + key + "_s" + stage, "roof", (pos, nrm, surf, index) => { grid = ScanRoof(pos, nrm, index); return new int[0]; });
+                arr[stage] = grid ?? NoRoof;
+            }
+            var g = arr[stage];
+            if (g == NoRoof) return RoofAt(type, x, z, out h);
+            if (!Sample(g, x, z, out h)) return false;
+            h = math.max(h, 0f);
+            return true;
         }
 
         static RoofGrid ScanRoof(Vector3[] pos, Vector3[] nrm, int[] index)

@@ -93,6 +93,7 @@ namespace SE.Runtime.Effects
             ref var r = ref BurnRecord(seed, p, ground, radius, yaw, band, type, openings, top);
             int n = openings.Count, lod = FireLod(p), tag = 0x30000000 ^ (seed * 256);
             float heat = band <= 0 ? .6f : band == 1 ? .7f : band == 2 ? .85f : 1f;
+            int stage = CityRenderer.MeshStage(band);   // the model as it stands (damaged, heavily damaged): its roof fire roots on what is left
             // ---- the windows: the strongest flaming ones (at most 6 near, 3 mid, 1 far), each a sheet of flame stuck to the
             // facade: its root in the upper half of the opening, its tip .1-.25 over the head, hugging the wall; the rooms still
             // filling with smoke pour it from their heads; the burnt-out ones stay dark (their room glows: BurnWindow)
@@ -179,8 +180,8 @@ namespace SE.Runtime.Effects
                 {
                     float cr0 = math.min(eu, ev) * 1.2f + math.min(math.max(eu, ev), .25f) * .35f;
                     float br = math.clamp(cr0 * math.lerp(.45f, .8f, g) * .8f, .05f, .32f);
-                    if (br > r.Breach.w) r.Breach = new float4(OnRect(cu, cv, RoofHeight(type, b, cu, cv, rc, rs)), br);
-                    if (two && br * .6f > r.Breach2.w) r.Breach2 = new float4(OnRect(c2u, c2v, RoofHeight(type, b, c2u, c2v, rc, rs)), br * .6f);
+                    r.Breach = new float4(OnRect(cu, cv, RoofHeight(type, stage, b, cu, cv, rc, rs)), math.max(br, r.Breach.w));
+                    if (two || r.Breach2.w > 0f) r.Breach2 = new float4(OnRect(c2u, c2v, RoofHeight(type, stage, b, c2u, c2v, rc, rs)), math.max(two ? br * .6f : 0f, r.Breach2.w));
                 }
                 int smokeAt = smokeOk ? (int)(R() * nf) : -1, smokeAt2 = smokeOk && lod == 0 && band >= 3 ? (int)(R() * nf) : -1;
                 for (int j = 0; j < nf; j++)
@@ -198,12 +199,12 @@ namespace SE.Runtime.Effects
                     float burst = j == jb ? .5f : j == (jb + 1) % nf ? .2f : 0f;
                     float hj = mean * Uneven(seed, 950 + j) * (1f + burst * env) * (lod == 2 ? 1.3f : 1f);
                     float lv = heat * (.7f + .3f * g) * (.85f + .15f * Surge(seed, 960 + j)) + .1f * burst * env;
-                    float roofY = RoofHeight(type, b, u, vv, rc, rs);
+                    float roofY = RoofHeight(type, stage, b, u, vv, rc, rs);
                     PutFlame(tag + 200 + j, ElFlamelet, BodySeat, OnRect(u, vv, roofY - sink), new float3(0, 1, 0), w, hj + sink, math.saturate(lv));
                     // the smoke pouring off the tips (a building this far gone: one or two billows a tick), leaning with the wind
                     if ((j == smokeAt || j == smokeAt2) && R() < .85f) BuildingSmoke(OnRect(u, vv, roofY + hj * .75f), w * .6f + .03f, math.saturate(lv), ground);
                 }
-                float breachY = RoofHeight(type, b, cu, cv, rc, rs);
+                float breachY = RoofHeight(type, stage, b, cu, cv, rc, rs);
                 BuildingLight(tag + 200, OnRect(cu, cv, breachY + .08f), heat * (.6f + .6f * g), .6f);
                 // the roof edge in the fire's lee (or the nearest the breach in still air): a low sheet licking over it. Only an
                 // eave, where the roof holds one height along the piece: on a gable end the roof's slope left the sheet hanging in
@@ -225,7 +226,7 @@ namespace SE.Runtime.Effects
                         for (int s = -1; s <= 1; s++)
                         {
                             float a = al + s * w0 * .5f;
-                            float hh = du != 0f ? RoofHeight(type, b, du * b.HalfW * .9f, a, rc, rs) : RoofHeight(type, b, a, dv * b.HalfD * .9f, rc, rs);
+                            float hh = du != 0f ? RoofHeight(type, stage, b, du * b.HalfW * .9f, a, rc, rs) : RoofHeight(type, stage, b, a, dv * b.HalfD * .9f, rc, rs);
                             lo = math.min(lo, hh); hi = math.max(hi, hh);
                         }
                         if (hi - lo > .02f + .12f * w0) continue;   // a gable end or a hip: the roof slopes along it
@@ -254,7 +255,7 @@ namespace SE.Runtime.Effects
                 if (band >= 3 && R() < .35f && ViewDistance < 50f)
                 {
                     float spu = cu + (R() - .5f) * eu * 2f, spw = cv + (R() - .5f) * ev * 2f;
-                    var sp = OnRect(spu, spw, RoofHeight(type, b, spu, spw, rc, rs) + .05f);
+                    var sp = OnRect(spu, spw, RoofHeight(type, stage, b, spu, spw, rc, rs) + .05f);
                     var spv = new float3(Wind.x * .3f + (R() - .5f) * .2f, .35f + R() * .45f, Wind.z * .3f + (R() - .5f) * .2f);
                     Emit(sp, spv, .004f + R() * .003f, 0, 1.4f + R() * 1.6f, new float3(1f, .62f, .2f), new float3(.9f, .22f, .04f), 1f, true, 2.5f, .5f, .1f, Streak, default, true);
                 }
@@ -262,7 +263,7 @@ namespace SE.Runtime.Effects
             // the ground and the walls lit: a heat spot at the foot (the fire light map)
             if (band >= 1 || r.Share > .3f) FlameSpot(new float3(p.x, ground, p.z), radius * (.45f + .15f * band), .6f);
             // a heavy, grey-black column: over the breach once the roof has gone, else out of the eaves
-            if (R() < (band <= 1 ? .45f : .5f)) Plume(OnRect(cu * g, cv * g, RoofHeight(type, b, cu * g, cv * g, rc, rs) + .02f), band <= 1 ? .32f : band == 2 ? .45f : .58f, PlumeOil, band <= 1 ? .85f : 1f);
+            if (R() < (band <= 1 ? .45f : .5f)) Plume(OnRect(cu * g, cv * g, RoofHeight(type, stage, b, cu * g, cv * g, rc, rs) + .02f), band <= 1 ? .32f : band == 2 ? .45f : .58f, PlumeOil, band <= 1 ? .85f : 1f);
             return true;
         }
 
@@ -280,10 +281,13 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>The roof's height over the ground at (u, v) on footprint rect b (rect-local, its yaw's cos rc and sin rs): the
-        /// staged model's roof where it has one (a pitched roof's slope, a lower annex), else the rect's top.</summary>
-        static float RoofHeight(string type, in FootRect b, float u, float v, float rc, float rs)
+        /// staged model's roof where it has one (a pitched roof's slope, a lower annex), else the rect's top. A damaged
+        /// model (stage 1-2, CityRenderer.MeshStage) by what is left of it: a heavily damaged building's roof has partly gone,
+        /// so its fire roots on the broken walls and the rubble inside, never in the air where the roof was.</summary>
+        static float RoofHeight(string type, int stage, in FootRect b, float u, float v, float rc, float rs)
         {
             float x = b.X + u * rc + v * rs, z = b.Z - u * rs + v * rc;
+            if (stage > 0 && CityRenderer.RoofAt(type, stage, x, z, out float hs) && hs < b.Top * 2.2f + .1f) return math.max(hs, .03f);
             if (CityRenderer.RoofAt(type, x, z, out float h) && h > b.Top * .5f && h < b.Top * 2.2f + .1f) return h;
             return b.Top;
         }
