@@ -9,8 +9,9 @@
 //           hits of 1-2.5 hp (a third of the men or so flinch) and, every third round, one man killed (the casualty's beat)
 //   walk    a rifle squad shuttling 1.2 sideways and back: moving and halting every 8 s (the gait to idle blend)
 // 2.0-3.1 beyond the row, the marks lane: a rifle squad, the repair drone team and an IFV (mech_infantry) driving 3 across
-// and back every 15 s (foot units leave no tread or tyre marks; the IFV keeps its tracks), and on the steepest open
-// ground within 30 of the HQ a fourth squad held kneeling (the kneel fitted to the slope). Nothing is hurt but the stance squad.
+// and back every 15 s (foot units leave no tread or tyre marks; the IFV keeps its tracks); on the steepest open ground within
+// 30 of the HQ a fourth squad on the same round as the stance squad (the kneel and the transitions on a slope), and on the
+// nearest desert a fifth digging in (foxholes in sand). Nothing is hurt but the two squads on the round.
 // The client (GameBootstrap.InfantryShots.cs, tools/fb-shots.mjs --scenario=infantry) frames each close, by day and night,
 // in clear weather, rain (mud) and lying snow.
 import { isWater, T } from './constants.js';
@@ -70,47 +71,75 @@ export function stageInfantry(game) {
       if (g > steep && stand(p)) { steep = g; slope = { x: p.x, z: p.z, facing: Math.atan2(dxBetween(cn.x, ct.x), ct.z - cn.z) }; }
     }
   }
+  // the nearest desert to the HQ: a squad digging in on sand
+  let sand = null, sandD = Infinity;
+  for (let t = 0; t < w.terr.length; t++) {
+    if (w.terr[t] !== T.DESERT || w.road[t] || w.river[t] || w.lake?.[t] || game.urban?.[t] || game.ruins?.has(t)) continue;
+    const ct = centerOf(t), dd = distance(ct, home);
+    if (dd < sandD && stand(ct)) { sandD = dd; sand = { ...ct, kind: 'desert' }; }
+  }
+  // none within 60: the nearest beach (open ground on the sea, its shore band drawn as sand), a little toward the water
+  if (sandD > 60) for (let t = 0; t < w.terr.length; t++) {
+    if (!open(t)) continue;
+    const ct = centerOf(t), dd = distance(ct, home);
+    if (dd >= sandD || dd < 3) continue;
+    for (let k = 0; k < 6; k++) {
+      const n = NB[t * 6 + k];
+      if (n < 0 || !isWater(w.terr[n])) continue;
+      const cn = centerOf(n), p = { x: wrapX(ct.x + dxBetween(ct.x, cn.x) * .3), z: ct.z + (cn.z - ct.z) * .3 };
+      if (stand(p)) { sandD = dd; sand = { ...p, kind: 'beach' }; break; }
+    }
+  }
   const put = (type, p) => { for (const r of [.05, .3, .6, 1]) { const u = game.spawn(me, type, p, r); if (u) return u; } return null; };
   const face = (u, a) => { if (u) Object.assign(u, { mode: 'guard', yaw: a }); return u; };
   const [dig, stance, walk] = ROW.map((s) => face(put('rifle_squad', at(c, d, 0, s)), yaw));
   const lane = LANE.map((l) => face(put(l.type, at(c, d, l.along, -1.6)), yaw - Math.PI / 2));
   const kneel = slope ? face(put('rifle_squad', slope), slope.facing) : null;
+  const sandDig = sand ? face(put('rifle_squad', sand), yaw) : null;
   const t0 = game.time;
-  if (dig) dig.haltAt = t0 - 2;   // its first foxholes about 18 s in, the deeper ones about 48 s in (DIG.first 20, second 50)
+  if (dig) dig.haltAt = t0 - 2;
+  if (sandDig) sandDig.haltAt = t0 - 2;   // its first foxholes about 18 s in, the deeper ones about 48 s in (DIG.first 20, second 50)
   const walkEnds = [at(c, d, 0, ROW[2]), at(c, d, 0, ROW[2] + 1.2)];
   const laneEnds = (i) => [at(c, d, LANE[i].along, -1.6), at(c, d, LANE[i].along, 1.6)];
-  let phase = -1, hit = -1, round = -1, walkLeg = -1, laneLeg = -1;
+  let walkLeg = -1, laneLeg = -1;
   const alive = (u) => u && game.units.get(u.id) === u && u.hp > 0;
   const still = (u) => { u.haltAt = game.time; u.dug = 0; };   // no digging in for these
-  addDevTask(game, { name: 'fbinfantry', every: 1, phase: 0, budget: 5, deferrable: false, fn: () => {
-    const t = game.time - t0, inRound = t % ROUND, r = Math.floor(t / ROUND);
-    if (alive(stance)) {
-      still(stance);
-      const per = stance.maxHp / (ACTION_UNITS[stance.type].men || 1);
+  /** The stance round for squad u (its own phase, hits and heal). */
+  const rounder = (u) => {
+    let phase = -1, hit = -1, round = -1;
+    return (t) => {
+      if (!alive(u)) return;
+      const inRound = t % ROUND, r = Math.floor(t / ROUND);
+      still(u);
+      const per = u.maxHp / (ACTION_UNITS[u.type].men || 1);
       if (r !== round) {   // a new round: the wounded men's hp back (the dead stay dead), hits from the top
         round = r; hit = -1;
-        stance.hp = Math.min(stance.maxHp, Math.max(per * 4, Math.ceil(stance.hp / per - 1e-6) * per));
+        u.hp = Math.min(u.maxHp, Math.max(per * 4, Math.ceil(u.hp / per - 1e-6) * per));
       }
       let p = 0; while (p + 1 < STANCE.length && STANCE[p + 1][0] <= inRound) p++;
       const want = POSTURE[STANCE[p][1]], until = (p + 1 < STANCE.length ? STANCE[p + 1][0] : ROUND) - inRound;
-      if (p !== phase || stance.posture !== want) { phase = p; stance.postureUntil = 0; setPosture(game, stance, want, until + .3); }
-      while (hit + 1 < HITS.length && HITS[hit + 1][0] <= inRound) { hit++; stance.hp = Math.max(per * 3, stance.hp - HITS[hit][1]); }
-      if (r % 3 === 2 && hit === HITS.length - 1 && inRound >= KILL_AT) { hit++; stance.hp = Math.max(per * 3, stance.hp - per); }
-    }
-    if (alive(kneel)) { still(kneel); if (kneel.posture !== POSTURE.COVER || kneel.postureUntil < game.time + 1) { kneel.postureUntil = 0; setPosture(game, kneel, POSTURE.COVER, 5); } }
+      if (p !== phase || u.posture !== want) { phase = p; u.postureUntil = 0; setPosture(game, u, want, until + .3); }
+      while (hit + 1 < HITS.length && HITS[hit + 1][0] <= inRound) { hit++; u.hp = Math.max(per * 3, u.hp - HITS[hit][1]); }
+      if (r % 3 === 2 && hit === HITS.length - 1 && inRound >= KILL_AT) { hit++; u.hp = Math.max(per * 3, u.hp - per); }
+    };
+  };
+  const rounds = [rounder(stance), rounder(kneel)];
+  addDevTask(game, { name: 'fbinfantry', every: 1, phase: 0, budget: 5, deferrable: false, fn: () => {
+    const t = game.time - t0;
+    for (const step of rounds) step(t);
     const wl = Math.floor(t / 8) % 2;
     if (alive(walk) && wl !== walkLeg) { walkLeg = wl; still(walk); moveGroup(game, [walk], walkEnds[1 - wl]); }
     const ll = Math.floor(t / 15) % 2;
     if (ll !== laneLeg) { laneLeg = ll; lane.forEach((u, i) => { if (alive(u)) moveGroup(game, [u], laneEnds(i)[1 - ll]); }); }
-    for (const u of [dig, walk, kneel, ...lane]) if (alive(u)) u.hp = Math.max(u.hp, u.maxHp);
+    for (const u of [dig, sandDig, walk, ...lane]) if (alive(u)) u.hp = Math.max(u.hp, u.maxHp);
   } });
   game.refreshVisibility();
   const id = (u) => (u ? u.id : -1);
   return {
     reply: { t: 'ack', scenario: {
-      name: 'fbinfantry', arena: tileAt(c.x, c.z), A: [dig, stance, walk, kneel, ...lane].filter(Boolean).map((u) => u.id), B: [],
+      name: 'fbinfantry', arena: tileAt(c.x, c.z), A: [dig, stance, walk, kneel, sandDig, ...lane].filter(Boolean).map((u) => u.id), B: [],
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: c, row: { x: d.x, z: d.z }, yaw,
-        dig: id(dig), stance: id(stance), walk: id(walk), kneel: id(kneel), lane: lane.map(id),
+        dig: id(dig), stance: id(stance), walk: id(walk), kneel: id(kneel), sandDig: id(sandDig), sand, lane: lane.map(id),
         digAt: at(c, d, 0, ROW[0]), stanceAt: at(c, d, 0, ROW[1]), walkAt: at(c, d, 0, ROW[2] + .6),
         laneAt: at(c, d, 2.5, 0), slope: slope ? { x: slope.x, z: slope.z, facing: slope.facing, rise: steep } : null, round: ROUND },
     } },
