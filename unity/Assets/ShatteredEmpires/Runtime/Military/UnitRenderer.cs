@@ -835,6 +835,7 @@ namespace SE.Runtime.Military
                         // vehicle when one stands close by.
                         var threat = new float2(Mathf.Sin(yaw[s]), Mathf.Cos(yaw[s]));
                         NoteMenPath(s, close);   // fb/deaths: which men a later loss removes
+                        UpdateDig(s, UnitFlags.Dug(u.Flags), moving, yaw[s], time, dt);   // fb/infantryanim: the men go to their holes (UnitRenderer.InfantryAnim.cs)
                         bool underFire = incoming.TryGetValue(u.Id, out var inc) && time - inc.time < 5f && time >= inc.time;
                         if (underFire && inc.shooter > 0 && store.SlotOf.TryGetValue(inc.shooter, out int shooterSlot) && shooterSlot < px.Length)
                         {
@@ -1059,6 +1060,7 @@ namespace SE.Runtime.Military
             float scale = kind == Kind.Exo ? WorldScale.Soldier * 1.20f : WorldScale.Soldier;
             spread[slot] = Mathf.Lerp(spread[slot], fighting ? 1f : 0f, 1f - Mathf.Exp(-dt * 3.5f));
             int known = BeginFigures(slot, figures);   // per-soldier motion state (UnitRenderer.Infantry.cs)
+            if (level == 2 && !moving && slot < digW.Length && digW[slot] >= 1f && known < figures) known = 0;   // fb/infantryanim: closing in on a dug-in squad, its men start in their holes
             if (posture != postureSeen[slot]) { postureSeen[slot] = posture; postureAt[slot] = time; }
             float rigCycle = RigCycleUnit * scale;   // ground per turn of a man's rig phase (AddRigged locks each gait clip to it)
             math.sincos(facing, out float sn, out float cs);
@@ -1081,8 +1083,11 @@ namespace SE.Runtime.Military
             }
             float deploy = mortar ? deployState[slot] : 0f;
             float setup = Mathf.SmoothStep(0f, 1f, deploy);
-            // going to ground under fire (not in a trench, not a mortar crew at its tube)
-            bool canCover = still && underFire && trenchGoal < .5f && !(mortar && deploy > .05f);
+            // fb/infantryanim: dug in, each man in his own hole (UnitRenderer.InfantryAnim.cs; the Burst RigJob mirrors this)
+            float dugW = level == 2 && !moving && slot < digW.Length ? digW[slot] : 0f, dugCx = 0f, dugCz = 0f, dugDepth = 0f;
+            if (dugW > 0f) { dugCx = x + HexMath.DxWrap(px[slot], digX[slot], view.Period, view.Wrap != 0); dugCz = z + digZ[slot] - pz[slot]; dugDepth = digLevel[slot] >= 2 ? DigDepth2 : DigDepth1; }
+            // going to ground under fire (not in a trench, not a mortar crew at its tube; not out of his hole either)
+            bool canCover = still && underFire && trenchGoal < .5f && !(mortar && deploy > .05f) && dugW < .5f;
             float coverBefore = coverBlend[slot];
             bool chooseCover = canCover && coverBefore <= 0f;   // each man picks his spot once, as the squad reacts
             coverBlend[slot] = Mathf.MoveTowards(coverBefore, canCover ? 1f : 0f, dt * (canCover ? 1.1f : 1.8f));
@@ -1186,6 +1191,15 @@ namespace SE.Runtime.Military
                     float blend = Mathf.SmoothStep(0f, 1f, myCover);
                     fx = Mathf.Lerp(fx, gx, blend); fz = Mathf.Lerp(fz, gz, blend);
                 }
+                float2 hole = default;
+                float holeW = 0f;
+                if (dugW > 0f && trenchBlend < .5f && fileW <= 0f && !(mortar && setup > .05f))
+                {
+                    // fb/infantryanim: to his own hole, the men going one after another (the marks are stamped at the same spots)
+                    hole = DugHole(dugCx, dugCz, digYaw[slot], f, figures, id);
+                    holeW = math.smoothstep(0f, 1f, math.saturate(dugW * 1.5f - order * .5f));
+                    fx = math.lerp(fx, hole.x, holeW); fz = math.lerp(fz, hole.y, holeW);
+                }
                 if (fileW <= 0f && level == 2 && (footprints.Count > 0 || wallPieces.Count > 0 || view.ServerRocks != 0))   // fb/unitexit: not while filing out of a building
                     for (int attempt = 0; attempt < 6 && FigureBlocked(world: view, x: fx, z: fz); attempt++)
                     {
@@ -1197,15 +1211,17 @@ namespace SE.Runtime.Military
                 // walls included): pulled straight in toward the centre if he would stand beyond it
                 {
                     float rx = fx - x, rz = fz - z, r2 = rx * rx + rz * rz, reach = fileW > 0f ? math.max(squadReach, math.lerp(squadReach, (figures - 1) * fileGap + .05f, fileW)) : squadReach;
+                    if (holeW > 0f) reach = math.lerp(reach, math.max(reach, DugReach), holeW);   // fb/infantryanim: dug in, out to his hole
                     if (r2 > reach * reach) { float k = reach / math.sqrt(r2); fx = x + rx * k; fz = z + rz * k; }
                     // and steps round a vehicle or another squad standing in his way (UnitRenderer.Formation.cs)
                     if (nObs > 0 && trenchBlend < .5f && fileW <= 0f) { float ax = fx - x, az = fz - z; AvoidObstacles(ref ax, ref az, obs, nObs, seed); fx = x + ax; fz = z + az; }
                 }
                 // each man moves to that place on a spring of his own, on his own gait (UnitRenderer.Infantry.cs)
-                var gait = FollowFigure(slot, f, seed, known, x, z, ref fx, ref fz, fileW > 0f ? math.max(squadReach, (figures - 1) * fileGap + .05f) : squadReach, rigCycle, dt, time, out float rigStride, out float rigPhase);
+                var gait = FollowFigure(slot, f, seed, known, x, z, ref fx, ref fz, fileW > 0f ? math.max(squadReach, (figures - 1) * fileGap + .05f) : holeW > 0f ? math.lerp(squadReach, math.max(squadReach, DugReach), holeW) : squadReach, rigCycle, dt, time, out float rigStride, out float rigPhase);
                 // fb/unitexit: still behind the doorway (inside the building): not drawn yet
                 if (fileW > 0f && HexMath.DxWrap(exitDoorX, fx, view.Period, view.Wrap != 0) * exitDirX + (fz - exitDoorZ) * exitDirZ < -.004f) continue;
                 float fy = level == 2 || trench ? view.GroundHeight(fx, fz) : ground;
+                float sunk = holeW > 0f ? dugDepth * holeW * math.saturate(1.4f - math.distance(new float2(fx, fz), hole) / .012f) : 0f;   // fb/infantryanim: down in it
                 // manning a trench: stood on its floor between the parapet and the parados, facing the enemy side. Each
                 // man drops in on his own beat with a little hop. 2026-11-18: the trench floor is the shared ground itself
                 // (TrenchRenderer stands the works on the terrain instead of cutting it), so no rim lift is added; bowl
@@ -1214,8 +1230,9 @@ namespace SE.Runtime.Military
                 float stand = trench ? Mathf.SmoothStep(0f, 1f, drop) * trenchBlend : 0f;
                 bool hopping = trenchShift && drop > .02f && drop < .98f;
                 float hopLift = hopping ? Mathf.Sin(drop * Mathf.PI) * .012f : 0f;
-                var foot = new float3(fx, trench ? fy + bowl * (1f - stand) + (.004f + FireStepLift) * stand + hopLift : Mathf.Max(fy, ground - 0.05f), fz);
+                var foot = new float3(fx, trench ? fy + bowl * (1f - stand) + (.004f + FireStepLift) * stand + hopLift : Mathf.Max(fy, ground - 0.05f) - sunk, fz);
                 float figureFacing = stand > .5f ? trenchFacing + j * .25f : facing + j * .20f + settle * (Trait(seed, 44) - .5f) * 1.8f;   // at ease each man faces his own way
+                if (holeW > .5f && stand < .5f) figureFacing = digYaw[slot] + j * .3f;   // fb/infantryanim: facing out of his hole
                 int pose = PoseAuto;
                 float poseTime = 0f;
                 if (!moving)
@@ -1238,11 +1255,13 @@ namespace SE.Runtime.Military
                     else if (myCover >= .98f) { pose = PoseKneel; figureFacing = threatYaw + j * .15f; }
                     else if (fighting && stand < .5f && Trait(seed, 14) < .35f) pose = PoseKneel;
                     else if (assisting && kind == Kind.Infantry) pose = PoseWork;   // an engineer building or repairing
+                    else if (holeW > .9f && digLevel[slot] > 0 && time - digAt[slot] < 4.5f + order * 2.5f) pose = PoseWork;   // fb/infantryanim: digging in
                 }
                 // the server's posture and suppression (unit flags bits 17-21, docs/art/ANIMATION.md §5) win over the
                 // client's own derivation, except a trench hop and a mortar crew at its tube; each man reacts on his own beat
                 // (UnitRenderer.Posture.cs, shared with the Burst SquadJob: prone by drawn speed, per-man blast reactions)
                 float hitAge = time - hitAt[slot];
+                bool blasted = false;
                 if (pose != PoseHop && pose != PoseDeploy && (posture != 0 || suppression >= 3))
                 {
                     int before = pose;
@@ -1250,10 +1269,17 @@ namespace SE.Runtime.Military
                     if (LegacyPosture) pose = before = LegacyPostureReaction(pose, posture, suppression, moving, time, time - postureAt[slot], order, ref poseTime);
                     else pose = PostureReaction(pose, posture, suppression, moving, squadSpeed, time - postureAt[slot], order, seed, ref poseTime, out flinch);
                     if (pose == PoseDash && before != PoseDash) poseTime = time * 1.45f + order;   // the dash's clock when he is not moving himself
-                    if (flinch >= 0f && flinch < hitAge) hitAge = flinch;
+                    if (flinch >= 0f && flinch < hitAge) { hitAge = flinch; blasted = true; }
+                }
+                // fb/infantryanim: his own flinch, if this hit reaches him (UnitRenderer.InfantryAnim.cs FlinchStep)
+                float hitW = -1f;
+                if (level == 2 && !PerfFlags.OffInfantryAnim)
+                {
+                    int fi = slot * MaxFigures + f;
+                    hitAge = FlinchStep(ref figHitSeen[fi], ref figFlinchAt[fi], ref figFlinchW[fi], time, hitAge, hitAmt[slot], blasted, seed, Trait(seed, 24), out hitW);
                 }
                 // turned at an eased, limited rate; along his own path when free to (UnitRenderer.Infantry.cs)
-                figureFacing = SteerFigure(slot, f, seed, figureFacing, pose == PoseAuto && !fighting && stand < .5f && !(mortar && setup > .05f),
+                figureFacing = SteerFigure(slot, f, seed, figureFacing, pose == PoseAuto && !fighting && stand < .5f && !(mortar && setup > .05f) && holeW < .5f,
                     pose == PoseKneel || pose == PoseDeploy, dt, time, ref gait);
                 if (level == 2)
                 {
@@ -1268,7 +1294,7 @@ namespace SE.Runtime.Military
                         {
                             povArmsDraw = true;
                             AddFigure(povTorso, foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
-                                rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
+                                rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge, hitW);
                             povArmsDraw = false;
                         }
                     }
@@ -1277,7 +1303,7 @@ namespace SE.Runtime.Military
                     {
                     if (stand < .5f) FigureContactShadow(foot, scale);   // not for a man down in a trench (UnitRenderer.ContactShadows.cs)
                     AddFigure(ManTorso(torsoOf[slot], equipment, f, flaming), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
-                        rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge);
+                        rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge, hitW);
                     }
                     if (f < flameMen && wandSet.N < 3)
                     {
@@ -1410,7 +1436,7 @@ namespace SE.Runtime.Military
         }
 
         void AddRigged(int role, float3 foot, float facing, float scale, float4 color, float stride, float aim, float phase, float shotAge, int seed = 0, int equipment = 0,
-            int pose = PoseAuto, float poseTime = 0f, int fig = -1, bool reloadCycle = false, float hitAge = -1f, in TerrainView groundView = default)
+            int pose = PoseAuto, float poseTime = 0f, int fig = -1, bool reloadCycle = false, float hitAge = -1f, in TerrainView groundView = default, float hitW = -1f)
         {
             var rig = rigs[role];
             equipment |= DebugKit;
@@ -1435,17 +1461,20 @@ namespace SE.Runtime.Military
             int stance = pose == PoseKneel || pose == PoseDeploy || pose == PoseWork || pose == PoseCower ? 1
                 : pose == PoseProne || pose == PoseCrawl || pose == PoseDive ? 2 : 0;
             int trans = -1;
+            // fb/infantryanim: kneel <-> prone without standing up, each man at his own pace (UnitRenderer.InfantryAnim.cs)
+            bool animOn = !PerfFlags.OffInfantryAnim;
+            float transRate = animOn ? TransitionRate(seed) : 1f, transAge = 0f;
             if (fig >= 0)
             {
                 if (figStance[fig] < 0) figStance[fig] = stance;
                 else if (figStance[fig] != stance)
                 {
-                    figTrans[fig] = (int)(stance == 2 ? (pose == PoseDive ? SoldierRig.Clip.Dive : SoldierRig.Clip.ToProne)
-                        : figStance[fig] == 2 ? SoldierRig.Clip.FromProne : stance == 1 ? SoldierRig.Clip.ToKneel : SoldierRig.Clip.FromKneel);
+                    figTrans[fig] = TransitionClip(figStance[fig], stance, pose, animOn && rig.Has(SoldierRig.Clip.KneelToProne) && rig.Has(SoldierRig.Clip.ProneToKneel));
                     figTransAt[fig] = clock; figStance[fig] = stance;
                 }
                 trans = figTrans[fig];
-                if (trans >= 0 && clock - figTransAt[fig] >= rig.Duration((SoldierRig.Clip)trans)) trans = figTrans[fig] = -1;
+                transAge = (clock - figTransAt[fig]) * transRate;
+                if (trans >= 0 && transAge >= rig.Duration((SoldierRig.Clip)trans)) trans = figTrans[fig] = -1;
             }
             // bodycam2 (2026-12-23, user: "infantry must bring their weapons up to fire"): the rifle comes up to the shoulder
             // when he engages (about a third of a second), stays up while he fights and comes down to low ready ~2.5 s after
@@ -1460,9 +1489,9 @@ namespace SE.Runtime.Military
             bool reloading = reloadCycle && shotAge >= reloadAt;   // the clip itself ends the window
             if (trans >= 0)
             {
-                frame = rig.Frame((SoldierRig.Clip)trans, clock - figTransAt[fig]);
+                frame = rig.Frame((SoldierRig.Clip)trans, transAge);
                 key = 100 + trans;
-                kit = stance != 2 && trans != (int)SoldierRig.Clip.FromProne;
+                kit = stance != 2 && trans != (int)SoldierRig.Clip.FromProne && trans != (int)SoldierRig.Clip.ProneToKneel;
             }
             else switch (pose)
             {
@@ -1483,6 +1512,7 @@ namespace SE.Runtime.Military
                     frame = c == SoldierRig.Clip.Kneel ? rig.Frame(c, now * (.8f + Trait(seed, 6) * .4f)) : rig.Frame(c, shotAge - (c == SoldierRig.Clip.KneelFire ? reaction : reloadAt));
                     key = (int)c;
                     if (rig.Has(SoldierRig.Clip.Kneel)) { kitDrop = .19f; kitLean = .1f; }
+                    if (rig.Has(SoldierRig.Clip.FlinchKneel)) { kitDrop = .235f; kitForward = -.035f; }   // fb/infantryanim: the new kneel sits lower and back
                     look = Mathf.Sin(now * .3f) * .04f;
                     break;
                 }
@@ -1505,10 +1535,12 @@ namespace SE.Runtime.Military
                 case PoseWork:
                     frame = rig.Frame(SoldierRig.Clip.Work, now * (.9f + Trait(seed, 6) * .25f)); key = (int)SoldierRig.Clip.Work;
                     if (rig.Has(SoldierRig.Clip.Work)) { kitDrop = .19f; kitForward = .04f; kitLean = .45f; }
+                    if (rig.Has(SoldierRig.Clip.FlinchKneel)) { kitDrop = .235f; kitForward = -.01f; }
                     break;
                 case PoseDeploy:
                     frame = rig.Frame(SoldierRig.Clip.Deploy, now * (.9f + Trait(seed, 6) * .2f)); key = (int)SoldierRig.Clip.Deploy;
                     if (rig.Has(SoldierRig.Clip.Deploy)) { kitDrop = .21f; kitForward = .04f; kitLean = .5f; }
+                    if (rig.Has(SoldierRig.Clip.FlinchKneel)) { kitDrop = .235f; kitForward = -.01f; }
                     break;
                 default:
                     if (stride > .08f)
@@ -1550,9 +1582,19 @@ namespace SE.Runtime.Military
                     break;
             }
             // hit but alive: a flinch over the upper body (most men; never over a transition or a dive)
-            if (layer < 0f && trans < 0 && pose != PoseDive && hitAge >= 0f && hitAge < rig.Duration(SoldierRig.Clip.Flinch) && Trait(seed, 18) < .65f
-                && rig.Has(SoldierRig.Clip.Flinch))
-                layer = rig.Frame(SoldierRig.Clip.Flinch, hitAge);
+            float layerW = 1f;
+            if (hitW < 0f)   // -perf-off infantryanim: the old one (one standing-aim clip, most of the squad at once)
+            {
+                if (layer < 0f && trans < 0 && pose != PoseDive && hitAge >= 0f && hitAge < rig.Duration(SoldierRig.Clip.Flinch) && Trait(seed, 18) < .65f
+                    && rig.Has(SoldierRig.Clip.Flinch))
+                    layer = rig.Frame(SoldierRig.Clip.Flinch, hitAge);
+            }
+            else if (layer < 0f && trans < 0 && hitAge >= 0f && hitW > .01f && key != (int)SoldierRig.Clip.Cheer && fig >= 0)
+            {
+                // fb/infantryanim: his own flinch, on the stance he is in, weighted by the hit (UnitRenderer.InfantryAnim.cs)
+                int fc = FlinchClip(pose, stride > .08f, key, raise >= .5f, seed, figFlinchAt[fig], out float fscale);
+                if (fc >= 0 && rig.Has((SoldierRig.Clip)fc)) { layer = rig.Frame((SoldierRig.Clip)fc, hitAge); layerW = hitW * fscale; }
+            }
             // crossfade from the frame shown when the clip changed (0.2 s), else the upper-body layer
             float frameB = 0f, weight = 0f;
             bool upper = false;
@@ -1560,26 +1602,32 @@ namespace SE.Runtime.Military
             {
                 if (figClip[fig] != key)
                 {
-                    if (figClip[fig] >= 0) { figFrom[fig] = figLast[fig]; figFadeAt[fig] = clock; } else figFadeAt[fig] = -10f;
+                    if (figClip[fig] >= 0) { figFrom[fig] = figLast[fig]; figFadeAt[fig] = clock; figFadeLen[fig] = animOn ? FadeLength(figClip[fig], key, seed) : .2f; } else figFadeAt[fig] = -10f;
                     figClip[fig] = key;
                 }
                 figLast[fig] = frame;
-                float fade = 1f - (clock - figFadeAt[fig]) / .2f;
+                float fade = 1f - (clock - figFadeAt[fig]) / figFadeLen[fig];   // fb/infantryanim: longer between moving and standing
                 if (fade > 0f) { frameB = figFrom[fig]; weight = fade * fade * (3f - 2f * fade); }
             }
-            if (weight <= .004f && layer >= 0f) { frameB = layer; weight = 1f; upper = true; }
+            if (weight <= .004f && layer >= 0f) { frameB = layer; weight = layerW; upper = true; }
             if (weight <= .004f && lowReady >= 0f) { float w = 1f - raise; frameB = lowReady; weight = w * w * (3f - 2f * w); upper = true; }
             facing += look;
             var rot = quaternion.RotateY(MapSpace.Yaw(facing));
             // lying down (prone, crawl, dive, and through to_prone / from_prone): along the ground's slope, never into it
             // (UnitRenderer.Posture.cs LieOnGround; 2026-12-13, user: men sticking out of hillsides and clipping under them)
-            float lie = stance == 2 && trans < 0 ? 1f : 0f;
+            float lie = stance == 2 && trans < 0 ? 1f : 0f, transT = 0f;
             if (trans >= 0 && fig >= 0)
             {
-                float t = math.saturate((clock - figTransAt[fig]) / math.max(.01f, rig.Duration((SoldierRig.Clip)trans)));
-                lie = trans == (int)SoldierRig.Clip.FromProne ? 1f - t : stance == 2 ? t : 0f;
+                transT = math.saturate(transAge / math.max(.01f, rig.Duration((SoldierRig.Clip)trans)));
+                lie = TransitionLie(trans, stance, transT);
             }
             if (lie > 0f && groundView.IsValid && !LegacyPosture) { rot = LieOnGround(groundView, foot, facing, scale * height, lie, false, out float lieY); foot.y = lieY; }
+            else if (animOn && groundView.IsValid && !LegacyPosture && (stance == 1 && trans < 0 || trans == (int)SoldierRig.Clip.ToKneel || trans == (int)SoldierRig.Clip.FromKneel))
+            {
+                // fb/infantryanim: kneeling along the slope, the front foot and rear knee on it (UnitRenderer.InfantryAnim.cs KneelOnGround)
+                float kneelW = trans < 0 ? 1f : trans == (int)SoldierRig.Clip.ToKneel ? transT : 1f - transT;
+                rot = KneelOnGround(groundView, foot, facing, scale * height, kneelW, out float kneelY); foot.y = kneelY;
+            }
             var at = MapSpace.W(foot);
             var figure = InstanceData.TRS(at, rot, new float3(scale * build, scale * height, scale * build), SoldierRig.Blend(color.xyz, frame, frameB, weight, upper));
             // bodycam2: close to a body cam's lens the close figure, the camera's own man his first-person cut (UnitRenderer.CloseSoldier.cs)
@@ -1615,9 +1663,9 @@ namespace SE.Runtime.Military
         }
 
         unsafe void AddFigure(Detail torso, float3 foot, float facing, float scale, float4 color, float stride, float aim, float phase, float shotAge, int equipment, TerrainView groundView = default, bool assisting = false, bool reloadCycle = false, int seed = 0,
-            int pose = PoseAuto, float poseTime = 0f, in FigureGait gait = default, int fig = -1, float hitAge = -1f)
+            int pose = PoseAuto, float poseTime = 0f, in FigureGait gait = default, int fig = -1, float hitAge = -1f, float hitW = -1f)
         {
-            if (RigFor(torso, out int rigRole) != null) { AddRigged(rigRole, foot, facing, scale, color, stride, aim, phase, shotAge, seed, equipment, pose, poseTime, fig, reloadCycle, hitAge, groundView); return; }
+            if (RigFor(torso, out int rigRole) != null) { AddRigged(rigRole, foot, facing, scale, color, stride, aim, phase, shotAge, seed, equipment, pose, poseTime, fig, reloadCycle, hitAge, groundView, hitW); return; }
             // the procedural figure: a full walk/run cycle on the soldier's own motion when AddSquad supplies it,
             // otherwise approximated from the pose (UnitRenderer.Infantry.cs)
             ProceduralFigure(torso, foot, facing, scale, color, stride, aim, phase, shotAge, equipment, groundView, assisting, reloadCycle, seed, pose, poseTime, gait);

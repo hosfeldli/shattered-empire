@@ -92,6 +92,7 @@ namespace SE.Runtime.Military
             Array.Resize(ref figClip, n); Array.Resize(ref figStance, n); Array.Resize(ref figTrans, n);
             Array.Resize(ref figFadeAt, n); Array.Resize(ref figFrom, n); Array.Resize(ref figLast, n); Array.Resize(ref figTransAt, n);
             for (int i = oldFigures; i < n; i++) { figClip[i] = -1; figStance[i] = -1; figTrans[i] = -1; figFadeAt[i] = -10f; }
+            EnsureInfantryAnim(s, n);   // fb/infantryanim (UnitRenderer.InfantryAnim.cs)
         }
 
         /// <summary>
@@ -105,10 +106,10 @@ namespace SE.Runtime.Military
             {
                 sqX[s] = px[s]; sqZ[s] = pz[s];
                 sqVx[s] = sqVz[s] = sqTx[s] = sqTz[s] = 0;
-                hpSeen[s] = hp; hitAt[s] = -100f; figFrame[s] = int.MinValue;
+                hpSeen[s] = hp; hitAt[s] = -100f; figFrame[s] = int.MinValue; hitAmt[s] = 0f;
                 return;
             }
-            if (hp < hpSeen[s]) hitAt[s] = time;
+            if (hp < hpSeen[s]) { hitAmt[s] = HitLoss(hitAmt[s], time - hitAt[s], hpSeen[s], hp); hitAt[s] = time; }   // fb/infantryanim: how hard
             hpSeen[s] = hp;
             if (dt <= 0f) return;
             float mvx = grid.DxWrap(oldX, px[s]) / dt, mvz = (pz[s] - oldZ) / dt;
@@ -300,9 +301,11 @@ namespace SE.Runtime.Military
         void AddSimpleFigure(Model model, float3 foot, float heading, float scale, float4 color, in FigureGait gait)
         {
             float loco = gait.Loco, run = gait.Run * loco;
-            float bob = loco * Mathf.Abs(Mathf.Sin(gait.Phase)) * Mathf.Lerp(.012f, .03f, run) - gait.Kneel * .15f;
-            var rot = math.mul(quaternion.RotateY(MapSpace.Yaw(heading)), quaternion.EulerZXY(.05f * loco + .14f * run + gait.Lean, 0, gait.Bank));
-            batches[(int)model].Add(Q(foot + new float3(0, bob * scale, 0), rot, new float3(scale), color));
+            // fb/infantryanim: kneeling, the frozen figure crouches (squashed, leaning in) on the ground instead of sinking into it
+            bool crouch = !PerfFlags.OffInfantryAnim;
+            float bob = loco * Mathf.Abs(Mathf.Sin(gait.Phase)) * Mathf.Lerp(.012f, .03f, run) - (crouch ? 0f : gait.Kneel * .15f);
+            var rot = math.mul(quaternion.RotateY(MapSpace.Yaw(heading)), quaternion.EulerZXY(.05f * loco + .14f * run + gait.Lean + (crouch ? gait.Kneel * .12f : 0f), 0, gait.Bank));
+            batches[(int)model].Add(Q(foot + new float3(0, bob * scale, 0), rot, crouch ? new float3(scale, scale * (1f - .32f * gait.Kneel), scale) : new float3(scale), color));
         }
 
         /// <summary>

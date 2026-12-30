@@ -57,7 +57,7 @@ namespace SE.Runtime.Military
             Pass1Managed = managed;
             Pass1Parts[0] = MsSince(ref tp);
             bool bracket = store.Bracket(out var id0, out var m0, out var id1, out var m1, out float f, out bool single, out float span);
-            ulong hRec, hMode, hKind, hPx, hPz, hSpeed, hWheel, hTread, hGait, hStill, hSqX, hSqZ, hSqVx, hSqVz, hSqTx, hSqTz, hHit, hHp;
+            ulong hRec, hMode, hKind, hPx, hPz, hSpeed, hWheel, hTread, hGait, hStill, hSqX, hSqZ, hSqVx, hSqVz, hSqTx, hSqTz, hHit, hHp, hHitAmt;
             ulong hId0 = 0, hM0 = 0, hId1 = 0, hM1 = 0;
             var job = new Pass1Job
             {
@@ -79,6 +79,7 @@ namespace SE.Runtime.Military
                 sqTz = (float*)UnsafeUtility.PinGCArrayAndGetDataAddress(sqTz, out hSqTz),
                 hitAt = (float*)UnsafeUtility.PinGCArrayAndGetDataAddress(hitAt, out hHit),
                 hpSeen = (int*)UnsafeUtility.PinGCArrayAndGetDataAddress(hpSeen, out hHp),
+                hitAmt = (float*)UnsafeUtility.PinGCArrayAndGetDataAddress(hitAmt, out hHitAmt),   // fb/infantryanim
                 hasBracket = bracket, single = single, f = f, span = span, legacy = UnitStore.LegacyMotion,
                 dt = dt, time = time, period = grid.Period, wrap = grid.Wrap,
             };
@@ -97,7 +98,7 @@ namespace SE.Runtime.Military
                 UnsafeUtility.ReleaseGCObject(hWheel); UnsafeUtility.ReleaseGCObject(hTread); UnsafeUtility.ReleaseGCObject(hGait);
                 UnsafeUtility.ReleaseGCObject(hStill); UnsafeUtility.ReleaseGCObject(hSqX); UnsafeUtility.ReleaseGCObject(hSqZ);
                 UnsafeUtility.ReleaseGCObject(hSqVx); UnsafeUtility.ReleaseGCObject(hSqVz); UnsafeUtility.ReleaseGCObject(hSqTx);
-                UnsafeUtility.ReleaseGCObject(hSqTz); UnsafeUtility.ReleaseGCObject(hHit); UnsafeUtility.ReleaseGCObject(hHp);
+                UnsafeUtility.ReleaseGCObject(hSqTz); UnsafeUtility.ReleaseGCObject(hHit); UnsafeUtility.ReleaseGCObject(hHp); UnsafeUtility.ReleaseGCObject(hHitAmt);
                 if (bracket)
                 {
                     UnsafeUtility.ReleaseGCObject(hId0); UnsafeUtility.ReleaseGCObject(hM0);
@@ -128,7 +129,7 @@ namespace SE.Runtime.Military
             [NativeDisableUnsafePtrRestriction] public byte* mode;
             [NativeDisableUnsafePtrRestriction] public int* kind;
             [NativeDisableUnsafePtrRestriction] public float* px, pz, speed, wheelPhase, treadTravel, gaitPhase, stillFor;
-            [NativeDisableUnsafePtrRestriction] public float* sqX, sqZ, sqVx, sqVz, sqTx, sqTz, hitAt;
+            [NativeDisableUnsafePtrRestriction] public float* sqX, sqZ, sqVx, sqVz, sqTx, sqTz, hitAt, hitAmt;
             [NativeDisableUnsafePtrRestriction] public int* hpSeen;
             [NativeDisableUnsafePtrRestriction] public int* id0, id1;
             [NativeDisableUnsafePtrRestriction] public WorldMotion* m0, m1;
@@ -215,7 +216,7 @@ namespace SE.Runtime.Military
             // UnitRenderer.Infantry.cs TrackFoot for a known slot (fresh slots run on the main thread)
             void TrackFoot(int s, float oldX, float oldZ, int hp)
             {
-                if (hp < hpSeen[s]) hitAt[s] = time;
+                if (hp < hpSeen[s]) { hitAmt[s] = HitLoss(hitAmt[s], time - hitAt[s], hpSeen[s], hp); hitAt[s] = time; }   // fb/infantryanim
                 hpSeen[s] = hp;
                 if (dt <= 0f) return;
                 float mvx = DxWrap(oldX, px[s]) / dt, mvz = (pz[s] - oldZ) / dt;
