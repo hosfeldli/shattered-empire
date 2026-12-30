@@ -14,7 +14,8 @@ namespace SE.Runtime.App
     /// one on the steepest slope on the lane's other side. Each is selected and framed (bc_&lt;map&gt;_&lt;kind&gt;_&lt;zoom&gt;):
     /// close (3.2, the run alone), then combat (6), middle (14) and far (40, the game's default view) looking down the lane, so
     /// the Tide's lane and the bomb run stand side by side; the run seen from behind its line-up point (along); combat and far
-    /// again by night. An "FB-SHOTS bombrun relief" line per run (the drawn ground's height range under it). On the first
+    /// again by night; a third run along a shore when there is one (the beach sand: close and combat, day and night). With
+    /// -look-biome boreal -look-season winter, the same on snow; -fb-bombrun-quick: stills only. An "FB-SHOTS bombrun relief" line per run (the drawn ground's height range under it). On the first
     /// map also real-speed clips (frames at 24 fps of game time, clip_&lt;name&gt;/, game time locked to the capture clock) and
     /// "FB-SHOTS bombrun fps &lt;zoom&gt;" lines (the flat run selected: chevrons against the old dashes, alternating 2.5 s each
     /// six times). Before frames: --perf-off=bombchevron.
@@ -27,7 +28,7 @@ namespace SE.Runtime.App
             var w = session.World;
             string map = (string)fbStage?["map"] ?? "map";
             string tag = map == "hollow_vale" ? "hv" : map == "citadel_hill" ? "ch" : map.Length > 4 ? map.Substring(0, 4) : map;
-            bool first = map == "hollow_vale" || opts.Has("fb-bombrun-clips");
+            bool first = (map == "hollow_vale" || opts.Has("fb-bombrun-clips")) && !opts.Has("fb-bombrun-quick");   // quick: stills only
             var gateTok = fbStage?["gate"] as JObject;
             var gate = gateTok != null ? new Vector3((float)gateTok["x"], 0, (float)gateTok["z"]) : Vector3.zero;
             float gux = gateTok != null ? (float)gateTok["ux"] : 0f, guz = gateTok != null ? (float)gateTok["uz"] : 1f;
@@ -112,6 +113,20 @@ namespace SE.Runtime.App
                 var lanePt = gate + new Vector3(gux, 0, guz) * along;
                 var both = lanePt + new Vector3(w.Grid.DxWrap(lanePt.x, mid.x), 0, mid.z - lanePt.z) * .5f;
                 float side = YawAlong(fx, fz) + 55f;
+                if (kind == "shore")
+                {
+                    // the run over the beach sand: close and combat on the run itself, by day and by night
+                    yield return View(pre + "_close", aim, 3.2f, side, 40f);
+                    yield return View(pre + "_combat", mid, 6f, side, 50f);
+                    int keepShore = atmosphere.TimeOfDay;
+                    atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                    yield return settle(1.5f);
+                    yield return View(pre + "_combat_night", mid, 6f, side, 50f);
+                    atmosphere.TimeOfDay = keepShore; atmosphere.GameplayMood();
+                    yield return settle(1f);
+                    commander?.ClearSelection();
+                    continue;
+                }
                 yield return View(pre + "_close", aim, 3.2f, side, 40f);
                 if (first && !measured) yield return Fps("close");
                 yield return View(pre + "_combat", both, 6f, laneYaw, 50f);

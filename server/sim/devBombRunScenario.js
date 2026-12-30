@@ -8,6 +8,8 @@
 //    whichever crosses the most relief
 // Both lie beside the drawn lane (its last 10 units into the gate), so a frame looking down the lane shows the Tide's lane
 // and the bomb run side by side.
+//  - shore (when there is one within 30 of the gate): along a shore, the run dry but its centre line within 1.7 of the
+//    water for at least half its length, so it crosses the beach sand the client draws there
 // They circle on their racetracks but never open the bay (no craters on the ground being compared), kept fuelled and
 // alive. The client (GameBootstrap.BombRunShots.cs, group 'bombrun') selects each and frames its run at close, mid and
 // far zoom with the gate lane in view.
@@ -76,8 +78,25 @@ export function stageBombRun(game) {
     }
     if (hill) break;
   }
+  // shore: the run on dry ground hugging the water's edge (the client's beach sand), any heading of eight
+  const wet = (x, z) => { const t = tileAt(wrapX(x), z); return t >= 0 && (isWater(w.terr[t]) || w.river[t] || w.lake?.[t]); };
+  const nearWater = (x, z) => { for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; for (const r of [1.1, 1.7]) if (wet(x + Math.sin(a) * r, z + Math.cos(a) * r)) return true; } return false; };
+  let shore = null;
+  for (let iz = -30; iz <= 30; iz += 1) for (let ix = -30; ix <= 30; ix += 1) {
+    if (ix * ix + iz * iz > 900) continue;
+    const ax = wrapX(gate.x + ix), az = gate.z + iz;
+    if ([flat, hill].some((o) => o && Math.hypot(dxBetween(o.x, ax), az - o.z) < 6)) continue;
+    for (let k = 0; k < 8; k++) {
+      const hd = k * Math.PI / 4, r = sample(ax, az, hd);
+      if (!r || r.forest > .25) continue;
+      let wetN = 0, n = 0;
+      for (let s = RUN_FROM; s <= RUN_TO; s += .5, n++) if (nearWater(ax + Math.sin(hd) * s, az + Math.cos(hd) * s)) wetN++;
+      const score = wetN / n - r.forest * .2;
+      if (wetN / n >= .5 && (!shore || score > shore.score)) shore = { x: ax, z: az, h: hd, score, range: r.range, wet: wetN / n };
+    }
+  }
   const bombers = [];
-  for (const [kind, spot] of [['flat', flat], ['hill', hill]]) {
+  for (const [kind, spot] of [['flat', flat], ['hill', hill], ['shore', shore]]) {
     if (!spot) continue;
     let u = null;
     for (const r of [.05, .3, .6, 1, 1.5]) { u = game.spawn(me, 'bomber', { x: home.x, z: home.z }, r); if (u) break; }
@@ -101,7 +120,7 @@ export function stageBombRun(game) {
     }
   } });
   game.refreshVisibility();
-  const runOf = (b) => ({ id: b.u.id, kind: b.kind, x: b.spot.x, z: b.spot.z, h: b.spot.h, range: b.spot.range });
+  const runOf = (b) => ({ id: b.u.id, kind: b.kind, x: b.spot.x, z: b.spot.z, h: b.spot.h, range: b.spot.range, ...(b.spot.wet != null && { wet: b.spot.wet }) });
   return {
     reply: { t: 'ack', scenario: {
       name: 'fbbombrun', arena: tileAt(gate.x, gate.z), A: bombers.map((b) => b.u.id), B: [],

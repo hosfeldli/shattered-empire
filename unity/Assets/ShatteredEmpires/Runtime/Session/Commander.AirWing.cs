@@ -253,7 +253,7 @@ namespace SE.Runtime.Session
         /// <summary>A chevron tile's length per unit of its width: every chevron has the same shape (the stick's wider band has longer ones).</summary>
         const float RunTileAspect = .75f;
         /// <summary>The brightest chevron's opacity per unit of the order colour's alpha (subtle: the user dislikes coloured washes).</summary>
-        const float RunStrength = .6f;
+        const float RunStrength = .75f;
         /// <summary>How far a tile sits above the ground under it (the decal shader also pulls it toward the eye).</summary>
         const float RunLift = .025f;
         const int RunMaxTiles = 24;
@@ -341,7 +341,7 @@ namespace SE.Runtime.Session
                 float ya = runC[k] + liftA, yb = runC[k + 1] + liftB;
                 float t = n > 1 ? k / (n - 1f) : 1f;
                 float gq = (sm - f.Glint) / 1.1f, glint = math.exp(-gq * gq);
-                float alpha = math.lerp(i0, i1, math.pow(t, ease)) * (1f + .7f * glint);
+                float alpha = math.min(1f, math.lerp(i0, i1, math.pow(t, ease)) * (1f + .7f * glint));
                 // Unity space (map z is Unity -z): local x across (u), local z down the run (v), the quad's centre between its ends
                 float mx = f.X + f.Fx * sm, mz = f.Z + f.Fz * sm;
                 bombLanes.Add(new InstanceData
@@ -362,7 +362,10 @@ namespace SE.Runtime.Session
             var shader = Resources.Load<Shader>("Shaders/GroundDecal");
             if (shader == null) return null;
             bombLaneTex = RunLaneTexture();
-            bombLaneMat = new Material(shader) { name = "SE bomb run chevrons", enableInstancing = true, renderQueue = 2460 };
+            // drawn right after the ground's own marks (worn tracks, craters, scorch: Geometry-4..-2) and before units, shrubs and
+            // trees (Geometry and AlphaTest), so they stand over the paint instead of being tinted where they are lower than the
+            // decal's lift (the Tide lanes' queue, 2460, paints low shrubs and hulls)
+            bombLaneMat = new Material(shader) { name = "SE bomb run chevrons", enableInstancing = true, renderQueue = (int)RenderQueue.Geometry - 1 };
             bombLaneMat.SetTexture("_MainTex", bombLaneTex);
             bombLanes = new InstanceBatch(SE.Runtime.Effects.FadingMarks.Quad("SE bomb run quad"), bombLaneMat, 48)
             { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3, Shadows = ShadowCastingMode.Off, ReceiveShadows = false };   // as the Tide lanes
@@ -370,27 +373,36 @@ namespace SE.Runtime.Session
         }
 
         /// <summary>
-        /// One chevron per tile, pointing along +v (down the run), in the Tide lane texture's language (HordeTelegraphs.Texture(2)):
-        /// a soft-edged chevron with a rounded tip whose arms fade out at the lane's sides, and nothing between the chevrons (no
-        /// coloured wash on the ground). The chevron lies wholly inside the tile, so tiles join without a seam. White: the
-        /// instance colour tints it. The mips keep the strokes' coverage (each level's alpha leans to the brightest of the four
-        /// texels under it), so the chevrons stay bold from far out instead of fading into the grass.
+        /// One chevron per tile, pointing along +v (down the run), in the Tide lane texture's language (HordeTelegraphs.Texture(2))
+        /// with a gradient of its own: a crisp bright leading edge (the chevron's front, a rounded tip), fading softly to nothing
+        /// behind it, the arms fading out toward their ends at the lane's sides, and nothing between the chevrons (no coloured
+        /// wash on the ground). Distances are measured square to the edge in world proportions (a tile is 4/3 as wide as long),
+        /// so the arms' edge is as crisp as the tip's. The chevron lies wholly inside the tile, so tiles join without a seam.
+        /// White: the instance colour tints it. The mips keep the strokes' coverage (each level's alpha leans to the brightest of
+        /// the four texels under it), so the chevrons stay bold from far out instead of fading into the grass.
         /// </summary>
         static Texture2D RunLaneTexture()
         {
-            const int S = 128;
+            const int S = 256;
+            const float Edge = .018f, Bright = .05f, Trail = .34f;   // in tile lengths, square to the leading edge
             var t = new Texture2D(S, S, TextureFormat.RGBA32, true)
             { name = "SE bomb run chevron", wrapModeU = TextureWrapMode.Clamp, wrapModeV = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
             var px = new Color32[S * S];
             for (int y = 0; y < S; y++)
                 for (int x = 0; x < S; x++)
                 {
-                    float u = (x + .5f) / S - .5f, v = (y + .5f) / S;
-                    float side = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((.5f - Mathf.Abs(u)) / .13f));
-                    // the chevron's centre line: the tip forward at v .76 on the axis, the arms back to v .25 at the sides
-                    float d = Mathf.Abs(v - (.8f - 1.1f * Mathf.Sqrt(u * u + .0016f)));
-                    float chevron = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((.14f - d) / .1f));   // a solid core, soft outer edges
-                    px[y * S + x] = new Color32(255, 255, 255, (byte)(255f * Mathf.Clamp01(side * chevron)));
+                    float u = (x + .5f) / S - .5f, v = (y + .5f) / S, au = Mathf.Abs(u);
+                    // the leading edge: the tip forward at v .82 on the axis, the arms swept back to v .31 at the sides
+                    float r = Mathf.Sqrt(u * u + .0016f), lead = .86f - 1.1f * r;
+                    float slope = RunTileAspect * 1.1f * au / r;   // the edge's slope in world proportions (along per across)
+                    float behind = (lead - v) / Mathf.Sqrt(1f + slope * slope);   // tile lengths behind the edge, square to it
+                    float a;
+                    if (behind < 0f) a = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(1f + behind / Edge));   // ahead of the edge: crisp
+                    else a = Mathf.Lerp(1f, .7f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((behind - Bright * .3f) / Bright)))
+                        * Mathf.Pow(Mathf.Clamp01(1f - behind / Trail), 1.5f);   // the bright lip, then the soft fade behind it
+                    a *= 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((au - .26f) / .24f));   // the arms fade toward their ends
+                    a *= Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(v / .05f));   // never cut by the tile's back edge
+                    px[y * S + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * Mathf.Clamp01(a)));
                 }
             t.SetPixels32(px, 0);
             for (int level = 1, n = S / 2; n >= 1; level++, n /= 2)
