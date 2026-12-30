@@ -715,11 +715,15 @@ Shader "SE/Terrain"
                     // the scrub stage the first green shoots through it
                     half fresh = smoothstep(.62h, .92h, fireG.r);
                     // fb/firelook: fewer, duller drifts (from the operational zoom the white drifts read as camouflage blotches)
-                    half drift = smoothstep(.68h, .86h, an) * lerp(1.0h, .45h, smoothstep(5.0h, 12.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp)));
-                    half3 charcoal = half3(.026h, .023h, .021h) * lerp(.7h, 1.35h, fine);
+                    // fb/firelook checkpoint 2 (the coordinator: "the pale cloudy mottling reads as fog shadow ... charcoal black-brown
+                    // with fine ash streaks, little contrast"): fine wind-laid streaks, not blotches (lit orange by the fire they read
+                    // as orange smears)
+                    half streak = (half)SE_Noise(float2(dot(wp.xz, float2(.8, .6)) * 2.6, dot(wp.xz, float2(-.6, .8)) * 15.0) + 3.7);
+                    half drift = smoothstep(.74h, .9h, streak * .75h + an * .25h) * .6h * lerp(1.0h, .45h, smoothstep(5.0h, 12.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp)));
+                    half3 charcoal = half3(.03h, .025h, .021h) * lerp(.8h, 1.2h, fine);
                     half3 greyAsh = half3(.19h, .18h, .17h) * lerp(.85h, 1.1h, fine);
-                    half3 whiteAsh = half3(.38h, .365h, .345h) * lerp(.85h, 1.1h, fine);
-                    half3 ashCol = lerp(charcoal, greyAsh, smoothstep(.3h, .7h, an) * .32h);   // fb/firelook: mostly char (grey blotches read as camouflage)
+                    half3 whiteAsh = half3(.2h, .19h, .18h) * lerp(.9h, 1.1h, fine);
+                    half3 ashCol = lerp(charcoal, greyAsh, smoothstep(.3h, .7h, an) * .14h);   // fb/firelook: mostly char (grey blotches read as camouflage)
                     ashCol = lerp(ashCol, whiteAsh, drift * (.45h + .55h * fresh));
                     ashCol = lerp(lerp(greyAsh, earth * half3(.46h, .43h, .39h), .5h), ashCol, .3h + .7h * fresh);   // fb/firelook: grey ash, not tan
                     half sprout = (1.0h - fresh) * smoothstep(.56h, .74h, fine * .55h + (1.0h - an) * .45h);
