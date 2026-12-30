@@ -46,7 +46,7 @@ export function stageBuildingFire(game) {
   take('band3', .2);
   take('doomed', (t) => t < doomAfter ? .15 : null);
   // the next collapse: raised doomGap after the last fell, held at 15 % for doomHold, then left to burn down
-  const doomGap = 8, doomHold = 25, doomType = roles.doomed?.type || 'barracks';
+  const doomGap = 90, doomHold = 25, doomType = roles.doomed?.type || 'barracks';
   let doomId = roles.doomed?.id ?? null, doomAt = doomAfter, fellAt = null;
   // open dry ground about five units out from the headquarters for the vehicles
   const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && !game.buildingAtTile?.(t); };

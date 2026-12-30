@@ -139,7 +139,7 @@ Shader "SE/BurnWindow"
                     // the floor a patchy bed of burning debris, not a lit plane (from above the camera sees mostly floor)
                     float bedN = BWNoise(float2(h.x * s * 4 + seed, h.z * s * 7 + time * .3));
                     float bed = onFloor ? smoothstep(.35, .85, bedN) * .7 : 0;
-                    float heat = max(max(tongue * (1.05 - .55 * yy), roll * .75), bed) * (.55 + .45 * prog);
+                    float heat = max(max(tongue * (1.05 - .55 * yy), roll * .75), bed) * (.5 + .35 * prog);   // a room seen through smoke: deep orange, yellow only in the hottest tongues
                     // smoke rolling through the room: dark pockets drifting up and out, so no window is one even glow
                     float smk = BWNoise(float2(uu * s * 1.3 + seed * 2.1, (h.y - time * .1) * s * 1.2)) * .65 + BWNoise(float2(uu * s * 3.1 - seed, (h.y - time * .1) * s * 2.6)) * .35;
                     float clear = .3 + .7 * smoothstep(.3, .7, smk);

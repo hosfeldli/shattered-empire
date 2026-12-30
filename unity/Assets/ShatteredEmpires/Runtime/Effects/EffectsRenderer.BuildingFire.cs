@@ -161,12 +161,23 @@ namespace SE.Runtime.Effects
                 if (local < 0f) { kb--; local += period; }
                 float env = math.smoothstep(0f, .5f, local) * (1f - math.smoothstep(.8f, 1.8f, local));
                 int jb = (int)(Hash01(seed, 970 + (kb & 63)) * nf) % nf;
+                // in clumps, not a row: most round the breach, the rest round a second hole the fire has opened (band 3), each
+                // clump a tight knot of uneven flames with bare roof between the clumps (a long narrow roof lined them up)
+                float su = b.HalfW * .88f, sv = b.HalfD * .88f;
+                float c2u = (Hash01(seed, 912) - .5f) * 2f * su, c2v = (Hash01(seed, 913) - .5f) * 2f * sv;
+                if (math.abs(c2u - cu) + math.abs(c2v - cv) < (su + sv) * .5f) { c2u = -c2u; c2v = -c2v; }
+                bool two = g > .65f && nf >= 4;
                 for (int j = 0; j < nf; j++)
                 {
-                    float fx = nf == 1 ? 0f : math.frac(j * .618034f + Hash01(seed, 910)) * 2f - 1f;
-                    float fy = nf == 1 ? 0f : ((j + .5f) / nf + (Hash01(seed, 920 + j) - .5f) * .6f / nf) * 2f - 1f;
-                    float u = math.clamp(cu + fx * eu, -b.HalfW * .88f, b.HalfW * .88f), vv = math.clamp(cv + fy * ev, -b.HalfD * .88f, b.HalfD * .88f);
-                    float w = math.clamp(math.min(eu, ev) * 1.5f / math.sqrt(nf), .05f, .15f) * (.75f + .5f * Hash01(seed, 930 + j)) * (lod == 2 ? 1.6f : 1f);
+                    bool second = two && j % 3 == 2;
+                    float ku = second ? c2u : cu, kv = second ? c2v : cv;
+                    float spread = (second ? .55f : 1f) * math.lerp(.45f, .8f, g);
+                    // a disc of the clump's own radius (sunflower spacing), squashed to the roof's shape
+                    float rr = nf == 1 ? 0f : math.sqrt((j + .5f) / nf), aa = j * 2.39996f + Hash01(seed, 910) * 6.283f;
+                    float cr = math.min(eu, ev) * 1.2f + math.min(math.max(eu, ev), .25f) * .35f;
+                    float u = math.clamp(ku + math.cos(aa) * rr * cr * spread * (eu >= ev ? 1.4f : 1f), -su, su);
+                    float vv = math.clamp(kv + math.sin(aa) * rr * cr * spread * (ev > eu ? 1.4f : 1f), -sv, sv);
+                    float w = math.clamp(math.min(eu, ev) * 1.5f / math.sqrt(nf), .05f, .15f) * (.6f + .8f * Hash01(seed, 930 + j)) * (lod == 2 ? 1.6f : 1f);
                     float sink = .03f + .05f * Hash01(seed, 940 + j);
                     float burst = j == jb ? .5f : j == (jb + 1) % nf ? .2f : 0f;
                     float hj = mean * Uneven(seed, 950 + j) * (1f + burst * env) * (lod == 2 ? 1.3f : 1f);

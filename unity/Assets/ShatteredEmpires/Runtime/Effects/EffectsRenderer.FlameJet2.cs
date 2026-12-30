@@ -77,8 +77,9 @@ namespace SE.Runtime.Effects
                     emitDelay = t0;
                     EmitRibbon(mid, new float3(0, .015f * um, 0), width, width * .5f * um, lapStep * 2.6f, math.lerp(FlameHot, FlameCore, (1f - um) * .35f), FlameDeep,
                         .92f * breakUp, false, .45f, um * arcLen / half, speed / half, axis);
-                    if (um < .5f && (lead || (k & 1) == 0))
-                        Emit(mid, float3.zero, width * .28f, 0, lapStep * 2.2f, FlameCore, FlameHot, .55f * (1f - um * 1.6f), true, 1.4f, 0, 0, Streak, axis);
+                    // a soft hot core near the nozzle only (a full-length bright streak read as a laser beam)
+                    if (um < .32f && (lead || (k & 1) == 0))
+                        Emit(mid, float3.zero, width * .5f, 0, lapStep * 2.2f, FlameCore, FlameHot, .3f * (1f - um / .32f), true, 1.1f, 0, 0, Streak, axis * .8f);
                 }
                 // torn pieces: past two thirds the fuel breaks off the stream in tufts the air brakes hard (never far past its end)
                 if ((k & (lead ? 1 : 3)) == 0)

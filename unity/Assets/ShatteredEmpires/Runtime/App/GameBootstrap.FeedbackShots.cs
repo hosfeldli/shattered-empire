@@ -1697,8 +1697,17 @@ namespace SE.Runtime.App
                 }
                 // a subject: 32 shots at 8 fps (4 s) from a still camera, then a 5 s orbit through 90 degrees at 30 fps
                 int flamerId = fbStage?["flamer"] is JObject fo && fo["id"] != null ? (int)fo["id"] : -1;
+                // look-dev runs: SE_BF_ONLY (environment) names the parts to take: day / night (neither: both), stills, collapse,
+                // lapse, subjects (all five) or band2 / band3 / tank / flamer / napalm; unset takes everything
+                var bfOnly = (System.Environment.GetEnvironmentVariable("SE_BF_ONLY") ?? "").Split(',');
+                bool bfAll = bfOnly.Length == 1 && bfOnly[0].Length == 0;
+                bool BfHas(string p) => System.Array.IndexOf(bfOnly, p) >= 0;
+                bool BfPart(string p) => bfAll || BfHas(p);
+                bool BfTod(string tod) => bfAll || BfHas(tod) || !BfHas("day") && !BfHas("night");
+                bool BfSubject(string name) => bfAll || BfHas(name) || BfHas("subjects");
                 IEnumerator Subject(string name, string tod, Vector3 at, float dist, float yaw, float pitch)
                 {
+                    if (!BfSubject(name)) yield break;
                     Cam(at, dist, yaw, pitch); yield return Settle(1.2f);
                     // the flamethrower's subjects start on a fresh volley (it fires in bursts)
                     if (name == "flamer" || name == "napalm")
@@ -1743,17 +1752,17 @@ namespace SE.Runtime.App
                     if (dId < 0) { Debug.Log("FB-SHOTS bldfire collapse " + tod + ": no doomed building in 150 s"); yield break; }
                     // keep it in view (its flames only form near the view) until 5 s from the fall (1.2 % a second)
                     while (Standing(dId) && Time.realtimeSinceStartup - w0 < 240f && session.Structures.Buildings.TryGetValue(dId, out var db) && db.Hp > 6)
-                    { if (db.HasPosition) dp = new Vector3(db.X, 0, db.Z); Cam(dp, 3.2f, 200f, 26f); yield return null; }
+                    { if (db.HasPosition) dp = new Vector3(db.X, 0, db.Z); Cam(dp, 2.5f, 200f, 30f); yield return null; }
                     Time.captureFramerate = 60;
                     int f = 0, fell = -1;
                     while (f < 600 && (fell < 0 || f - fell < 300))
                     {
                         if (fell < 0 && !Standing(dId)) fell = f;
-                        Cam(dp, 3.2f, 200f, 26f); yield return Shot("bf_collapse_" + tod + "_" + (f++).ToString("000"));
+                        Cam(dp, 2.5f, 200f, 30f); yield return Shot("bf_collapse_" + tod + "_" + (f++).ToString("000"));
                     }
                     Time.captureFramerate = 0;
                     Debug.Log("FB-SHOTS bldfire collapse " + tod + " " + f + " frames, fell at " + fell + " (" + (Time.realtimeSinceStartup - w0).ToString("0") + " s)");
-                    yield return Clip("bf_orbit_collapse_" + tod + "_", dp, 3.2f, 200f, 26f, 120, 30, .75f);
+                    yield return Clip("bf_orbit_collapse_" + tod + "_", dp, 2.5f, 200f, 30f, 120, 30, .75f);
                 }
                 IEnumerator Lapse(string tag, Vector3 at, float dist, float yaw, float pitch)
                 {
@@ -1797,17 +1806,23 @@ namespace SE.Runtime.App
                     Debug.Log("FB-SHOTS perf bldfire " + zn + " " + waitFps.ToString("0.0") + " fps, fx " + fx.Live);
                 }
                 float r0 = Time.realtimeSinceStartup;
-                yield return Stills("day");
-                yield return Subjects("day");
-                Debug.Log("FB-SHOTS bldfire day subjects done at " + (Time.realtimeSinceStartup - r0).ToString("0") + " s");
-                yield return Collapse("day");
-                yield return Lapse("bf_lapse_day_", At("cycle"), 2.4f, 200f, 28f);
+                if (BfTod("day"))
+                {
+                    if (BfPart("stills")) yield return Stills("day");
+                    yield return Subjects("day");
+                    Debug.Log("FB-SHOTS bldfire day subjects done at " + (Time.realtimeSinceStartup - r0).ToString("0") + " s");
+                    if (BfPart("collapse")) yield return Collapse("day");
+                    if (BfPart("lapse")) yield return Lapse("bf_lapse_day_", At("cycle"), 2.4f, 200f, 28f);
+                }
                 int keepTod = atmosphere.TimeOfDay;
-                atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
-                yield return Settle(2f);
-                yield return Stills("night");
-                yield return Subjects("night");
-                yield return Collapse("night");
+                if (BfTod("night"))
+                {
+                    atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                    yield return Settle(2f);
+                    if (BfPart("stills")) yield return Stills("night");
+                    yield return Subjects("night");
+                    if (BfPart("collapse")) yield return Collapse("night");
+                }
                 Debug.Log("FB-SHOTS bldfire done at " + (Time.realtimeSinceStartup - r0).ToString("0") + " s");
                 atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
                 rts.PitchOverride = -1f;
