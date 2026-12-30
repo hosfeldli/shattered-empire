@@ -238,9 +238,9 @@ def branchlet(size, seed, kind, leaf, width_ratio, n_side, tilt=.55, droop=0., s
         up = (r.gauss(0, tilt), r.gauss(0, tilt) + .10, 1.)
         h = r.random(); v = r.gauss(0, 1)
         # leaf to leaf: a little yellower or bluer, lighter or darker; now and then a pale young one
-        tint = (.86 + (h - .5) * .16, 1.0, .72 + (.5 - h) * .16)
+        tint = (.84 + (h - .5) * .11, 1.0, .72 + (.5 - h) * .11)
         value = (.60 if back else .74) * (1 + .11 * max(-1.8, min(1.8, v)))
-        if r.random() < .07 and not back: value *= 1.14; tint = (tint[0] * 1.06, 1., tint[2] * .84)
+        if r.random() < .05 and not back: value *= 1.12; tint = (tint[0] * 1.04, 1., tint[2] * .88)
         s.leaf((p[0], p[1], p[2] + z_off), d, up, ln, ln * width_ratio * r.uniform(.88, 1.12), kind, tint, value,
                fold=r.uniform(.10, .38), arch=r.uniform(.05, .42))
     # leaves along every twig, alternate, and a whorl at its end; a sparser layer behind

@@ -494,8 +494,8 @@ Shader "SE/Foliage"
                 half3 albedo = SRGBToLinear(saturate(baked * lerp(half3(1, 1, 1), i.color.rgb, leafK)));
                 half value = .84h + i.vary.x * .28h;
                 half3 hue = lerp(half3(1.09h, 1.03h, .82h), half3(.91h, 1.0h, 1.09h), saturate(i.vary.y * 1.1h + .07h));
-                if (_TreePass > .5 && SE_SpraySet(i.impW.w)) hue = lerp(half3(1.10h, 1.01h, .84h), half3(.93h, 1.0h, 1.02h), i.vary.y);   // fb/treepass
-                if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
+                if (_TreePass > .5 && SE_SpraySet(i.impW.w)) hue = lerp(half3(1.04h, 1.01h, .88h), half3(.90h, 1.0h, .99h), i.vary.y);   // fb/treepass
+                else if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
                 albedo *= lerp(half3(1, 1, 1), value * hue, leafK);
                 half4 fireV = i.fireI;
                 UNITY_BRANCH if (fireV.a > .01h)
@@ -564,14 +564,16 @@ Shader "SE/Foliage"
                 half thin = .5h;
                 float3 dpx = ddx(i.positionWS), dpy = ddy(i.positionWS);
                 float2 dux = ddx(i.uv), duy = ddy(i.uv);
-                UNITY_BRANCH if (spray)
+                // (leaves smaller than about two pixels: their normals have averaged out, so the sample is left away)
+                half leafN = spray ? (half)saturate(2.83 - .4166 * log2(max(max(dot(dux, dux), dot(duy, duy)) * 4194304.0, 1.0))) : 0;   // full to mip 2.2, gone at 3.4 of the 1024 map
+                UNITY_BRANCH if (leafN > .02h)
                 {
                     half3 ln = SAMPLE_TEXTURE2D_GRAD(_LeafNTex, sampler_LeafNTex, i.uv * 2.0 - float2(0, 1), dux * 2.0, duy * 2.0).rgb;
-                    thin = ln.b;
+                    thin = lerp(.5h, ln.b, leafN);
                     float s = dux.x * duy.y - duy.x * dux.y < 0 ? -1.0 : 1.0;
                     float3 tu = (dpx * duy.y - dpy * dux.y) * s, tv = (dpy * dux.x - dpx * duy.x) * s;
                     tu *= rsqrt(max(dot(tu, tu), 1e-20)); tv *= rsqrt(max(dot(tv, tv), 1e-20));
-                    n = (half3)normalize(nc * _TPLeaf.x + (tu * (ln.r * 2.0 - 1.0) + tv * (ln.g * 2.0 - 1.0)) * _TPLeaf.y);
+                    n = (half3)normalize(nc * _TPLeaf.x + (tu * (ln.r * 2.0 - 1.0) + tv * (ln.g * 2.0 - 1.0)) * (_TPLeaf.y * leafN));
                 }
                 float3 bloomP = i.objectPos / max(i.vary.z, .05) * 46.0;                 // shrub blossom cells (below), differentiated here
                 half bloomFar = smoothstep(.45h, .95h, (half)length(fwidth(bloomP)));
@@ -615,8 +617,8 @@ Shader "SE/Foliage"
                         // foliage round 2: trees differ more from each other (value, yellow-green to blue-green, a few olive)
                         value = .84h + i.vary.x * .28h + (patch - .5h) * .12h;
                         hue = lerp(half3(1.09h, 1.03h, .82h), half3(.91h, 1.0h, 1.09h), saturate(i.vary.y * 1.1h - .05h + patch * .25h));
-                        if (spray) hue = lerp(half3(1.10h, 1.01h, .84h), half3(.93h, 1.0h, 1.02h), saturate(i.vary.y * 1.0h + (patch - .5h) * .30h));   // fb/treepass: yellow-green to a deep green, never blue
-                        if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
+                        if (spray) hue = lerp(half3(1.04h, 1.01h, .88h), half3(.90h, 1.0h, .99h), saturate(i.vary.y * 1.0h + (patch - .5h) * .30h));   // fb/treepass: yellow-green to a deep green, never blue
+                        else if (i.vary.y > .86h) hue *= half3(1.08h, 1.02h, .80h);
                     }
                     detail *= value * hue;
                     if (v2)
@@ -624,8 +626,8 @@ Shader "SE/Foliage"
                         // foliage2: clump by clump (a coarse cell of the crown in object space) a little lighter or darker; a
                         // turned autumn crown (warm tint) runs from gold to russet across its clumps, a few still green
                         float3 cc = floor(i.objectPos / max(i.vary.z, .05) * 7.0);
-                        half ch = (half)SE_NHash(cc.xz * 1.7 + cc.y * 3.3 + i.vary.x * 9.0);
-                        if (spray) ch = patch; else   // fb/treepass: no blocks on the sprays, a slow drift from bough to bough
+                        half ch = patch;   // fb/treepass: no blocks on the sprays, a slow drift from bough to bough
+                        UNITY_BRANCH if (!spray) ch = (half)SE_NHash(cc.xz * 1.7 + cc.y * 3.3 + i.vary.x * 9.0);
                         detail *= .86h + ch * .26h;
                         // new growth: the sunlit top of the crown paler and yellower
                         half ao2 = (half)i.grassTip.y;
@@ -712,13 +714,14 @@ Shader "SE/Foliage"
                 }
 
                 // lighting (SE_Shade's model, with the foliage terms)
-                Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
+                float3 shadowAt = i.positionWS + (spray ? _MainLightPosition.xyz * (_TPLight.z * i.vary.z) : 0);   // fb/treepass: lifted further, and one shadow sample instead of two
+                Light sun = GetMainLight(TransformWorldToShadowCoord(shadowAt));
                 half shadow = sun.shadowAttenuation;
-                if (leaf && _Wind < 1.5)
+                UNITY_BRANCH if (leaf && _Wind < 1.5 && !spray)
                 {
                     // the crown's own shadow, sampled toward the sun by a fraction of the tree: the shade of other trees and
                     // buildings stays, the crown no longer shadows itself into a speckle (baked crown occlusion does that)
-                    float3 lifted = i.positionWS + sun.direction * ((spray ? _TPLight.z : .10) * i.vary.z);   // fb/treepass: further, its occlusion does the crown's own shade
+                    float3 lifted = i.positionWS + sun.direction * (.10 * i.vary.z);
                     shadow = GetMainLight(TransformWorldToShadowCoord(lifted)).shadowAttenuation;
                 }
                 half lit = shadow * sun.distanceAttenuation * (1.0h - SE_CloudShadow(i.positionWS));
