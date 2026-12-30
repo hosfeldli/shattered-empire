@@ -194,8 +194,8 @@ class Spray:
         return np.clip(c2, 0, 1), down(w * self.key), n2, l2
 
 
-def branchlet(size, seed, kind, leaf, width_ratio, n_side, tilt=.55, droop=0., spread=1., fill=1., twig_col=(.42, .34, .27), ss=3, shape='fan', depth=.10):
-    """A leafy branchlet growing up the cell from the middle of its lower edge. leaf: length of a leaf as a share of the cell;
+def branchlet(size, seed, kind, leaf, width_ratio, n_side, tilt=.55, droop=0., spread=1., fill=1., twig_col=(.42, .34, .27), ss=3, shape='fan', depth=.10, bare=0.):
+    """A leafy branchlet growing up the cell from the middle of its lower edge (bare > 0: a winter twig without its leaves, that much thicker). leaf: length of a leaf as a share of the cell;
     n_side: side twigs; tilt: how far leaves turn away from the viewer (radians, one sigma); droop: hanging twigs (birch)."""
     s = Spray(size, seed, ss); r = s.r
     twigs = []     # (points, depth)
@@ -217,19 +217,19 @@ def branchlet(size, seed, kind, leaf, width_ratio, n_side, tilt=.55, droop=0., s
         reach = (.46 if shape == 'fan' else .36) * (1 - .55 * abs(t - .38) ** 1.1 * 1.6) * r.uniform(.78, 1.08) * spread
         ang = math.pi / 2 - side * r.uniform(.72, 1.12) * (1 - .35 * t)
         pts, a = path(p, ang, max(.08, reach), 1, r.uniform(-depth, depth), 5)
-        for j in range(3):                 # the finest twigs
-            tt = .30 + .28 * j + r.uniform(-.06, .06); sg = min(4, int(tt * 5)); ff = tt * 5 - sg
+        for j in range(5 if bare else 3):                 # the finest twigs
+            tt = (.20 + .17 * j if bare else .30 + .28 * j) + r.uniform(-.06, .06); sg = min(4, int(tt * 5)); ff = tt * 5 - sg
             q = tuple(pts[sg][i] + (pts[sg + 1][i] - pts[sg][i]) * ff for i in range(3))
             s2 = 1 if (j + k) % 2 else -1
             path(q, a + s2 * r.uniform(.5, 1.0), reach * r.uniform(.30, .48), 2, r.uniform(-depth, depth) * .6, 3)
     for pts, dep in twigs:
-        r0 = (.0085, .0050, .0030)[dep]
+        r0 = (.0085, .0050, .0030)[dep] * (bare or 1.)
         for k in range(len(pts) - 1):
             a, b = pts[k], pts[k + 1]; m = len(pts) - 1
             s.twig(a, b, r0 * (1 - .6 * k / m), r0 * (1 - .6 * (k + 1) / m), twig_col)
 
     def put(p, a, back, z_off):
-        if not (.03 < p[0] < .97 and .02 < p[1] < .98): return
+        if bare or not (.03 < p[0] < .97 and .02 < p[1] < .98): return
         ln = leaf * r.uniform(.72, 1.12) * (.92 if back else 1.)
         pitch = r.gauss(0, .38) - .12
         d = (math.cos(a) * math.cos(pitch), math.sin(a) * math.cos(pitch) - droop * .5, math.sin(pitch))

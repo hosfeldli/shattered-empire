@@ -84,6 +84,15 @@ SPRAYS = {   # name: (cell x, y in the atlas, painter)
 }
 
 
+# winter twigs: the same branchlets without their leaves, under the leaf half of the atlas. A bare tree's cards show these
+# (SE/Foliage moves the uv: SE_TwigUV): cell 0 for every species, cell 1 for the birch
+TWIG = 320
+TWIGS = {
+    'twig': (0, 704, lambda: LS.branchlet(TWIG, 11, 'oak', .1, .3, 13, ss=4, bare=1.15, twig_col=(.50, .44, .38))),
+    'twigbirch': (320, 704, lambda: LS.branchlet(TWIG, 41, 'birch', .1, .3, 14, ss=4, bare=1.0, droop=.25, twig_col=(.47, .39, .36))),
+}
+
+
 def hull(points):
     pts = sorted(set(map(tuple, points)))
     def half(ps):
@@ -144,6 +153,17 @@ def load_sprays():
         CELL[name] = dict(x=cx / AW, y=cy / AW, s=s / AW, hi=cut_polygon(a, 7), lo=cut_polygon(a, 5), cover=float((a > .35).mean()))
         q = CELL[name]['hi']; area = abs(sum(q[k - 1][0] * q[k][1] - q[k][0] * q[k - 1][1] for k in range(len(q)))) / 2
         print('[se] cell %-6s cover %.2f, cut area %.2f (leaves fill %.0f%% of the cut card)' % (name, CELL[name]['cover'], area, 100 * CELL[name]['cover'] / area))
+    for name, (cx, cy, paint) in TWIGS.items():
+        cache = os.path.join(CACHE, 'spray_%s.npz' % name) if CACHE else None
+        if cache and os.path.exists(cache): z = np.load(cache); c, a = z['c'], z['a']
+        else:
+            c, a, n, l = paint()
+            if cache: np.savez(cache, c=c, a=a, n=n, l=l)
+        a = a.copy(); a[:4] = a[-4:] = 0; a[:, :4] = a[:, -4:] = 0
+        lc = np.where(c <= .04045, c / 12.92, ((np.maximum(c, 0) + .055) / 1.055) ** 2.4)
+        lc *= MEAN / float((lc[a > .35] @ np.array([.3, .59, .11])).mean())
+        atlas[cy:cy + TWIG, cx:cx + TWIG, :3] = np.where(lc <= .0031308, lc * 12.92, 1.055 * np.maximum(lc, 1e-9) ** (1 / 2.4) - .055); atlas[cy:cy + TWIG, cx:cx + TWIG, 3] = a
+        print('[se] twig %-9s cover %.3f' % (name, float((a > .35).mean())))
     lin = lambda c: np.where(c <= .04045, c / 12.92, ((np.maximum(c, 0) + .055) / 1.055) ** 2.4)
     top = atlas[1024:2048, 0:1024]; m = top[..., 3] > .35
     print('[se] LEAF_MEAN4 %.3f (RenderResources.FoliageLeafMean4: the mean linear leaf colour of the new sprays)' % float((lin(top[..., :3][m]) @ np.array([.3, .59, .11])).mean()))
@@ -431,7 +451,7 @@ def leaf_shell(m, r, sp, puffs, lo, ground=False):
                 if j != k:
                     e = p - C[j]; e[1] /= sq; inside = min(inside, float(np.linalg.norm(e) / R[j]))
             if ground and p[1] < .02: p[1] = .02 + r.random() * .04
-            if k == sp.get('heart'):            # the mass in the middle: a few leaves deep inside, so no hole shows through the crown
+            if k in sp.get('heart', ()):        # the masses in the middle: a few leaves deep inside, so no hole shows through the crown
                 if d[1] < -.3: continue
                 inside = 9.; p = p - np.array(d) * q * .25
             places.append((inside, k, d, p))
@@ -509,7 +529,7 @@ def tree(name, sp, seed, lo=False):
         if l is trunk:         # the root flare: the foot of the trunk opens out into the ground
             radii = [x * (1 + sp['flare'] * math.exp(-max(0., p[1]) / (sp['trunk_r'] * .9))) for p, x in zip(pts, radii)]
             if not lo: pts = [pts[0], add(pts[0], sub(pts[1], pts[0]), .45)] + pts[1:]; radii = [radii[0], radii[0] * .55 + radii[1] * .30] + radii[1:]
-        m.tube(pts, radii, sides, sp['bark'])
+        m.tube(pts, radii, sides, sp['bark'], sp.get('marks') if l is trunk or l.depth == 1 else None)
     nb = len(m.v)
     blobs = leaf_shell(m, random.Random(seed * 31 + 7), sp, sp['_puffs'], lo)
     shade_bark(m, 0, nb, blobs)
@@ -517,8 +537,10 @@ def tree(name, sp, seed, lo=False):
     return m
 
 
-def bush(name, sp, seed, lo=False):
-    """A shrub: many stems out of one root crown under a lumpy dome of leaves that reaches the ground all round."""
+def bush(name, sp, seed, lo=False, far=False):
+    """A shrub: many stems out of one root crown under a lumpy dome of leaves that reaches the ground all round.
+    far: the same dome in a dozen broad cards (drawn past 26 units, a bush is ten pixels there), so it keeps its size and colour."""
+    if far: sp = dict(sp, lo_cards=sp['far_cards'] / sp['cards'], lo_size=sp['far_size'], shoots=0); lo = True
     r = random.Random(seed); m = Mesh(name); puffs = crown_puffs(sp, seed)
     if not lo:
         for j, (c, q) in enumerate(puffs[:sp['stems']]):
@@ -536,10 +558,26 @@ OAK4 = dict(trunk_h=.17, trunk_r=.031, flare=.55, lean=.030, env_c=(0, .47, 0), 
             influence=.21, kill=.052, trop=.0, seed_limbs=6, seed_el=(.12, .55), seed_len=.22, seed_drop=.6, shell=.42, grow_from=.65, min_bark=.38,
             tiers=[(1, .02, .635, .200, .01), (1, .0, .46, .20, .0), (5, .175, .560, .158, .025), (7, .268, .410, .145, .035), (5, .228, .290, .112, .02)], uneven=.10, squash=.82,
             bark=BARK, cards=196, over=3.9, under=.45, size=(.135, .180), cells=['oak'], up=.55, scatter=.24, hang=.30, sink=.30, back=1.05, arch=.20, droop=.30,
-            blob=.92, opacity=.80, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.30, lo_size=1.55, heart=1)
-BUSH4 = dict(stems=6, lean=0., bark=(.54, .47, .39), tiers=[(1, .03, .42, .21, .03), (1, .0, .24, .24, .0), (4, .235, .345, .180, .06), (7, .345, .165, .160, .045)], uneven=.16, squash=.92, heart=1, cards=108, shoots=8, top=-.30, warm=1.05, green=.96, over=3.2, under=.45,
+            blob=.92, opacity=.80, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.30, lo_size=1.55, heart=(1,))
+# an ash or a lime: a tall oval crown on a clear trunk
+BROAD4 = dict(OAK4, trunk_h=.34, trunk_r=.029, flare=.50, lean=.022, env_c=(0, .71, 0), env_r=(.29, .33, .28), env_ymin=.42, attractors=380, trop=.04, seed_limbs=4, seed_el=(.60, 1.0), seed_len=.16,
+              tiers=[(1, .02, .945, .118, .015), (1, .0, .70, .15, .0), (4, .105, .845, .112, .035), (6, .172, .690, .112, .055), (4, .135, .530, .092, .035)], uneven=.17, squash=.92,
+              cards=150, size=(.112, .150), cells=['broad'], hang=.24)
+# a Lombardy poplar: a narrow column of upright branchlets almost down to the ground
+POPLAR4 = dict(OAK4, trunk_h=.20, trunk_r=.026, flare=.45, lean=.010, env_c=(0, .66, 0), env_r=(.12, .45, .12), env_ymin=.24, attractors=320, step=.026, influence=.15, kill=.036, trop=.12, seed_limbs=5, seed_el=(.9, 1.3), seed_len=.10,
+               tiers=[(1, .0, 1.020, .048, .01), (1, .0, .78, .066, .0), (1, .0, .56, .070, .0), (2, .024, .920, .058, .02), (3, .042, .790, .062, .035), (3, .052, .640, .066, .035), (3, .052, .485, .066, .035), (3, .036, .325, .058, .025)], uneven=.16, squash=1.35,
+               heart=(1, 2), cards=122, size=(.082, .112), cells=['broad'], hang=-.75, up=.35, scatter=.26, droop=.12, lo_cards=.32)
+# a silver birch: a light, open crown of small leaves hanging from fine twigs, on a pale trunk
+def birch_marks(k): return .55 if k in (1, 3) else 1.0
+BIRCH4 = dict(OAK4, trunk_h=.44, trunk_r=.019, flare=.35, lean=.030, env_c=(0, .64, 0), env_r=(.20, .30, .20), env_ymin=.40, attractors=320, step=.026, influence=.17, kill=.040, trop=-.02, seed_limbs=5, seed_el=(.45, .95), seed_len=.08, seed_drop=1.6,
+              tiers=[(1, .02, .860, .062, .01), (1, .0, .66, .080, .0), (3, .062, .775, .070, .035), (5, .112, .640, .068, .055), (4, .104, .480, .058, .045)], uneven=.24, squash=1.12,
+              bark=(.90, .88, .84), marks=birch_marks, cards=96, size=(.088, .122), cells=['birch'], hang=.62, up=.45, scatter=.30, droop=.42, green=1.0, warm=1.03)
+BUSH4 = dict(stems=6, lean=0., bark=(.54, .47, .39), tiers=[(1, .03, .42, .21, .03), (1, .0, .24, .24, .0), (4, .235, .345, .180, .06), (7, .345, .165, .160, .045)], uneven=.16, squash=.92, heart=(1,), cards=108, shoots=8, top=-.30, warm=1.05, green=.96, over=3.2, under=.45,
              size=(.20, .28), cells=['hazel'], up=.42, scatter=.40, hang=.22, sink=.35, back=1.05, arch=.22, droop=.30,
-             blob=.92, opacity=.75, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.36, lo_size=1.50)
+             blob=.92, opacity=.75, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.36, lo_size=1.50, far_cards=13, far_size=2.05)
+# dry-country scrub (sage, juniper, saltbush): a low, open cushion of small leaves with the stems showing
+DRY4 = dict(BUSH4, stems=7, tiers=[(1, .03, .185, .125, .02), (1, .0, .10, .14, .0), (4, .20, .165, .115, .04), (6, .335, .090, .100, .03)], uneven=.24, squash=.88, cards=84, shoots=7, over=3.0, under=.35, up=.38, scatter=.46,
+            size=(.145, .205), cells=['birch'], warm=1.04, green=.98, far_cards=11, far_size=2.0)
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
@@ -547,4 +585,12 @@ if __name__ == '__main__':
     if 'oak' in ONLY:
         tree('TreeOak', OAK4, 11).write(); tree('TreeOakLo', OAK4, 11, lo=True).write()
     if 'bush' in ONLY:
-        bush('Shrub', BUSH4, 3).write(); bush('ShrubLo', BUSH4, 3, lo=True).write()
+        bush('Shrub', BUSH4, 3).write(); bush('ShrubLo', BUSH4, 3, lo=True).write(); bush('Shrub_lod2', BUSH4, 3, far=True).write()
+    if 'dry' in ONLY:
+        bush('ShrubDry', DRY4, 5).write(); bush('ShrubDryLo', DRY4, 5, lo=True).write(); bush('ShrubDry_lod2', DRY4, 5, far=True).write()
+    if 'broad' in ONLY:
+        tree('TreeBroadleaf', BROAD4, 5).write(); tree('TreeBroadleafLo', BROAD4, 5, lo=True).write()
+    if 'poplar' in ONLY:
+        tree('TreePoplar', POPLAR4, 7).write(); tree('TreePoplarLo', POPLAR4, 7, lo=True).write()
+    if 'birch' in ONLY:
+        tree('TreeBirch', BIRCH4, 29).write(); tree('TreeBirchLo', BIRCH4, 29, lo=True).write()
