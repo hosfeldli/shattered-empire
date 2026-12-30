@@ -145,6 +145,80 @@ actual unit."
 * Server: `flames.flameCone` takes the squad centre → target for damage only, which is unchanged; the client now draws the
   jets from the men. The Blight flame squads still use the squad muzzle (not in scope).
 
+## Rework, evening of 2026-12-29: tempo, shape and the baked A/B
+
+The user: "the fire is way too fast and very cylindrical always". Plan: `D:/Projects/se_scratch/fb/REVIEW-fire-1229.md` and
+`research/reports/Fire speed and shape fixes.md` (steps 1-3; steps 4, 5, 7, 8 wait for the A/B verdict).
+
+**Step 1 (tempo, rows 1-3 and 9), `039ec42f`.** One advection for every octave at .6 H a puff, f = 1.5/√(24 r) Hz; rise and
+phase integrated on the CPU per sub-flame (`AdvanceBodies`, effects clock), so a growing fire never jumps; the field counted in
+its own cells and anchored on the body's root (it used to slide with the heat-varying radius); a two-phase regenerated field
+on a cycle of two puffs (at one puff the outline re-formed too fast, measured); a closed root cap and a soft root fade (no
+bright flat base on raised seats); the night close shot moved into the forest block (it was empty because the fire had
+burnt out). Contact sheets: `firelook_shots/sheets/step1_*.png`.
+
+**Sheet API, `46ffb055`.** `KeepSheet(key, mapRoot, normal, width, height, level)` (facades, windows, roof edges) and
+`KeepFront(key, mapRoot, tangent, radius, height, level)` (a front segment; its field is anchored in the world so neighbours
+run on as one band). Both fall back to nothing with `-perf-off firesheet`. Announced in `docs/agents/REQUESTS.md`.
+
+**Step 2 (shape, rows 4-8 and 10).** `FireBody.shader` rewritten for the shaped flame (`-perf-off fireshape`: the old column):
+* a 64³ tiling noise texture (one tap an octave, normalised to sd .2) with a domain warp;
+* density `d = env + (n - .5)(.6 + 1.3 h) - (.08 + .5 h²)`: solid in the bed, the noise biting deeper with height until only
+  tongues are left (the first form, `n - thr + k env` with ×3 contrast, made Swiss-cheese holes in the base);
+* the envelope is a teardrop round a curved spine (lean 30-45° in the wind, more for small fires; a slow roll), per instance
+  its own widest point, reach and field stretch;
+* a puffing wave carried up with the field: necks and bulges and a sideways kink, one a puff, so no body stands as a column;
+* 3-5 sub-flames a body with log-normal heights, budget 5 near / 3 middle / 1 far; a saw-tooth top; one clump a puff budding
+  from inside the top, rising, shrinking and cooling into soot (dropped at operational range, where it read as a ball);
+* colour by zone with the field's streaks in it: pale yellow only low, orange through the body, dark red tips, ≤ ~1.45 for
+  ACES; at night the colour is pushed back against the night grade (saturation -18, cooler white balance), which had
+  turned the fire pale peach;
+* the bound (1.55 R, 1.5 H) follows the spine, so no flame is cut by a straight edge;
+* burning crowns scorch while their hex burns (`Foliage.shader`, one condition in the char block).
+
+**Step 3: the A/B.** `-firecards 1|2` draws the very same bodies (places, sizes, heat, lean, puff phase) as baked cards
+(`FireCards.shader`): Unity Labs' CC0 `Flame03` (1) and `Flame02-temperature` (2) sequences
+(https://unity.com/blog/technology/free-vfx-image-sequences-flipbooks, CC0 1.0; downloaded only from unity3d.com into
+`D:/Projects/se_scratch/dl_unitylabs_cc0_1229/`), 64 source frames 2 apart cut to a seamless loop (the last 8 cross-fade into the
+frames before the start), cropped to the flame, 8×8 cells of 128×256 (r heat, a coverage), with optical flow
+(`firelook_tmp/cc0/flow.js`, a port of `tools/blender/build_flame_flow.py`: no Blender could be started, the memory gate held
+2/2 Unity and the open Blender's tool asked a question nobody could answer). Cards are axis-locked (turn only about the
+vertical, sheared by the body's lean at .6), tilt toward the camera past ~50° of pitch, depth-tested, soft at the ground, their
+flat emitter foot torn raggedly, played on the body's own puff phase at a rate measured so each set decorrelates as fast as the
+volume does. Default 0: the volumes. Captures in `firelook_shots/ab/` (from the editor on `fb/firelook`, the game paused so
+the same bodies burn in every clip; 15 fps real time):
+* `ab_op_sidebyside_{day,night}.mp4`: operational zoom (distance 12) orbit, volumes | Flame03 | Flame02-temperature;
+* `ab_cl_sidebyside_{day,night}.mp4`: combat zoom (3.2) orbit, same order; singles `ab_{op,cl}_m{0,1,2}_{day,night}.mp4`;
+* `sheet8fps_m{0,1,2}_{day,night}.png`: 8 fps contact sheets (133 ms a tile) of a parked close camera;
+* stills `ab_close_frame20_{day,night}.png`, `ab_op_frame60_{day,night}_crop.png`.
+
+Frame decorrelation of the parked clips (mean abs grey difference at k source frames, as a fraction of k = 30):
+
+| | k1 (67 ms) | k2 | k4 | k8 | k16 |
+|---|---|---|---|---|---|
+| volumes day / night | .22 / .21 | .39 / .37 | .61 / .60 | .83 / .83 | .95 / .96 |
+| Flame03 day / night | .29 / .28 | .47 / .45 | .66 / .63 | .86 / .82 | .96 / .93 |
+| Flame02-temperature day / night | .23 / .26 | .36 / .41 | .52 / .59 | .70 / .76 | .91 / .93 |
+
+What the A/B shows, and what is still wrong (judged on the clips and sheets, against the night acceptance list):
+* **Combat zoom** (`ab_cl_*`, `ab_close_frame20_*`): the volumes read as fire on its fuel: uneven leaning tongues round the
+  trunks, a pale-yellow bed, orange body, dark red tips, no flat feet. The Flame03 cards read as flat sheets stuck on the trees,
+  with rounded pale "cup" feet (the sim's emitter is a flat-bottomed disc, which the torn foot hides only in part). The
+  Flame02-temperature cards are fat columns with a smoky fringe: they fail the "no column" rule outright.
+* **Operational zoom** (`ab_op_*`): close to even. The Flame03 cards have crisper, more pointed tongue silhouettes; the volumes
+  are a little softer and paler. (Before the last change the volumes' rising clump read as an orange ball out there; it is now
+  dropped beyond ~6 units.)
+* **Tempo**: both follow the same puff phase; by eye one tongue can be followed tile to tile on every 8 fps sheet, and the
+  decorrelation is near equal (table above).
+* Still wrong on both sides: the forest is a flame per tree, not one ragged front (step 4, `KeepFront`, is not in yet); thin
+  orange squiggles of the ember line show on the ground at operational zoom; at combat zoom the volumes can look a little smooth
+  and "painted" in their lower half; the burnt crowns are bare black trunks while they still burn (the crown burn-away runs
+  ahead of the flame).
+* Recommendation: keep the procedural volumes for combat and close zoom; for operational and far zoom, a purpose-made bake
+  (step 5, Mantaflow: ragged foot, tree-crown and front loops, a top view) on the card path built here would beat both CC0 sets.
+  The CC0 cards are not good enough to ship as they are.
+
+
 ## Merge notes
 
 * `Foliage.shader`: lane **treelook** edits this shader too. All of mine is the block between
@@ -213,6 +287,10 @@ actual unit."
 
 ## Decisions
 
+* Rework: the field regenerates on a cycle of two puffs, not one (one re-formed the outline too fast); it is anchored on each
+  body's root; `MaxBodyShells` 2400 (3-5 sub-flames a body); the A/B cards share the volume's bodies and switch with
+  `-firecards` (not a PerfFlags entry: it is a test, off by default).
+
 * The fire is bodies + shells + volumes by default; every layer has its own switch (`-perf-off firebody`, `flametongue`,
   `firevolume`, `flameproc`; `-perf-off firelook` = all of the lane, the old card fire).
 * Fire bodies are analytic volumes (one ellipsoid per flame, intersected per pixel) rather than ray-marched boxes: the
@@ -256,8 +334,9 @@ actual unit."
 
 ### Visuals
 * Fire is now built in 3D: every burning tree and patch of ground burns as one lasting volume of flame that licks, surges and dies back with its fuel, instead of a swarm of quick flat sprites. It holds its shape as the camera turns.
-* Flames move at a real fire's pace: big fires roll slowly, small ones flicker faster, and a smouldering patch can flare back up.
-* Fire colour now matches real fire: deep orange, a yellow-white core only low in the flame, dark red edges, then smoke.
+* Flames move at a real fire's pace, about half as fast as before: the same tongue can be followed as it licks up, big fires roll slowly, small ones flicker faster, and a smouldering patch can flare back up.
+* Flames are no longer columns: each fire splits into several uneven tongues that lean with the wind, neck and bulge as they rise, and tear off at the tip into smoke.
+* Fire colour now matches real fire: pale yellow only low in the flame, orange through it, dark red tips, then smoke; at night it stays deep orange instead of turning pale.
 * Forest fires burn up through the trees' crowns and leave charcoal-grey trunks with ash and rust tones on grey-black ash ground; the glowing ember line shows only where the fire is still advancing.
 * Burning woods pour a dark smoke column from the flame tips, lit by the sun on every effects setting.
 * Fires light their surroundings with a slow, warm flicker, much stronger at night.

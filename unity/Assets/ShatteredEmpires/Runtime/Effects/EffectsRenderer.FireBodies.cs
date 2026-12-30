@@ -21,7 +21,7 @@ namespace SE.Runtime.Effects
     /// </summary>
     public sealed partial class EffectsRenderer
     {
-        const int MaxBodies = 480, MaxBodyShells = 1400;
+        const int MaxBodies = 480, MaxBodyShells = 2400;
 
         /// <summary>Kinds: 0 ground (low, wide: grass and litter, the front's band), 1 crown (a tree burning, from its foot up
         /// through its crown), 2 building seat, 3 smoulder, 4 hull (a burning vehicle or wreck), 5 sheet (a flame stuck to a
@@ -156,22 +156,39 @@ namespace SE.Runtime.Effects
                 r = b.Radius * .42f; seed = b.Seed + j * 13.1f;
                 return;
             }
-            if (k == 1)
+            if (k == 0) return;
+            if (PerfFlags.OffFireShape)
             {
-                // a crown or a big seat: a second, narrower and taller column off its axis, so no two outlines match
+                // the plain column: a crown or a big seat gets a second, narrower and taller column off its axis
                 float a = b.Seed * 2.1f;
                 off = new float3(math.cos(a), 0, math.sin(a)) * (b.Radius * .35f);
                 h = b.Height * 1.2f; r = b.Radius * .55f; seed = b.Seed + 31.7f;
+                return;
             }
+            // edge flames round the main one (a crown, a seat, a hull): each its own size, height, lean and phase, smaller and
+            // so quicker (1.3-1.6x the main's rate by the puffing law), heights log-normal about the mean, clamped .6-1.5x
+            float s = b.Seed + k * 7.31f;
+            float h1 = math.frac(s * .6180339f), h2 = math.frac(s * .4142136f + .3f), h3 = math.frac(s * .7320508f + .6f), h4 = math.frac(s * .2360680f + .1f);
+            float ang = b.Seed * 2.1f + k * 2.39996f + (h1 - .5f) * .8f;
+            off = new float3(math.cos(ang), 0, math.sin(ang)) * (b.Radius * (.42f + .33f * h2));
+            float g = (h1 + h3 + h4 - 1.5f) * 2f;
+            h = b.Height * math.clamp(math.exp(.33f * g) * (b.Kind == BodyHull ? .8f : .9f), .6f, 1.5f);
+            r = b.Radius * (.38f + .22f * h3);
+            seed = b.Seed + k * 13.1f;
         }
 
-        /// <summary>How many flames a body is drawn as.</summary>
+        /// <summary>How many flames a body is drawn as (at most; <see cref="DrawBodies"/> draws fewer far from the view).</summary>
         static int SubFlames(in FireBody b)
         {
             if (b.Kind == BodySheet || b.Kind == BodyFront) return 1;
             if ((b.Kind == BodyGround || b.Kind == BodySmoulder) && b.Radius > b.Height * .8f) return 3;
-            return b.Kind == BodyCrown || b.Kind == BodySeat && b.Radius > .12f ? 2 : 1;
+            if (PerfFlags.OffFireShape) return b.Kind == BodyCrown || b.Kind == BodySeat && b.Radius > .12f ? 2 : 1;
+            // a burning crown: one large body and three edge flames; a building's seat and a hull: two or three
+            return b.Kind == BodyCrown ? 4 : b.Kind == BodySeat ? (b.Radius > .1f ? 4 : 3) : b.Kind == BodyHull ? 3 : 1;
         }
+
+        /// <summary>Whether a body's sub-flame k buds the body's one clump a puff (its main flame, on the tall kinds).</summary>
+        static bool BudsClump(in FireBody b, int k) => k == 0 && (b.Kind == BodyCrown || b.Kind == BodySeat || b.Kind == BodyHull || b.Kind == BodySheet);
 
         /// <summary>The fire-puffing law at the game's scale: a flame drawn r units in radius is 2r x 12 m wide and puffs at
         /// 1.5 / sqrt(D) Hz (Xia et al.; a burning tree ~.55 Hz, a building seat ~1 Hz).</summary>
@@ -276,9 +293,10 @@ namespace SE.Runtime.Effects
             // fire hides only the flame behind it)
             // (measured: with no depth test every hidden flame pixel ran the volume; the depth test keeps early-Z)
             bodyMaterial.SetFloat(ZTestId, (float)CompareFunction.LessEqual);
+            if (fireNoise == null) fireNoise = FireNoise();
             float cullR2 = ViewDistance * ViewDistance * 2.2f + 4f;
             int n = 0;
-            for (int i = 0; i < bodyCount && n < MaxBodyShells - 2; i++)
+            for (int i = 0; i < bodyCount && n < MaxBodyShells - SubMax; i++)
             {
                 var b = bodies[i];
                 if (b.Heat < .01f) continue;
@@ -288,8 +306,9 @@ namespace SE.Runtime.Effects
                 if (cx * cx + cz * cz > cullR2) continue;
                 var root = MapSpace.W(b.Pos);
                 if (wrapNow && periodNow > 0f) root.x += periodNow * math.round((camXNow - root.x) / periodNow);
-                int subs = SubFlames(b);
-                if (n + subs > MaxBodyShells) break;
+                // sub-flames by distance: all five near the camera, three at middle range, the main one far out
+                float reach = ViewDistance + .5f * math.sqrt(cx * cx + cz * cz);
+                int subs = math.min(SubFlames(b), reach < 7f ? 5 : reach < 20f ? 3 : 1);
                 for (int k = 0; k < subs; k++)
                 {
                     SubFlame(b, k, out var off, out float r, out float h, out float seed);
@@ -303,6 +322,7 @@ namespace SE.Runtime.Effects
                         shape = new float4(ax.x, ax.z, b.Length, b.Kind == BodyFront ? 1 : 2);
                         cells = b.Kind == BodyFront ? FrontCells : 1.6f / math.max(h * .35f, .04f);
                     }
+                    if (BudsClump(b, k)) shape.w += 4;
                     bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root + off, h), Params = new float4(r, b.Heat, seed, b.Kind), Anim = new float4(a.x, a.y, SubPuff(b, r, h), cells), Shape = shape };
                 }
             }
@@ -310,7 +330,92 @@ namespace SE.Runtime.Effects
             bodyBuffer.SetData(bodyGpu, 0, 0, n);
             bodyBlock.SetBuffer(FireBodiesId, bodyBuffer);
             bodyBlock.SetFloat(FxTimeId, fxClock);
+            bodyBlock.SetTexture(FireNoiseId, fireNoise);
+            bodyBlock.SetFloat(FireShapeId, PerfFlags.OffFireShape ? 0f : 1f);
+            if (FireCards > 0 && EnsureCards())
+            {
+                // the step-3 A/B: the same flames as baked cards
+                int m = math.min(FireCards, CardSets.Length - 1);
+                bodyBlock.SetTexture(CardAtlasId, cardAtlas[m]);
+                bodyBlock.SetTexture(CardFlowId, cardFlow[m] != null ? cardFlow[m] : (Texture)Texture2D.grayTexture);
+                bodyBlock.SetVector(CardParamsId, new Vector4(CardRate[m], 1.3f, .7f, cardFlow[m] != null ? 1f : 0f));
+                Graphics.RenderMeshPrimitives(new RenderParams(cardMaterial) { worldBounds = bounds, matProps = bodyBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, cardMesh, 0, n);
+                return;
+            }
             Graphics.RenderMeshPrimitives(new RenderParams(bodyMaterial) { worldBounds = bounds, matProps = bodyBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, bodyMesh, 0, n);
+        }
+
+        /// <summary>fb/firelook, the research's step-3 A/B (not a shipped look): 0 draws the bodies as procedural volumes
+        /// (SE/FireBody), 1 as baked cards of Unity Labs' CC0 Flame03, 2 of its Flame02-temperature (SE/FireCards), on the
+        /// same bodies, sizes, lean and puff phase. Set with the command-line argument <c>-firecards N</c>.</summary>
+        public static int FireCards = ParseFireCards();
+        static int ParseFireCards()
+        {
+            var a = System.Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < a.Length; i++) if (a[i] == "-firecards" && int.TryParse(a[i + 1], out int v)) return v;
+            return 0;
+        }
+        static readonly string[] CardSets = { null, "CC0Flame03", "CC0Flame02t" };
+        // atlas frames a puff: each set played so it decorrelates as fast as the volume does at the same puff rate (measured
+        // on the sources: Flame03 at 1 source frame in 67 ms for a .78 Hz crown, Flame02-temperature 1 in 45 ms; 2 a frame)
+        static readonly float[] CardRate = { 0f, 9.6f, 14.3f };
+        static readonly int CardAtlasId = Shader.PropertyToID("_SE_CardAtlas"), CardFlowId = Shader.PropertyToID("_SE_CardFlow"), CardParamsId = Shader.PropertyToID("_SE_CardParams");
+        Material cardMaterial; Mesh cardMesh; bool cardTried;
+        readonly Texture2D[] cardAtlas = new Texture2D[3], cardFlow = new Texture2D[3];
+
+        bool EnsureCards()
+        {
+            if (!cardTried)
+            {
+                cardTried = true;
+                var sh = Resources.Load<Shader>("Shaders/FireCards");
+                if (sh != null && sh.isSupported)
+                {
+                    cardMaterial = new Material(sh) { name = "SE fire cards (A/B)" };
+                    // a strip: 2 across, 9 up, so the curved lean bends it
+                    const int rows = 9;
+                    var verts = new Vector3[2 * rows]; var uvs = new Vector2[2 * rows]; var tris = new int[(rows - 1) * 6];
+                    for (int r = 0; r < rows; r++)
+                        for (int c = 0; c < 2; c++) { verts[r * 2 + c] = new Vector3(c, r / (float)(rows - 1), 0); uvs[r * 2 + c] = new Vector2(c, r / (float)(rows - 1)); }
+                    for (int r = 0, t = 0; r < rows - 1; r++) { int v = r * 2; tris[t++] = v; tris[t++] = v + 2; tris[t++] = v + 1; tris[t++] = v + 1; tris[t++] = v + 2; tris[t++] = v + 3; }
+                    cardMesh = new Mesh { name = "SE fire card", vertices = verts, uv = uvs, triangles = tris, bounds = new Bounds(Vector3.zero, Vector3.one * 1000f) };
+                    for (int s = 1; s < CardSets.Length; s++)
+                    {
+                        cardAtlas[s] = Resources.Load<Texture2D>("Textures/" + CardSets[s] + "Atlas");
+                        cardFlow[s] = Resources.Load<Texture2D>("Textures/" + CardSets[s] + "Flow");
+                    }
+                }
+            }
+            int m = math.min(FireCards, CardSets.Length - 1);
+            return cardMaterial != null && cardAtlas[m] != null;
+        }
+
+        Texture3D fireNoise;
+        static readonly int FireNoiseId = Shader.PropertyToID("_SE_FireNoise"), FireShapeId = Shader.PropertyToID("_SE_FireShape");
+
+        /// <summary>The flame field's noise: 64^3 of tiling gradient noise, 8 lattice cells a side (one trilinear tap in
+        /// SE/FireBody instead of eight hashes), its contrast normalised (mean .5, sd .2), 256 KB.</summary>
+        static Texture3D FireNoise()
+        {
+            const int S = 64;
+            var v = new float[S * S * S];
+            var rep = new float3(8f);
+            double sum = 0, sq = 0;
+            int i = 0;
+            for (int z = 0; z < S; z++)
+                for (int y = 0; y < S; y++)
+                    for (int x = 0; x < S; x++)
+                    {
+                        float f = noise.pnoise(new float3(x, y, z) * (8f / S), rep);
+                        v[i++] = f; sum += f; sq += (double)f * f;
+                    }
+            float mean = (float)(sum / v.Length), sd = (float)math.sqrt(math.max(sq / v.Length - mean * mean, 1e-8));
+            var px = new byte[v.Length];
+            for (i = 0; i < v.Length; i++) px[i] = (byte)math.clamp(math.round((.5f + (v[i] - mean) / sd * .2f) * 255f), 0f, 255f);
+            var t = new Texture3D(S, S, S, TextureFormat.R8, false) { name = "SE fire noise", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear };
+            t.SetPixelData(px, 0);
+            t.Apply(false, true);
+            return t;
         }
 
         /// <summary>The body's bounding hull: the tongue lathe (14 sides, 12 rings) closed at its root by a cap whose centre is
@@ -409,6 +514,9 @@ namespace SE.Runtime.Effects
             bodyBuffer?.Release(); bodyBuffer = null;
             if (bodyMaterial != null) Object.Destroy(bodyMaterial);
             if (bodyMesh != null) Object.Destroy(bodyMesh);
+            if (fireNoise != null) Object.Destroy(fireNoise);
+            if (cardMaterial != null) Object.Destroy(cardMaterial);
+            if (cardMesh != null) Object.Destroy(cardMesh);
         }
     }
 }
