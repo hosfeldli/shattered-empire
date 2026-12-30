@@ -1217,6 +1217,7 @@ namespace SE.Runtime.App
         }
 
         float fireAt;
+        System.Func<int, bool> burnStands;   // fb/buildingfire: a burned building still in the store (SweepBurnRecords)
         float constructionFxAt;   // fb/construct: the next building-completion burst allowed
         void PresentEvents()
         {
@@ -1688,6 +1689,8 @@ namespace SE.Runtime.App
                         fx.Smoke(sp, atmosphere.WindMap, s.Steam, s.Size);
                     }
                 }
+                // fb/buildingfire: a building burned to the ground (the server's 'bkill', no 'bhit') comes down (EffectsRenderer.BurnSurface.cs)
+                fx.SweepBurnRecords(burnStands ??= id => session.Structures.Buildings.ContainsKey(id));
                 for (int wi = 0; wi < warzone.BurningWrecks.Count; wi++)   // fb/battlefx: fuel fires and an oily column (Plumes.cs); fb/buildingfire: from its own heading and type
                 {
                     var p = warzone.BurningWrecks[wi];

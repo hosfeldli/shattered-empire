@@ -1768,7 +1768,9 @@ namespace SE.Runtime.App
                 }
                 // the collapse: the burning facility held at 15 % (the server raises a new one after each fall) watched until
                 // it comes down, from 5 s before the fall to 10 s after at 30 a second (the sheet is cut from it at 8), then
-                // an orbit of the rubble fire; framed on the building's own position, cached before it falls
+                // an orbit of the rubble fire and stills of the rubble 30, 70 and 120 s after the fall (the fire dying to a
+                // smoulder: the wait runs ten times fast, no shots taken in it); framed on the building's own position, cached
+                // before it falls. (A new one rises every ~204 s of real time: the search waits up to 220 s.)
                 IEnumerator Collapse(string tod)
                 {
                     int cyc = Id("cycle"); var home0 = P(fbStage?["home"]);
@@ -1785,16 +1787,16 @@ namespace SE.Runtime.App
                         return best;
                     }
                     float w0 = Time.realtimeSinceStartup; int dId = -1; var dp = home0;
-                    while (dId < 0 && Time.realtimeSinceStartup - w0 < 150f) { dId = Doomed(out dp); if (dId < 0) { Cam(home0, 6f, 200f, -1f); yield return null; } }
-                    if (dId < 0) { Debug.Log("FB-SHOTS bldfire collapse " + tod + ": no doomed building in 150 s"); yield break; }
+                    while (dId < 0 && Time.realtimeSinceStartup - w0 < 220f) { dId = Doomed(out dp); if (dId < 0) { Cam(home0, 6f, 200f, -1f); yield return null; } }
+                    if (dId < 0) { Debug.Log("FB-SHOTS bldfire collapse " + tod + ": no doomed building in 220 s"); yield break; }
                     // keep it in view (its flames only form near the view) until 5 s from the fall (1.2 % a second)
-                    while (Standing(dId) && Time.realtimeSinceStartup - w0 < 240f && session.Structures.Buildings.TryGetValue(dId, out var db) && db.Hp > 6)
+                    while (Standing(dId) && Time.realtimeSinceStartup - w0 < 300f && session.Structures.Buildings.TryGetValue(dId, out var db) && db.Hp > 6)
                     { if (db.HasPosition) dp = new Vector3(db.X, 0, db.Z); Cam(dp, 2.5f, 200f, 30f); yield return null; }
                     Time.captureFramerate = 60;
-                    int f = 0, fell = -1;
+                    int f = 0, fell = -1; float fellT = -1f;
                     while (f < 600 && (fell < 0 || f - fell < 300))
                     {
-                        if (fell < 0 && !Standing(dId)) fell = f;
+                        if (fell < 0 && !Standing(dId)) { fell = f; fellT = Time.time; }
                         // (rework9: the lot showed a flat-black building half the time) what stands there and its burn record
                         if (f % 30 == 0)
                             foreach (var pkv in session.Structures.Buildings)
@@ -1809,6 +1811,14 @@ namespace SE.Runtime.App
                     Time.captureFramerate = 0;
                     Debug.Log("FB-SHOTS bldfire collapse " + tod + " " + f + " frames, fell at " + fell + " (" + (Time.realtimeSinceStartup - w0).ToString("0") + " s)");
                     yield return Clip("bf_orbit_collapse_" + tod + "_", dp, 2.5f, 200f, 30f, 120, 30, .75f);
+                    if (fellT < 0f) yield break;
+                    foreach (int age in new[] { 30, 70, 120 })
+                    {
+                        Time.captureFramerate = 10;
+                        while (Time.time - fellT < age) { Cam(dp, 2.5f, 200f, 30f); yield return null; }
+                        Time.captureFramerate = 0;
+                        Cam(dp, 2.5f, 200f, 30f); yield return Shot("bf_rubble_" + tod + "_" + age.ToString("000"));
+                    }
                 }
                 IEnumerator Lapse(string tag, Vector3 at, float dist, float yaw, float pitch)
                 {

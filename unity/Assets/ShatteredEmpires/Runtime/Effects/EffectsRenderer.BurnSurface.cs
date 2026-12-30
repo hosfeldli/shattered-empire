@@ -256,7 +256,7 @@ namespace SE.Runtime.Effects
                 burnC[k] = BreachGpu(r.Collapsed ? default : r.Breach, shift);
                 burnD[k] = BreachGpu(r.Collapsed ? default : r.Breach2, shift);
                 // the soot over each opening the fire has burned out of (the origin's darkest)
-                int burnt = r.Soot < .02f || r.Blind ? 0 : math.min(r.Order.Length, (int)math.ceil(r.MaxShare * r.Order.Length));
+                int burnt = r.Soot < .02f || r.Blind || r.Collapsed ? 0 : math.min(r.Order.Length, (int)math.ceil(r.MaxShare * r.Order.Length));
                 for (int j = 0; j < burnt && soot < MaxSoot; j++)
                 {
                     var o = r.Openings[r.Order[j]];
@@ -334,7 +334,7 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < bldBurnCount; i++)
             {
                 ref var b = ref bldBurns[i];
-                if (b.Collapsed || markClock - b.Seen > 3f) continue;
+                if (b.Collapsed || markClock - b.Seen > 3f || collapseOnly >= 0 && b.Id != collapseOnly) continue;
                 float dx = b.P.x - g.x, dz = b.P.z - g.z;
                 if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
                 if (dx * dx + dz * dz > (r * 1.6f + .1f) * (r * 1.6f + .1f)) continue;
@@ -362,6 +362,39 @@ namespace SE.Runtime.Effects
                 Plume(new float3(g.x, b.Ground + top * .5f, g.z), .6f, PlumeOil, 1f);
                 return;
             }
+        }
+
+        int collapseOnly = -1;
+
+        /// <summary>fb/buildingfire (rework12: a building burned to the ground, the server's 'bkill' with no 'bhit', never came
+        /// down: its lit rooms, soot and window flames hung in a grid over the empty plot for minutes). Once a fire tick (GameBootstrap),
+        /// each burning record whose building has left the store comes down: if it burned in the last 3 s, a collapse (BuildingCollapse:
+        /// the dust, the burst out of the fall, then the rubble fire), its own flames going with it; else the record just goes.</summary>
+        public void SweepBurnRecords(System.Func<int, bool> stands)
+        {
+            for (int i = 0; i < bldBurnCount; i++)
+            {
+                ref var b = ref bldBurns[i];
+                if (b.Collapsed || stands(b.Id)) continue;
+                if (markClock - b.Seen <= 3f)
+                {
+                    DouseBuildingFlames(b.Id);
+                    collapseOnly = b.Id;   // (BurnCollapse took the first burning record in reach: a burning neighbour could fall instead)
+                    BuildingCollapse(new float3(b.P.x, b.Ground, b.P.z), b.Radius);
+                    collapseOnly = -1;
+                    if (bldBurns[i].Collapsed) continue;
+                }
+                bldBurns[i] = bldBurns[--bldBurnCount]; i--;
+            }
+        }
+
+        /// <summary>A building gone: its window, roof and edge flames (its tag + 0-219, BuildingFire.cs) die with it in a couple of
+        /// seconds, small, under the collapse's dust; unfed they faded over ~15 s, hanging in the air.</summary>
+        void DouseBuildingFlames(int id)
+        {
+            int tag = 0x30000000 ^ (id * 256);
+            for (int k = 0; k < 220; k++)
+                if (bodyIndex.TryGetValue(tag + k, out int i)) { bodies[i].Heat = math.min(bodies[i].Heat, .04f); bodies[i].Seen = markClock - 10f; }
         }
 
         /// <summary>fb/buildingfire rework (the research report's collapse row: a one-off build-up and dissipation, then a rubble

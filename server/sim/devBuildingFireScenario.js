@@ -50,7 +50,9 @@ export function stageBuildingFire(game) {
   const doomRamp = (from) => (t) => t < from ? .145 : t < from + 14 ? Math.max(.005, .145 - (t - from) * (.14 / 14)) : 'fall';
   take('doomed', doomRamp(doomAfter));
   // the next collapse: raised doomGap after the last fell, held at 14.5 % for doomHold, then brought down the same way
-  const doomGap = 60, doomHold = 20, doomType = roles.doomed?.type || 'barracks';
+  // (rework12: at 60 s the next one rose on the plot while the capture still filmed the rubble; the capture takes about 140 s
+  // of real time over a fall, its rubble and their stills)
+  const doomGap = 170, doomHold = 20, doomType = roles.doomed?.type || 'barracks';
   let doomId = roles.doomed?.id ?? null, doomAt = doomAfter, fellAt = null;
   // open dry ground about five units out from the headquarters for the vehicles
   const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && !game.buildingAtTile?.(t); };
