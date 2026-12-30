@@ -486,7 +486,7 @@ def leaf_shell(m, r, sp, puffs, lo, ground=False):
             a = float(next(it))
             if ground: a *= .50 + .50 * min(1., max(0., p[1]) / (top * .35))
             w = h * .020 + hue[bo] * .022; val = .90 + .022 * v + .018 * hue[bo]
-            return c8((val * (.955 + w), val, val * (.94 - w * 1.2)), .04 + .96 * a)
+            return c8((val * (.955 + w) * sp.get('warm', 1.), val * sp.get('green', 1.), val * (.94 - w * 1.2)), .04 + .96 * a)
         spray_card(m, cell, root, twig, face, size, flip, normal_of, colour_of, lo, sp['arch'], sp['droop'])
     return blobs
 
@@ -533,11 +533,11 @@ def bush(name, sp, seed, lo=False):
 BARK = (.62, .56, .48)
 # tiers: (masses, ring radius, height, mass radius, height jitter), the crown from the top down
 OAK4 = dict(trunk_h=.17, trunk_r=.031, flare=.55, lean=.030, env_c=(0, .47, 0), env_r=(.40, .29, .38), env_ymin=.20, attractors=420, step=.030,
-            influence=.21, kill=.052, trop=.0, seed_limbs=6, seed_el=(.12, .55), seed_len=.22, seed_drop=.6, shell=.42, grow_from=.65, min_bark=.25,
+            influence=.21, kill=.052, trop=.0, seed_limbs=6, seed_el=(.12, .55), seed_len=.22, seed_drop=.6, shell=.42, grow_from=.65, min_bark=.38,
             tiers=[(1, .02, .635, .200, .01), (1, .0, .46, .20, .0), (5, .175, .560, .158, .025), (7, .268, .410, .145, .035), (5, .228, .290, .112, .02)], uneven=.10, squash=.82,
-            bark=BARK, cards=210, over=3.6, under=.45, size=(.135, .180), cells=['oak'], up=.55, scatter=.24, hang=.30, sink=.30, back=1.05, arch=.20, droop=.30,
+            bark=BARK, cards=196, over=3.9, under=.45, size=(.135, .180), cells=['oak'], up=.55, scatter=.24, hang=.30, sink=.30, back=1.05, arch=.20, droop=.30,
             blob=.92, opacity=.80, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.30, lo_size=1.55, heart=1)
-BUSH4 = dict(stems=6, lean=0., bark=(.54, .47, .39), tiers=[(1, .03, .42, .21, .03), (1, .0, .24, .24, .0), (4, .235, .345, .180, .06), (7, .345, .165, .160, .045)], uneven=.16, squash=.92, heart=1, cards=124, shoots=10, top=-.30, over=3.2, under=.45,
+BUSH4 = dict(stems=6, lean=0., bark=(.54, .47, .39), tiers=[(1, .03, .42, .21, .03), (1, .0, .24, .24, .0), (4, .235, .345, .180, .06), (7, .345, .165, .160, .045)], uneven=.16, squash=.92, heart=1, cards=108, shoots=8, top=-.30, warm=1.05, green=.96, over=3.2, under=.45,
              size=(.20, .28), cells=['hazel'], up=.42, scatter=.40, hang=.22, sink=.35, back=1.05, arch=.22, droop=.30,
              blob=.92, opacity=.75, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.36, lo_size=1.50)
 

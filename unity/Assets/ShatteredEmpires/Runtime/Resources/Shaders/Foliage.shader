@@ -129,8 +129,8 @@ Shader "SE/Foliage"
         // woods lie darker than the meadow they stand in, the more so from afar, where the gaps between the leaves are no longer drawn
         half SE_SprayTone(float3 positionWS, half ao)
         {
-            half far = (half)smoothstep(2.5, 20.0, distance(_WorldSpaceCameraPos, positionWS));
-            return lerp((half)_TPAmbHigh.w, (half)_TPAmbLow.w, far) * lerp(lerp(.85h, .50h, far), 1.0h, ao);
+            half far = (half)smoothstep(1.5, 14.0, distance(_WorldSpaceCameraPos, positionWS));
+            return lerp((half)_TPAmbHigh.w, (half)_TPAmbLow.w, far) * lerp(lerp(.80h, .40h, far), 1.0h, ao);
         }
         half SE_SprayDiffuse(half nl, half ao) { return saturate((nl + (half)_TPLight.x) / (1.0h + (half)_TPLight.x)) * lerp((half)_TPLight.y, 1.0h, ao); }
         // sky light on a leaf, and the sunlit ground's light on the undersides (nc: the crown's own normal)
