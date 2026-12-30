@@ -42,24 +42,28 @@ export function stageInfantry(game) {
   const stand = (p) => game.nav.canStand(p.x, p.z, ACTION_UNITS.mech_infantry);
   const at = (c, d, along, side = 0) => ({ x: wrapX(c.x + d.x * along - d.z * side), z: c.z + d.z * along + d.x * side });
   const ok = (p) => open(tileAt(p.x, p.z)) && stand(p);
+  // trees: the client scatters them on open ground beside a wood, so the row keeps 3 (else 2) from any forest hex (and likes open country)
+  const forest = []; for (let t = 0; t < w.terr.length; t++) if (w.terr[t] === T.FOREST) forest.push(centerOf(t));
+  const woods = (p, r) => { let n = 0; for (const q of forest) if (Math.abs(dxBetween(p.x, q.x)) < r && Math.abs(q.z - p.z) < r && distance(p, q) < r) n++; return n; };
   // of the places round `near` (36 headings, out to maxR) whose points are all open ground, the levellest (grass first)
-  const levellest = (near, maxR, pointsOf, heading) => {
+  const levellest = (near, maxR, pointsOf, heading, clear = 0) => {
     let best = null, bestScore = Infinity;
     for (let a = 0; a < 36; a++) for (let r = 0; r <= maxR; r += 1) {
       const ang = a / 36 * Math.PI * 2, d = heading || { x: Math.cos(ang), z: Math.sin(ang) };
       const c = { x: wrapX(near.x + Math.cos(ang) * r), z: near.z + Math.sin(ang) * r };
       const pts = pointsOf(c, d);
       if (!pts.every(ok)) continue;
+      if (clear && pts.some((p) => woods(p, clear))) continue;
       const e = pts.map((p) => elevAt(p.x, p.z));
       const grass = pts.filter((p) => w.terr[tileAt(p.x, p.z)] === T.GRASS).length / pts.length;
-      const score = Math.max(...e) - Math.min(...e) + r * .01 + (1 - grass) * .3;
+      const score = Math.max(...e) - Math.min(...e) + r * .01 + (1 - grass) * .3 + (clear ? woods(c, 4) * .02 : 0);
       if (score < bestScore) { bestScore = score; best = { c, d }; }
     }
     return best;
   };
   // the row (each squad with .4 of open ground round it, the walk squad's whole leg), then the lane beside it on the same heading
   const rowPoints = (c, d) => [...ROW, ROW[2] + 1.2].flatMap((s) => [-.4, 0, .4].flatMap((a) => [at(c, d, a, s - .4), at(c, d, a, s), at(c, d, a, s + .4)]));
-  const rowSpot = levellest(home, 30, rowPoints), best = rowSpot || { c: { x: wrapX(home.x + 6), z: home.z }, d: { x: 1, z: 0 } };
+  const rowSpot = levellest(home, 30, rowPoints, null, 3) || levellest(home, 30, rowPoints, null, 2) || levellest(home, 30, rowPoints), best = rowSpot || { c: { x: wrapX(home.x + 6), z: home.z }, d: { x: 1, z: 0 } };
   const { c, d } = best;
   const lanePoints = (lc) => LANE.flatMap((l) => [-1.6, -.8, 0, .8, 1.6].map((s) => at(lc, d, l.along - LANE[1].along, s)));
   const laneSpot = levellest(at(c, d, LANE[1].along, 0), 8, lanePoints, d);
