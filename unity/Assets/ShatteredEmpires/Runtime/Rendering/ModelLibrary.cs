@@ -66,7 +66,15 @@ namespace SE.Runtime.Rendering
             TextAsset asset = null;
             // fb/broadleaf (2026-12-29): oaks, broadleaves, poplars, birches and bushes on a branch skeleton (F3_<name>, the same
             // build_foliage2.py) unless -perf-off broadleaf; a name with no F3 model (the fir, the ferns, grass) keeps its F2 model
-            if (!PerfFlags.OffFoliage2 && !PerfFlags.OffBroadleaf && (name.StartsWith("Tree", StringComparison.Ordinal) || name.StartsWith("Shrub", StringComparison.Ordinal)))
+            bool plant = !PerfFlags.OffFoliage2 && !PerfFlags.OffBroadleaf && (name.StartsWith("Tree", StringComparison.Ordinal) || name.StartsWith("Shrub", StringComparison.Ordinal));
+            // fb/treepass (2026-12-30): the fourth generation on the leaf sprays (tools/blender/build_trees4.py, F4_<name>) unless
+            // -perf-off treepass; a name with no F4 model keeps its F3 or F2 one
+            if (plant && !PerfFlags.OffTreePass)
+            {
+                if (FoliageSprays.DevModel("F4_" + name) is byte[] dev) { try { return cache[name] = Decode(dev, name); } catch (Exception e) { Debug.LogWarning("Shattered Empires: dev model " + name + ": " + e.Message); } }
+                asset = Resources.Load<TextAsset>("Models/F4_" + name);
+            }
+            if (asset == null && plant)
                 asset = Resources.Load<TextAsset>("Models/F3_" + name);
             if (asset == null && !PerfFlags.OffFoliage2 && (name.StartsWith("Tree", StringComparison.Ordinal) || name.StartsWith("Shrub", StringComparison.Ordinal) || name.StartsWith("Grass", StringComparison.Ordinal)))
                 asset = Resources.Load<TextAsset>("Models/F2_" + name);
