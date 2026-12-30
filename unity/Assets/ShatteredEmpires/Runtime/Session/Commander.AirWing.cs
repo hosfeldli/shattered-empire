@@ -257,6 +257,9 @@ namespace SE.Runtime.Session
         /// <summary>How far a tile sits above the ground under it (the decal shader also pulls it toward the eye).</summary>
         const float RunLift = .025f;
         const int RunMaxTiles = 24;
+        /// <summary>The chevrons' colour at full night: the order colour lifted toward a pale salmon, as the lit decal darkens with the land.</summary>
+        static readonly float3 RunNightRgb = new float3(1f, .7f, .6f);
+        static readonly int RunUnitNightId = Shader.PropertyToID("_SE_UnitNight");   // Atmosphere: x is how much it is night
         // per-stretch scratch (no allocation per frame): heights at each tile edge (centre, left and right edge of the band),
         // and per tile the slope across it and how far the ground bulges over its chord
         readonly float[] runC = new float[RunMaxTiles + 1], runL = new float[RunMaxTiles + 1], runR = new float[RunMaxTiles + 1];
@@ -285,10 +288,13 @@ namespace SE.Runtime.Session
             if (SE.Runtime.PerfFlags.OffBombChevron || BombLanes() == null) { BombRunDashes(hv, av, nearX, color, lineW); return; }
             float h = (hv % 10000) / 1000f;
             bool open = hv >= 10000;   // on the run with the bay open: the stick is falling
-            var f = new RunFrame { X = g.NearX(av / 8192 / 10f, nearX), Z = (av % 8192) / 10f, Fx = Mathf.Sin(h), Fz = Mathf.Cos(h), Rgb = color.xyz };
+            // at night the lit decal darkens with the land: lift the colour toward a pale salmon and a little stronger, so the run
+            // reads as well as the order lines over it (which units' moonlit lift brightens)
+            float night = Mathf.Clamp01(Shader.GetGlobalVector(RunUnitNightId).x);
+            var f = new RunFrame { X = g.NearX(av / 8192 / 10f, nearX), Z = (av % 8192) / 10f, Fx = Mathf.Sin(h), Fz = Mathf.Cos(h), Rgb = math.lerp(color.xyz, RunNightRgb, .55f * night) };
             float first = -(StickBombs - 1) * .5f * StickSpacing, last = -first, release = first - StickLead;
             // a little stronger from far out, where the run is small on screen (the texture's mips keep the strokes bold too)
-            float a = color.w * RunStrength * Mathf.Lerp(1f, 1.35f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(14f, 45f, cam.Distance)));
+            float a = color.w * RunStrength * (1f + .2f * night) * Mathf.Lerp(1f, 1.5f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(14f, 45f, cam.Distance)));
             // the glint: a soft wave down the whole run, from short of the line-up point to past the egress
             f.Glint = Mathf.Lerp(-StickLineUp - 1.5f, last + StickRadius + 4f, Mathf.Repeat(time / 2.4f, 1f));
             // the approach: from where it lines up to the release point, chevrons evenly spaced (the first tile starts where a whole
@@ -384,7 +390,9 @@ namespace SE.Runtime.Session
         static Texture2D RunLaneTexture()
         {
             const int S = 256;
-            const float Edge = .018f, Bright = .05f, Trail = .34f;   // in tile lengths, square to the leading edge
+            // in tile lengths, square to the leading edge; Body is the opacity just behind the bright lip (blending is in linear
+            // light, where .45 already looks about two thirds as strong as the lip, so the fade behind it is eased in by a square)
+            const float Edge = .018f, Bright = .045f, Trail = .36f, Body = .45f;
             var t = new Texture2D(S, S, TextureFormat.RGBA32, true)
             { name = "SE bomb run chevron", wrapModeU = TextureWrapMode.Clamp, wrapModeV = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
             var px = new Color32[S * S];
@@ -398,8 +406,11 @@ namespace SE.Runtime.Session
                     float behind = (lead - v) / Mathf.Sqrt(1f + slope * slope);   // tile lengths behind the edge, square to it
                     float a;
                     if (behind < 0f) a = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(1f + behind / Edge));   // ahead of the edge: crisp
-                    else a = Mathf.Lerp(1f, .7f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((behind - Bright * .3f) / Bright)))
-                        * Mathf.Pow(Mathf.Clamp01(1f - behind / Trail), 1.5f);   // the bright lip, then the soft fade behind it
+                    else
+                    {
+                        float fade = Mathf.Clamp01(1f - behind / Trail);
+                        a = Mathf.Lerp(1f, Body, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((behind - Bright * .35f) / Bright))) * fade * fade;   // the bright lip, then the soft fade behind it
+                    }
                     a *= 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((au - .26f) / .24f));   // the arms fade toward their ends
                     a *= Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(v / .05f));   // never cut by the tile's back edge
                     px[y * S + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * Mathf.Clamp01(a)));
