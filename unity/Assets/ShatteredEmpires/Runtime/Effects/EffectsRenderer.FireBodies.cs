@@ -227,10 +227,14 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>The heat follows the fuel slowly (up over ~2 s, down over ~8 s once nothing renews it); the tips smoke.</summary>
+        // the fire's frame cost by part, for the profiler and the hand-back's cost check (perf3.cs reads them by name)
+        static readonly Unity.Profiling.ProfilerMarker PmBodies = new Unity.Profiling.ProfilerMarker("SE.Fire.Bodies"), PmForest = new Unity.Profiling.ProfilerMarker("SE.Fire.Forest"),
+            PmSplat = new Unity.Profiling.ProfilerMarker("SE.Fire.Splat"), PmDraw = new Unity.Profiling.ProfilerMarker("SE.Fire.Draw");
         void TickBodies(float dt)
         {
             TickFireField(dt);   // checkpoint 2b: the fire's arrival field, its front markers and its window (FireFront.cs)
             if (dt <= 0f) return;
+            using var pm = PmBodies.Auto();
             bodyLow = -1; bodyLowValue = float.MaxValue;
             for (int i = 0; i < bodyCount; i++)
             {
@@ -277,6 +281,7 @@ namespace SE.Runtime.Effects
 
         void DrawBodies(Bounds bounds)
         {
+            using var pm = PmDraw.Auto();
             if (bodyCount == 0) return;
             if (!bodyTried)
             {
@@ -444,6 +449,7 @@ namespace SE.Runtime.Effects
         /// <summary>Building and hull bodies' light into the fire light map (a burning hex lights it itself), pulsing with them.</summary>
         void SplatBodies(float minX, float minZ, float texel)
         {
+            using var pm = PmSplat.Auto();
             for (int i = 0; i < bodyCount; i++)
             {
                 var b = bodies[i];
@@ -470,6 +476,8 @@ namespace SE.Runtime.Effects
             float k0 = front ? 1f : .65f;
             if (ViewDistance > FarFireDistance)
             {
+                // checkpoint 2b: far out too the front's markers carry the flames (FireFront.cs), never a flame per hex
+                if (FieldOn && field.Any) return 1;
                 float far = math.saturate((ViewDistance - FarFireDistance) / 60f);
                 KeepFlame(tile * 8 + 7, BodyGround, new float3(p.x + (front ? fireOut[i].x * .2f : 0f), p.y, p.z + (front ? fireOut[i].y * .2f : 0f)),
                     .5f, (front ? .55f : .3f) * (.6f + .4f * level) * (1f + .4f * far), math.saturate(level * k0 + .15f));
@@ -523,6 +531,7 @@ namespace SE.Runtime.Effects
         /// </summary>
         int FrontBodies(int i, float3 p, float level, bool close)
         {
+            using var pm = PmForest.Auto();
             int tile = fireTile[i], edges = fireEdges[i], fuel = fireFuel[i];
             float c = HexChar != null ? HexChar(tile) : .3f;
             int spent = 1;
@@ -602,7 +611,17 @@ namespace SE.Runtime.Effects
                 float gy = GroundAt != null ? GroundAt(t.x, t.y) : p.y;
                 // seated in the crown (a fifth of the way up the tree), its tongues among the leaves and licking a little
                 // above them (taller, they hovered over the crown as a fireball)
-                KeepFlame(tile * 8 + slot, BodyCrown, new float3(t.x, gy + h * .2f, t.y), math.clamp(cr * .85f, .07f, .36f), h * (.62f + .25f * ht), math.saturate((.35f + .65f * level) * win));
+                float lvC = math.saturate((.35f + .65f * level) * win);
+                if (fieldOn)
+                {
+                    // checkpoint 2b (the coordinator: "the round orange blobs under the oaks' crowns are the old volumes; give the
+                    // crowns the baked look too, seated in the leaves"): at every zoom the crowns burn (out to FarFireDistance), a
+                    // baked strip standing in the crown, its foot a third of the way up the tree among the leaves, turned to the
+                    // camera (no switch to the old volumes when zooming out)
+                    var root = new float3(t.x, gy + h * .32f, t.y);
+                    KeepFront(CrownStripKey(tile, slot), root, new float3(crownTan.x, 0, crownTan.y), math.clamp(cr * 1.05f, .1f, .45f), h * (.55f + .2f * ht), lvC, root.y, root.y);
+                }
+                else KeepFlame(tile * 8 + slot, BodyCrown, new float3(t.x, gy + h * .2f, t.y), math.clamp(cr * .85f, .07f, .36f), h * (.62f + .25f * ht), lvC);
                 slot++;
             }
             // behind the edge: a smoulder here and there
@@ -611,6 +630,7 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>Front segment keys: their own range, clear of the crown and smoulder keys (tile * 8 + k) and the others.</summary>
+        static int CrownStripKey(int tile, int slot) => unchecked((int)0x58000000 + tile * 8 + slot);
         static int FrontKey(int tile, int d, int s) => unchecked((int)0x50000000 + tile * 12 + d * 2 + s);
 
         /// <summary>Sparks and shimmer over a burning hex near the view; returns the particles spent (1 for the hex itself).</summary>

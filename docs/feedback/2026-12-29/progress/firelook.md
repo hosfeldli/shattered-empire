@@ -6,7 +6,7 @@ User: "I'm just tired of fire and trees looking so poor, they should look much b
 infantry that are on fire when they die".
 
 Every new piece has a `-perf-off` switch (PerfFlags block "fb/firelook", all of them at once with `-perf-off firelook`):
-`firegrade flameflow firesmoke6 burnfront crownburn firelightmap burnstages firefar burndeath flamespread flameproc flametongue firevolume firebody`.
+`firegrade flameflow firesmoke6 burnfront crownburn firelightmap burnstages firefar burndeath flamespread flameproc flametongue firevolume firebody firesheet fireshape firestrip firefield`.
 
 ## Items
 
@@ -19,7 +19,7 @@ Every new piece has a `-perf-off` switch (PerfFlags block "fb/firelook", all of 
 | 5 | Crown burn-away dissolve with a glowing rim; charred trunks with ember speckles | done | `Foliage.shader`: separate block `fb/firelook crown burn: begin … end` (two functions) + 5 marked hook lines |
 | 6 | Fire light map (128² top-down splat of every fire, sampled by terrain, buildings, units, trees), freeing the fx lights | done | `EffectsRenderer.FireLightMap.cs` (new), `SECommon.hlsl` `SE_FireLight` (called in `SE_Shade`), `Foliage.shader` one line, `Lights.cs` skips the fire candidates while it is live |
 | 7 | Building burn stages; vehicle fires that read | done | `EffectsRenderer.BuildingFire.cs` (new), `EffectsRenderer.VehFx.cs` (`VehicleBurn`), `GameBootstrap.cs` one line |
-| 8 | Far zoom: one flame card per hex, oversized wind-blown stretched embers; heat haze checked | done | `EffectsRenderer.FireFar.cs` (new), `Wildfire.cs` one line |
+| 8 | Far zoom: oversized wind-blown stretched embers, heat haze checked; the forest fire's flames far out now come from the arrival field's markers (checkpoint 2b), never one per hex | done | `EffectsRenderer.FireFar.cs` (new), `Wildfire.cs` one line |
 | + | Burning death for infantry | done | server `actionCombat.js` (`deathVariant`: flame weapons → `DV.BURN`), `military.js` (fire kills carry `dv: 2`); client `UnitRenderer.BurnDeath.cs` (new), `UnitRenderer.Casualties.cs` (marked hooks), `EffectsRenderer.BurningMan.cs` (new), `GameBootstrap.cs` one line |
 | + | Flamethrowers spaced out, jets only from the man and along his facing (coordinator, from the user) | done | `UnitRenderer.cs` (`FlameMan`, the flamer men face their target, wands registered at the far zoom too), `GameBootstrap.Horde.cs` `Flamer()`, `CityRenderer.FlameAim.cs` (new: `TryMuzzleAsDrawn`) |
 | + | Procedural flames by default (coordinator, from the user: "is there any way to use the shader implementation?") | done | `Billboard.shader` block `fb/firelook procedural flame: begin … end` (`SE_ProcFlame`), the flame branch's `procFlame` lines, the ribbon's `procFlame` block, the final `outRgb`; `EffectsRenderer.FlameAtlas.cs` (`_SE_FlameProc`); `PerfFlags` `flameproc` |
@@ -39,8 +39,10 @@ InstancedLit's building burn block. The flame API they spawn through is unchange
 ## The flame redesign: how fire is built now
 
 The user: the fire "still looks like flat sprites"; "fires don't die they surge and smoulder ... the same flame licks and
-grows"; then the lead's nine changes from a comparison with real fire photographs. The fire is now built from three layers
-(close and middle zoom), with cards only far out:
+grows"; then the lead's nine changes from a comparison with real fire photographs. **Since checkpoint 2 (`aa80f02f`) and 2b the
+forest fire is drawn differently**: its front and its torching crowns are baked flame strips (`FireStrip.shader`, a Mantaflow
+line fire seen from the game's pitch) on the arrival field's markers (below); the layers here remain for smoulder, hulls and
+seats, napalm and burning men, and the `-perf-off firefield` path. The layers:
 
 * **Persistent fire bodies** (`EffectsRenderer.FireBodies.cs`, `FireBody.shader`): every burning tree, front cell,
   smouldering patch, building seat and hull is ONE long-lived flame kept alive by its fuel (`KeepFlame`, keyed per
@@ -53,7 +55,8 @@ grows"; then the lead's nine changes from a comparison with real fire photograph
   (napalm, the flamer's landing fire, burning men, small fires) becomes an instanced teardrop shell at close and middle zoom.
 * **Raymarched volumes** (`EffectsRenderer.FireVolumes.cs`, `FireVolume.shader`): high tier only, at most 8 nearest, for
   big fires near the camera (a gutted building).
-* Far out (`FireFar.cs`): per-hex bodies; cards only where bodies are off.
+* Far out (`FireFar.cs`): with the arrival field on, the forest fire's markers carry its flames (no flame per hex); per-hex
+  bodies only with `-perf-off firefield`, cards only where bodies are off.
 
 ### The nine changes (what changed for each)
 
@@ -256,8 +259,62 @@ look as if they float; crown flames are blobs; the flames are smooth and "painte
 are salmon-orange; the ember line's orange squiggles still show at combat zoom; the burnt wood is a field of black pine
 spikes; a smoke blanket greys out the burnt area at operational zoom.
 
+## Checkpoint 2b: the arrival field (2026-12-30)
+
+The user's verdict on the strip fire: the flames look very good, but the fire "jolts between hexes and is clearly just the
+outline of the hex". The cause: two strips on every burning hex's open edges, so the line teleported a hex every 20-35 s and
+the ground line, char and ash followed hexes too. Now the client draws the fire from one smooth ARRIVAL FIELD; the server's
+spread stays per hex.
+
+* **The field** (`FireField.cs`, plain C#): a sparse raster of 1/8-unit cells in 32x32 chunks. Each cell ahead of the front has
+  an arrival time from a fast-marching (eikonal) step off its burnt neighbours, at a speed varied by three octaves of noise
+  (fingers and bays) and by the wind (as wildfire.js: x (1 + 1.5 wind cos), floored .35), with unburnt islands where the noise
+  is low; and a clock that runs at 1 in ground the server has lit, slows to 3 % where the ground is not lit and catches up
+  (to 2.6x, from 6 s after the hex lit) in a hex lit long ago. "Lit" is a smooth blend, not the hex: the seven nearest hexes' lit states blended with a
+  compact kernel (1 - d^2/4)^3 (it reaches 2 units, so those seven are all that touch a hex and the blend is continuous),
+  read at a point warped by noise at three scales, and the front waits where it falls below a level that noise varies
+  along the line at two scales (.4-.66, about .35 unit of play). A lone lit hex waits on a circle (r .55-.8), a row's zigzag
+  becomes a meandering curve: no hex side or corner survives (a warp of the hexes' own edges, the first try, only bent
+  them; the 4x time-lapse still showed them). Joining mid-fire uses the same blend for its past. So the front creeps at
+  the server's pace, waits short of an unlit hex, never jumps and never retreats. A newly lit hex with no front near it
+  starts a zero-size lobe at a jittered point; joining a fire under way invents its past (no burst).
+* **Heat**: per front cell from the blaze of the hex behind (.55-1), x.72 while it waits for a hex with trees, 0 while it
+  waits for one without (a front with nothing to burn dies down over ~3 s; rain putting the hex out does the same).
+* **Front markers** (`FireMarkers.cs`): up to 400 points riding the field's zero contour, each one strip with a persistent
+  identity (seed and frame offset for life): projected onto the contour every frame and gliding there at most .4 unit/s;
+  ten times a second the crowded give way (the younger fades over ~1 s) and stretched gaps fill (fading in), through a
+  spatial hash. Each strip's two ends walk along the contour from the marker (two steps, each laid back on the line) and stop
+  short where it turns hard (a finger's tip, a bay closing), so strips bend with the line, overlap by a third and never
+  stick off it as a lone tongue; a marker off the line (fading where two fronts met) keeps a straight strip. Spacing
+  .55 close in, 1.5/2.5/4x from higher up, wider again while the markers crowd the bodies' budget.
+* **The field window** (`EffectsRenderer.FireFront.cs`): 256x256 RGBA-half texels round the view (contour: seconds to the
+  front clamped to +-5; heat; age), a cell apart close in and 2/4/8 cells apart from higher up, so every zoom reads the same
+  front. Terrain.shader, GrassField.compute and the trees' char read it: `SE_FireFieldSmooth` (a quadratic B-spline over 3x3
+  texels on the time itself, a little per-pixel warp) makes the burn's edge, bays and islands curves, never the cells' steps;
+  it is read only within .6 unit of the line (deep in the black and far ahead the four-tap bilinear gives the same picture).
+* **The ground**: black right behind the flames, a glowing bed of embers at their foot only, coals dying over seconds, a
+  narrow uneven yellow-brown singed rim ahead (.06-.26), a scorched brown half-burnt rim, fresh char ageing to ash over
+  minutes; grass blades burn and singe from the same edge; crowns torch as the front passes their trees (a third of them,
+  ~10 s each), at combat zoom as baked strips standing in the crown.
+* **Far out**: no flame per hex while the field draws (the markers carry the line); the fire lights sit on the flames
+  (heat-weighted middle of the markers in their hex), not at hex centres; the per-hex ground light splats are off.
+* Debug: `Shader.SetGlobalFloat("_SE_DebugHexGrid", 1)` draws the hex grid over the terrain (2: the burn sources, red per
+  hex, green the field, blue its cover). `-perf-off firefield`: the per-hex fronts and ground as before.
+* Offline harness (not in the repo): `D:/Projects/se_scratch/fb/firelook_tmp/sim/Sim2.cs` replicates wildfire.js's spread on a
+  22x18 grid and runs FireField and FireMarkers unchanged, writing frames and motion statistics.
+
 ## Merge notes
 
+* **Checkpoints 2 and 2b** (after `22f17849`): new files `FireField.cs`, `FireMarkers.cs`, `EffectsRenderer.FireFront.cs`,
+  `EffectsRenderer.FireStrips.cs`, `FireStrip.shader`, `Textures/FireStripA{Atlas,Flow}.png`, `tools/blender/build_fire_strip.py`.
+  Shared, small marked edits (`fb/firelook checkpoint 2b`): `SECommon.hlsl` (`SE_FireField`, `SE_FireFieldSmooth`, `SE_FieldChar`),
+  `Terrain.shader` (the field lines inside the wildfire branch, `_SE_DebugHexGrid`), `GrassField.compute` + `GrassField.cs`
+  (the blades burn and singe from the field; `_SE_FrontInfo` bound), `Foliage.shader` / `InstancedLit.shader` (one
+  `SE_FieldChar` line each), `Wildfire.cs` (`ObserveFireField` / `ResetFireField` calls, `PlaceFireLightsOnFront()` at the end
+  of `ChooseFireLights`), `FireLightMap.cs` (per-hex ground splats off while the field draws), `PerfFlags.cs` (`OffFireStrip`,
+  `OffFireField` at the end of my line; keys `firestrip firefield`), `tools/fb-shots.mjs` (`-vsync` 2 by default, on the
+  `-quality` line, as on fb/trackfix). Merged local main `b1d18409` (infantry animations) in `817d1aeb`: `PerfFlags.DescribeOff`
+  and UnitRenderer's figure call (`ManTorso(..., flaming, full)` + `AddFigure(..., hitAge, hitW)`) resolved keeping both.
 * `Foliage.shader`: lane **treelook** edits this shader too. All of mine is the block between
   `// ---- fb/firelook (2026-12-29) crown burn: begin` and `… crown burn: end` (after `SE_NHash`), plus single lines marked
   `fb/firelook` in `frag`: the `crownRim` declaration, the leaf `cut`/`clip` pair, two lines in the char block, the
@@ -371,18 +428,18 @@ spikes; a smoke blanket greys out the burnt area at operational zoom.
 * Infantry killed by flamethrowers, flame turrets, napalm or wildfire now die a horrifying burning death: some run a few flailing steps engulfed in flame, some beat at the flames, some drop at once, then the body burns on and chars black.
 
 ### Visuals
-* Fire is now built in 3D: every burning tree and patch of ground burns as one lasting volume of flame that licks, surges and dies back with its fuel, instead of a swarm of quick flat sprites. It holds its shape as the camera turns.
+* Forest fires now burn as a line of simulated flame along their front that licks, surges and dies back with its fuel, instead of a swarm of quick flat sprites; flames along the line differ in height and width, with quiet stretches of low flame.
+* Forest fires now creep forward as one smooth, curving line of flame instead of jumping from hex to hex: the fire fingers ahead, leaves unburnt pockets, and the black ground, glowing edge and singed grass all follow the same front.
 * Flames move at a real fire's pace, about half as fast as before: the same tongue can be followed as it licks up, big fires roll slowly, small ones flicker faster, and a smouldering patch can flare back up.
-* Flames are no longer columns: each fire splits into several uneven tongues that lean with the wind, neck and bulge as they rise, and tear off at the tip into smoke.
 * Fire colour now matches real fire: pale yellow only low in the flame, orange through it, dark red tips, then smoke; at night it stays deep orange instead of turning pale.
-* Forest fires burn up through the trees' crowns and leave charcoal-grey trunks with ash and rust tones on grey-black ash ground; the glowing ember line shows only where the fire is still advancing.
+* As the fire line passes, some trees torch: flame climbs into the crown for about ten seconds while the leaves brown and blacken, and a black snag is left.
+* Burnt forest is black snags on charcoal ground with fine ash streaks; the glowing ember line shows only at the foot of the flames, with a narrow, uneven rim of singed yellow-brown grass just ahead.
 * Burning woods pour a dark smoke column from the flame tips, lit by the sun on every effects setting.
-* Fires light their surroundings with a slow, warm flicker, much stronger at night.
+* Fires light their surroundings with a slow, warm flicker from where the flames stand, much stronger at night.
 * From far out a forest fire reads as a ragged front of flame under dark smoke instead of orange specks in a brown haze.
 * Napalm, the flamethrower's landing fire and burning men burn as 3D flame tongues.
-* Forest fires now burn as one ragged front along the forest edge, with uneven tongues, gaps and sudden flare-ups; behind it the ground is burnt black and only smoulders and smokes, and the green wood waits ahead.
-* Trees catch one after another from the side facing the fire: a burning crown keeps its leaves, browning then blackening, and goes out once it is charred, leaving a black snag.
 
 ### Fixes
+* Burnt ground, the fire's glowing edge and its light no longer trace hex outlines at any zoom, and a fire with nothing left to burn dies down over a few seconds.
 * Flamethrower men are now spread across their squad, turn to face the target, and every jet leaves the man's own nozzle in the direction he faces. Flame turrets fire along their barrel. No more flames from the squad's centre or sideways.
 * Burnt ground no longer goes on charring while the game is paused.
