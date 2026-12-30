@@ -7,11 +7,11 @@ namespace SE.Runtime.Effects
     /// coloured ground washes): the fires a flamethrower leaves where its fuel lands, and burning napalm, as lasting flame
     /// elements (PutFlame, EffectsRenderer.FireAnatomy.cs) instead of short particle flames, teardrop shells and an orange glow
     /// on the ground:
-    ///   * a landing (<see cref="AddLanding"/>, from FlamerJet2): a short fire on the splash line, a sheet .3-.8 long across the
+    ///   * a landing (<see cref="AddLanding"/>, from FlamerJet2): a short fire on the splash line, a low band (a front) .3-.8 long across the
     ///     jet (as wide as the cone's fan where it lands, so the fire matches what it burns) and 2-4 small flames round it,
     ///     each living 2-6 s; the next volley at the same target renews it; a char decal where it first lands;
     ///   * a napalm pool (<see cref="FeedPool"/>, from BurningGround: a turret's napalm, the Flame Squad's burning ground):
-    ///     wide, short and very sooty: a low field of 6-10 flamelets over the burning hex, a sheet along its downwind edge, one or
+    ///     wide, short and very sooty: a low field of 6-10 flamelets over the burning hex, a front along its downwind edge, one or
     ///     two black columns; when it goes out it smoulders for 25 s.
     /// Their only light is the fire light map's (FlameSpot). At most <see cref="MaxGroundFires"/> at once, ticked ten times a
     /// second; nothing allocates. Keys: 0x5C000000 and 16 per fire (a pool: flamelets 0-9, its edge 10-12, the smoulder 13-15). -perf-off flamejet2 / napalm2: as before.
@@ -110,7 +110,7 @@ namespace SE.Runtime.Effects
             float len = math.clamp(g.Len, .3f, .8f);
             var root = g.P; root.y = GroundOr(root) - .012f;
             // the splash line: a low sheet across the jet, its tops leaning on with the fuel's push
-            PutFlame(g.Key, lod == 2 ? ElTongue : ElSheet, BodySeat, root, g.Dir, lod == 2 ? len * .4f : len, (.11f + .06f * Hash01(g.Key, 1)) * (.6f + .4f * k) * (.9f + .2f * Surge(g.Key, 2)), .85f * k);
+            PutFlame(g.Key, lod == 2 ? ElTongue : ElFront, BodySeat, root, g.Dir, lod == 2 ? len * .4f : len, (.11f + .06f * Hash01(g.Key, 1)) * (.6f + .4f * k) * (.9f + .2f * Surge(g.Key, 2)), .85f * k);
             // 2-4 small flames round it, each burning 2-6 s (again while volleys keep landing)
             int subs = lod == 0 ? 4 : lod == 1 ? 2 : 0;
             for (int j = 0; j < subs; j++)
@@ -153,7 +153,7 @@ namespace SE.Runtime.Effects
                 var wind = new float3(Wind.x, 0, Wind.z);
                 var wd = math.lengthsq(wind) > .0025f ? math.normalize(wind) : new float3(math.cos(Hash01(g.Key, 150) * 6.283f), 0, math.sin(Hash01(g.Key, 150) * 6.283f));
                 var edge = g.P + wd * rad * .7f; edge.y = GroundOr(edge) - .012f;
-                if (lod < 2) PutFlame(g.Key + 10, ElSheet, BodySeat, edge, wd, rad * 1.3f, (.12f + .08f * k) * (.85f + .3f * Surge(g.Key, 160)), k);
+                if (lod < 2) PutFlame(g.Key + 10, ElFront, BodySeat, edge, wd, rad * 1.3f, (.12f + .08f * k) * (.85f + .3f * Surge(g.Key, 160)), k);
                 // one or two black columns
                 int cols = Hash01(g.Key, 170) < .5f ? 1 : 2;
                 for (int c = 0; c < cols; c++)

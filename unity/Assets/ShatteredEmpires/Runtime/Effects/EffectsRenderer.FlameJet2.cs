@@ -14,7 +14,7 @@ namespace SE.Runtime.Effects
     ///     narrow white-hot core over its first half; past two thirds it tears into separate pieces that the air brakes.
     ///   * Gone: the additive halo over the stream, the heat shimmer, the flash light, the ground glow under it, the teardrop
     ///     flames along it, at the nozzle and where it lands. Its light is the fire light map's (FlameSpot).
-    ///   * Where it lands: a short fire on the splash line (EffectsRenderer.FlameGround.cs AddLanding: a sheet .3-.8 long across
+    ///   * Where it lands: a short fire on the splash line (EffectsRenderer.FlameGround.cs AddLanding: a low band .3-.8 long across
     ///     the jet, as wide as the fan, plus 2-4 small flames living 2-6 s), a char decal where it first lands, fuel splattering
     ///     off the target, dark oily smoke boiling off it.
     /// -perf-off flamejet2: the jet as fb/flames left it (FlamerJet).

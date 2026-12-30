@@ -9,7 +9,9 @@ namespace SE.Runtime.Effects
     ///   * a tongue (<see cref="ElTongue"/>): a narrow flame out of an opening (a hatch, an engine grille, a wheel arch);
     ///   * a sheet (<see cref="ElSheet"/>): a flame along a line, hugging it (a window head on a facade, a roof edge, a landing's
     ///     splash line, a pool's downwind edge); normal: the way it faces, width: its length along the line;
-    ///   * a flamelet (<see cref="ElFlamelet"/>): one flame of a low field (a roof breach, burning rubble, a napalm pool).
+    ///   * a flamelet (<see cref="ElFlamelet"/>): one flame of a low field (a roof breach, burning rubble, a napalm pool);
+    ///   * a front (<see cref="ElFront"/>): a low band of flame along a line on the ground (a landing's splash line, a pool's
+    ///     downwind edge): firelook's KeepFront, its field anchored in the world; normal: the way it faces, width: its length.
     /// The placement code never knows what draws an element: everything goes through <see cref="PutFlame"/>. Today every element
     /// is a persistent FireBody: a tongue or flamelet firelook's KeepFlame, a sheet firelook's KeepSheet (a flame stuck to the
     /// wall, leaning out at the top; one to three segments along a longer line, their heights uneven), or with -perf-off
@@ -20,7 +22,7 @@ namespace SE.Runtime.Effects
     /// </summary>
     public sealed partial class EffectsRenderer
     {
-        public const int ElTongue = 0, ElSheet = 1, ElFlamelet = 2;
+        public const int ElTongue = 0, ElSheet = 1, ElFlamelet = 2, ElFront = 3;
 
         /// <summary>One flame element this tick (map units). key: stable per element (a sheet uses key..key+3); fuel: what burns
         /// (BodySeat a building: dark smoke, lights the light map; BodyHull a vehicle; BodyGround a pool or landing; BodySmoulder);
@@ -29,6 +31,12 @@ namespace SE.Runtime.Effects
         void PutFlame(int key, int shape, int fuel, float3 mapRoot, float3 normal, float width, float height, float level)
         {
             if (level <= .01f || height <= .005f) return;
+            if (shape == ElFront && SheetsOn)
+            {
+                KeepFront(key, mapRoot, new float3(normal.z, 0, -normal.x), width * .55f, height, level);
+                return;
+            }
+            if (shape == ElFront) shape = ElSheet;   // (-perf-off firesheet: bodies along the line)
             if (shape == ElSheet && SheetsOn)
             {
                 // segments about .3 long (a window is one), overlapping a little, each its own height and heat so the top is
