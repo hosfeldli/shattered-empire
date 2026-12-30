@@ -269,13 +269,35 @@ Shader "SE/Foliage"
         // ---------------------------------------------------------------- end fb/forestdrive pushers
         // ---------------------------------------------------------------- fb/treepass: burnt out, going over, pressed flat
         // a plant's char 0..1. What burnt out stays black when the fire's own fields have faded, and what the front never reached inside a
-        // burnt-out hex chars over the half minute after it (instance alpha past 50: 1100 + the second it burnt out, ChunkMeshJob.Burnt)
-        half SE_PlantChar(float3 rootWS, half hexChar, float a)
+        // burnt-out hex burns over the half minute after it (instance alpha past 50: 1100 + the second it catches, ChunkMeshJob.Burnt)
+        // returns x: how much it burns right now (0..~.7, in place of the hex's blaze), y: its char (EffectsRenderer.TreeFires.PlantFire is the
+        // same sum on the CPU, for the crown flames and the captures' count)
+        half SE_BurnHot(float age, half blaze) { return (half)smoothstep(.4, 2.2, age) * max(1.0h - (half)smoothstep(34, 44, age), saturate(blaze * 3.0h) * .6h) * .7h; }
+        half2 SE_PlantFire(float3 rootWS, half2 hex, float a)
         {
-            half f = SE_FieldChar(rootWS, hexChar);
-            if (_TreePass < .5 || abs(a) < 50) return f;
-            return max(f, (half)smoothstep(0, 34, _Time.y - (floor(abs(a)) - 1100)));
+            if (_TreePass < .5) return half2(hex.x, SE_FieldChar(rootWS, hex.y));
+            float4 ff = SE_FireField(rootWS);
+            float w = ff.w * (1 - smoothstep(150, 220, ff.y)), age = ff.x < 0 ? ff.y : -1;
+            half2 o = lerp(half2(smoothstep(.15h, .30h, hex.x) * .7h, hex.y), half2(SE_BurnHot(age, hex.x), smoothstep(0, 35, age)), (half)w);
+            if (abs(a) < 50) return o;
+            float late = _Time.y - (floor(abs(a)) - 1100);
+            half c = (half)smoothstep(0, 34, late);
+            return c > o.y ? half2(SE_BurnHot(late, hex.x), c) : o;
         }
+        // The fire's own line, climbing through a plant from its foot to its top as it chars (user: "it doesn't look like the trees are catching on
+        // fire, they just become dead"): green ahead of it, scorched brown just before it, a glowing edge where it eats, black behind it. So no
+        // leaf is black before the fire has gone over it. p: a place held to the plant, h: its height in the plant 0..1, ch: the plant's char.
+        // Returns this place's own char; glow.x: the edge's strength, glow.y: 1 at its hottest
+        half SE_BurnLine(float3 p, half h, half ch, half hot, out half2 glow)
+        {
+            half n1 = (half)SE_FireLookNoise(p * 14.0), n2 = (half)SE_FireLookNoise(p * 47.0 + 9.1);
+            half d = 1.5h * sqrt(ch) - .12h - saturate(h) * .68h - (n1 * .62h + n2 * .38h) * .42h;
+            glow.y = 1.0h - smoothstep(.0h, .06h, abs(d - .01h));
+            glow.x = saturate(hot * 1.43h) * smoothstep(-.06h, -.005h, d) * (1.0h - smoothstep(.02h, .20h, d)) * (.45h + 1.0h * n2);
+            half lc = d < 0 ? .3h * saturate(1.0h + d * 3.3h) * saturate(ch * 25.0h) : .3h + d * 2.2h;
+            return max(saturate(lc), smoothstep(.8h, 1.0h, ch));
+        }
+        half3 SE_BurnGlow(half2 glow) { return lerp(half3(1.0h, .17h, .02h), half3(1.35h, .56h, .13h), glow.y) * glow.x; }
         // needles hold on better than leaves: a burnt fir keeps a ragged third (its cards lie right of the leaf cells in the atlas)
         half SE_BurnChar(float2 uv, half ch) { return _TreePass > .5 && uv.x > .5 ? min(ch, .92h) : ch; }
         // charred bark: charcoal grey with the bark's own light and shade, ash on what faces up; never a black cut-out
@@ -285,7 +307,7 @@ Shader "SE/Foliage"
         {
             if (_TreePass < .5 || _Rock > .5 || _Wind > 1.5) return 0;
             if (abs(a) < 50 && _SE_FrontRect.w <= 0) return 0;
-            return SE_PlantChar(rootWS, (half)SE_FireOwn(rootWS).a, a);
+            return SE_PlantFire(rootWS, half2(0, (half)SE_FireOwn(rootWS).a), a).y;
         }
         // a bush right under a hull (0..1): pressed flat by the time the hull's middle is over it, when CrushShrubs flattens it for good
         float SE_PushPress(float2 rootXZ)
@@ -529,7 +551,7 @@ Shader "SE/Foliage"
                     o.positionWS = p; o.rootWS = root;
                     o.normalWS = (half3)normalize(_WorldSpaceCameraPos - p);
                     o.fireI = (half4)SE_FireOwn(root); o.fireI.r = (half)SE_CorruptionOwn(root);
-                    o.fireI.a = SE_PlantChar(root, o.fireI.a, c.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex
+                    o.fireI.ga = SE_PlantFire(root, o.fireI.ga, c.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex; fb/treepass: and burning
                     o.color = half4((half3)c.rgb, 1);
                     o.vary = half4((half)SE_NHash(root.xz * 3.17), (half)SE_NHash(root.zx * 5.31 + 1.7), (half)s.y, (half)c.a);
                     o.positionCS = TransformWorldToHClip(p);
@@ -563,7 +585,7 @@ Shader "SE/Foliage"
                 o.fireI = _Rock < .5 ? (half4)SE_FireOwn(root) : 0;
                 // blightatmo (as InstancedLit): r, the fire's ash (unused here), carries the Mire's corruption at the root
                 if (_Rock < .5) o.fireI.r = (half)SE_CorruptionOwn(root);
-                if (_Rock < .5) o.fireI.a = SE_PlantChar(root, o.fireI.a, c.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex
+                if (_Rock < .5) o.fireI.ga = SE_PlantFire(root, o.fireI.ga, c.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex; fb/treepass: and burning
                 // bark keeps its own warm albedo rather than inheriting a green canopy tint (as InstancedLit)
                 bool bark = _Rock < .5 && (surface == 13u || surface != 12u && v.vcolor.r > v.vcolor.g * 1.15);   // 13: bark (build_trees.py)
                 half3 tint = bark ? half3(1, 1, 1) : surface == 17u ? SE_TwigColor(v.uv) : (half3)c.rgb;
@@ -631,20 +653,22 @@ Shader "SE/Foliage"
                 albedo *= lerp(half3(1, 1, 1), value * hue, leafK);
                 half4 fireV = i.fireI;
                 UNITY_BRANCH if (i.grassTip.x > .01h) albedo = SE_SnowOn(albedo, n.y, ao, .6h, (half)i.grassTip.x * lerp(.75h, 1.0h, leafK) * saturate(1.0h - fireV.a * 3.0h), i.positionWS);   // fb/treepass
-                UNITY_BRANCH if (fireV.a > .01h)
+                half2 burnGlow = 0;   // fb/treepass: the fire's line climbing the crown
+                UNITY_BRANCH if (fireV.a > .002h)
                 {
                     half ch = fireV.a;
+                    if (_TreePass > .5 && _SE_BurnFront.z > .5) ch = SE_BurnLine(i.positionWS, (half)((i.positionWS.y - i.rootWS.y) / max(i.vary.z, .05)), fireV.a, fireV.g, burnGlow);
                     half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
                     if (_TreePass > .5)
                     {
                         // fb/treepass: the mesh's own charcoal (frag below), so a burnt wood keeps its colour from near to far, and its thinned crown
-                        albedo = lerp(albedo, scorched, saturate(max(ch * 2.2h, fireV.g * (_SE_BurnFront.z > .5 ? 1.1h : 0.0h))));
+                        albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
                         half lumC = dot(albedo, half3(.30h, .59h, .11h));
                         half rustK = smoothstep(.55h, .75h, (half)SE_CloudNoise(i.positionWS.xz * .7 + 3.1)) * leafK;
                         half3 charc = lerp(lumC * half3(.55h, .52h, .5h) + half3(.022h, .02h, .018h), half3(.09h, .035h, .012h) + lumC * half3(.4h, .25h, .15h), rustK);
                         charc = lerp(SE_CharBark(lumC * 6.0h, n.y), charc + saturate(n.y) * half3(.018h, .018h, .017h), leafK);
                         albedo = lerp(albedo, charc, saturate(ch * 2.0h - .6h));
-                        if (_SE_BurnFront.z > .5) cov *= 1.0h - leafK * (.08h * ch + (SE_SpraySet(i.impW.w) ? 0.0h : .50h) * saturate((ch - .66h) * 3.0h)) - (1.0h - leafK) * .30h * gone;
+                        if (_SE_BurnFront.z > .5) cov *= 1.0h - leafK * (.08h * ch + (SE_SpraySet(i.impW.w) ? 0.0h : .50h) * saturate((fireV.a - .66h) * 3.0h)) - (1.0h - leafK) * .30h * gone;
                     }
                     else
                     {
@@ -680,6 +704,7 @@ Shader "SE/Foliage"
                 }
                 if (any(isnan(color)) || any(isinf(color))) color = albedo * .35h;
                 color = clamp(color, 0, 1.0h);
+                color += SE_BurnGlow(burnGlow) * (lerp(.6h, 1.0h, leafK) * (half)_SE_BurnFront.y);   // fb/treepass
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), saturate(cov));
             }
 
@@ -695,6 +720,10 @@ Shader "SE/Foliage"
                 half coverage = 1;
                 half4 fireV = rock ? 0 : i.fireI;
                 half crownRim = 0, trunkEmber = 0;   // fb/firelook crown burn
+                // fb/treepass: this leaf's own char (the fire's line climbs through the plant) and the line's glow
+                half chL = fireV.a; half2 burnGlow = 0;
+                UNITY_BRANCH if (_TreePass > .5 && !rock && _Grass < .5 && _Wind < 1.5 && fireV.a > .002h && _SE_BurnFront.z > .5)
+                    chL = SE_BurnLine(i.impUV.xyz, (half)(i.objectPos.y / max(i.vary.z, .05)), fireV.a, fireV.g, burnGlow);
                 half3 albedoS = saturate(i.color.rgb);     // sRGB-space tint x vertex colour
                 half3 albedo = SRGBToLinear(albedoS);      // linear from here on
                 half3 detail = 1;
@@ -760,7 +789,7 @@ Shader "SE/Foliage"
                 else if (leaf)
                 {
                     // sharpened alpha-to-coverage (see the header): a one-pixel ramp at the cutoff, never a dither
-                    half cut = (half)_Cutoff + fireV.a * (_SE_BurnFront.z > .5 ? .1h : .3h) + fireV.r * .12h;   // a charring crown thins out (and a dying one, blightatmo)
+                    half cut = (half)_Cutoff + chL * (_SE_BurnFront.z > .5 ? .1h : .3h) + fireV.r * .12h;   // a charring crown thins out (and a dying one, blightatmo)
                     if (spray) cut += SE_SprayEdge(cardPlane, i.positionWS);   // fb/treepass
                     half a = (tex.a - cut) / alphaWidth + .5h;
                     clip(a - .02h);
@@ -823,7 +852,7 @@ Shader "SE/Foliage"
                 else if (twig)
                 {
                     // fb/treepass: winter twigs, cut like the leaves (the mips keep their share of the card), a little lighter at the tips
-                    half a = (tex.a - (half)_Cutoff - fireV.a * .08h - SE_SprayEdge(cardPlane, i.positionWS) * .5h) / alphaWidth + .5h;
+                    half a = (tex.a - (half)_Cutoff - chL * .08h - SE_SprayEdge(cardPlane, i.positionWS) * .5h) / alphaWidth + .5h;
                     clip(a - .02h);
                     coverage = saturate(a);
                     detail = lerp(1.0h, tex.rgb / SE_SPRAY_MEAN, .7h) * (.82h + i.vary.x * .30h) * lerp(.72h, 1.06h, (half)i.grassTip.y);
@@ -862,12 +891,13 @@ Shader "SE/Foliage"
                     albedo = SE_SnowOn(albedo, spray || twig ? nc.y : n.y, leaf ? (half)i.grassTip.y : .5h, spray ? dot(tex.rgb, half3(.3h, .59h, .11h)) / SE_SPRAY_MEAN * .6h : .6h,
                         (half)i.grassTip.x * (spray ? 1.0h : twig ? .60h : .85h) * saturate(1.0h - fireV.a * 3.0h), i.positionWS);
                 half ember = 0;
-                UNITY_BRANCH if (!rock && (fireV.a > .01h || fireV.g > .01h))
+                UNITY_BRANCH if (!rock && (fireV.a > .002h || fireV.g > .01h))
                 {
-                    half ch = fireV.a;
+                    half ch = chL;
                     half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
                     // fb/firelook: a crown scorches while its hex blazes (it stayed green under the flames until the char caught up)
-                    albedo = lerp(albedo, scorched, saturate(max(ch * 2.2h, fireV.g * (_SE_BurnFront.z > .5 ? 1.1h : 0.0h))));
+                    // (fb/treepass: only as its own fire comes up it, not with the hex)
+                    albedo = lerp(albedo, scorched, saturate(max(ch * 2.2h, fireV.g * (_SE_BurnFront.z > .5 && (_TreePass < .5 || _Wind > 1.5) ? 1.1h : 0.0h))));
                     // fb/firelook (the lead, from a burnt stand's photo): charcoal grey-black keeping the leaf and bark detail, ash
                     // grey on the lit side, and some crowns scorched rust-brown rather than black; never a pure-black cut-out
                     half lumC = dot(albedo, half3(.30h, .59h, .11h));
@@ -969,7 +999,8 @@ Shader "SE/Foliage"
                 color = clamp(color, 0, rock ? 4.0h : 1.0h);
                 // fb/firelook: the burning rim of the crown's holes and the trunk's embers glow past the clamp (HDR, held to one
                 // brightness through the day by _SE_BurnFront.y)
-                color += half3(1.0h, .3h, .05h) * ((half)saturate(fireV.g * 3.0h) * crownRim * .1h + trunkEmber * 1.0h) * (half)_SE_BurnFront.y;
+                color += half3(1.0h, .3h, .05h) * ((half)saturate(fireV.g * 3.0h) * crownRim * (_TreePass > .5 ? .4h : .1h) + trunkEmber * 1.0h) * (half)_SE_BurnFront.y;
+                if (_TreePass > .5) color += SE_BurnGlow(burnGlow) * ((leaf || twig ? 1.0h : .6h) * (half)_SE_BurnFront.y);   // fb/treepass: the edge that eats up through the plant
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), coverage);
             }
             ENDHLSL

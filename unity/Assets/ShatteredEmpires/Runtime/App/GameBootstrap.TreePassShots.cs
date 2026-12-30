@@ -380,6 +380,119 @@ namespace SE.Runtime.App
             rts.PitchOverride = -1f;
         }
 
+        /// <summary>
+        /// --only=treefront (--scenario=flames, whose second fire starts at one hex deep in a wood; -fx-clock 660 for the fire's clock late in a match): the
+        /// front through the most mixed part of the wood within its reach. clip_front (-tf-clip seconds at 30 frames, combat zoom, on the server's
+        /// clock), stills by day and night (tr_...), and all the while the count: every tree and bush within 5 of the spot that
+        /// went black, and whether it had a crown flame or a glowing edge first ("FB-SHOTS treefront count" lines; the last number must be 0).
+        /// </summary>
+        IEnumerator TreeFrontShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle, string dir)
+        {
+            var f = (fbStage?["fire2"] ?? fbStage?["fire"]) as Newtonsoft.Json.Linq.JObject;
+            if (f == null) { Debug.Log("FB-SHOTS treefront: no fire staged"); yield break; }
+            var start = new Vector3((float)f["x"], 0, (float)f["z"]);
+            int keepTod = atmosphere.TimeOfDay;
+            atmosphere.TimeOfDay = 1; atmosphere.GameplayMood();
+            cam(start, 9f, 20f, -1f); yield return settle(3f);
+            // the most mixed wood 1.6 to 4.2 from where it starts: oaks, firs and bushes together
+            var near = new List<(int kind, float x, float z, float tall, float alpha)>();
+            var at = start; float best = -1f;
+            for (int k = 0; k < 72; k++)
+            {
+                float a = k * Mathf.PI / 12f, r = 1.8f + (k / 24) * 1.1f, x = start.x + Mathf.Cos(a) * r, z = start.z + Mathf.Sin(a) * r;
+                int oaks = 0, firs = 0, bushes = 0, others = 0;
+                terrain.Plants(x, z, 1.6f, near);
+                foreach (var q in near) { if (q.kind == 2) oaks++; else if (q.kind == 1) firs++; else if (q.kind == 4) bushes++; else others++; }
+                float score = Mathf.Min(oaks + others * .5f, 14f) + Mathf.Min(firs * 1.5f, 14f) + Mathf.Min(bushes, 14f);
+                if (score > best) { best = score; at = new Vector3(x, 0, z); }
+            }
+            terrain.Plants(at.x, at.z, 1.6f, near);
+            var kinds = new int[5]; foreach (var q in near) kinds[q.kind]++;
+            Debug.Log($"FB-SHOTS treefront: fire at {start.x:0.0},{start.z:0.0}, watching {at.x:0.0},{at.z:0.0}: broadleaf {kinds[0]} fir {kinds[1]} oak {kinds[2]} poplar {kinds[3]} bushes {kinds[4]} within 1.6; fire clock {fx.FireClock:0} s");
+            // ---- the count, ten times a second
+            const float Reach = 5f;
+            var seen = new Dictionary<int, TreeFate>();
+            int already = 0, gone = 0; float maxStep = 0f; var stepAt = Vector2.zero; float countAt = 0f, began = Time.time, lastBlack = 0f;
+            void Count()
+            {
+                float dt = Time.time - countAt;
+                if (dt < .1f) return;
+                countAt = Time.time; dt = Mathf.Min(dt, .5f);
+                terrain.Plants(at.x, at.z, Reach, near);
+                foreach (var q in near)
+                {
+                    int key = q.kind == 4 ? 1 : 0; key = unchecked(((int)Mathf.Floor(q.x * 64f) * 73856093 ^ (int)Mathf.Floor(q.z * 64f) * 19349663) * 2 + key);
+                    var fire = fx.PlantFire(q.x, q.z, q.alpha);
+                    bool isNew = !seen.TryGetValue(key, out var e);
+                    if (isNew) { e = new TreeFate { Kind = q.kind, Tall = q.tall, Char = fire.y, First = fire.y }; if (fire.y > .02f) already++; }
+                    float step = Mathf.Abs(fire.y - e.Char);
+                    if (step > maxStep && dt < .2f) { maxStep = step; stepAt = new Vector2(q.x, q.z); }
+                    e.Char = fire.y;
+                    // SE_BurnLine at the plant's foot, middle and top (its mean noise): the edge is on it while it has reached the foot and not left the top
+                    float line = 1.5f * Mathf.Sqrt(Mathf.Max(0f, fire.y)) - .12f - .21f, top = q.kind == 4 ? .34f : .68f;
+                    if (fire.x > .3f && line > -.05f && line - top < .15f) e.Glow += dt;
+                    if (q.kind < 4 && fx.CrownHeat(q.x, q.z) > .15f) e.Flame += dt;
+                    if (!e.Black && line - top * .6f > .30f) { e.Black = true; e.At = new Vector2(q.x, q.z); gone++; lastBlack = Time.time - began; e.Late = Mathf.Abs(q.alpha) > 50f; }
+                    seen[key] = e;
+                }
+            }
+            void Report(string when)
+            {
+                int trees = 0, tall = 0, tallFlame = 0, flame = 0, bushes = 0, none = 0, late = 0; float shortest = float.MaxValue;
+                foreach (var e in seen.Values)
+                {
+                    if (!e.Black || e.First > .02f) continue;
+                    if (e.Kind == 4) bushes++; else trees++;
+                    if (e.Late) late++;
+                    if (e.Kind < 4 && e.Tall > .45f) { tall++; if (e.Flame > 1f) tallFlame++; }
+                    if (e.Flame > 1f) flame++;
+                    shortest = Mathf.Min(shortest, Mathf.Max(e.Flame, e.Glow));
+                    if (e.Flame < 1f && e.Glow < 1f) { none++; if (none < 6) Debug.Log($"FB-SHOTS treefront unburnt black: kind {e.Kind} at {e.At.x:0.00},{e.At.y:0.00} glow {e.Glow:0.0} flame {e.Flame:0.0} late {e.Late}"); }
+                }
+                Debug.Log($"FB-SHOTS treefront count {when}: {Time.time - began:0} s, followed {seen.Count} plants (already alight or black at first sight {already}); gone black {trees} trees, {bushes} bushes, {late} of them after their hex burnt out; crown flame {flame}, tall trees torched {tallFlame}/{tall}; shortest burn {(shortest < 1e6f ? shortest : 0f):0.0} s; largest char step {maxStep:0.000} at {stepAt.x:0.0},{stepAt.y:0.0}; WENT BLACK WITH NO FLAME OR GLOW {none}");
+            }
+            // until the front is a unit short of the middle of the picture
+            float d = opts.Float("tf-dist", 5.5f), limit = Time.time + 240f;
+            bool Close() { for (int k = 0; k < 12; k++) { float a = k * Mathf.PI / 6f; if (fx.PlantFire(at.x + Mathf.Cos(a) * 1.5f, at.z + Mathf.Sin(a) * 1.5f, 0f).y > .01f) return true; } return false; }
+            while (Time.time < limit && !Close()) { cam(at, d, 20f, -1f); Count(); yield return null; }
+            Debug.Log($"FB-SHOTS treefront: the front is here after {Time.time - began:0} s, fire clock {fx.FireClock:0} s");
+            yield return TreeClip(dir, "front", opts.Float("tf-clip", 75f), false, age => { cam(at, d, 20f, -1f); Count(); });
+            Report("after the clip");
+            // where it burns now: the plant nearest the middle whose edge is half way up
+            Vector3 Burning()
+            {
+                var b = at; float bd = float.MaxValue;
+                terrain.Plants(at.x, at.z, 9f, near);
+                foreach (var q in near)
+                {
+                    if (q.kind == 4) continue;
+                    var fire = fx.PlantFire(q.x, q.z, q.alpha);
+                    if (fire.x < .5f || fire.y < .10f || fire.y > .40f) continue;
+                    float dx = q.x - at.x, dz = q.z - at.z, dd = dx * dx + dz * dz;
+                    if (dd < bd) { bd = dd; b = new Vector3(q.x, 0, q.z); }
+                }
+                return b;
+            }
+            IEnumerator Wait(float s) { float until = Time.time + s; while (Time.time < until) { Count(); yield return null; } }
+            foreach (var (light, tod) in new[] { ("day", 1), ("night", 3) })
+            {
+                atmosphere.TimeOfDay = tod; atmosphere.GameplayMood(); yield return Wait(1.5f);
+                foreach (var (zoom, dist, pitch) in new[] { ("close", 1.7f, 22f), ("combat", 4.5f, -1f), ("middle", 14f, -1f), ("far", 45f, -1f) })
+                {
+                    var b = Burning(); cam(b, dist, 20f, pitch); yield return Wait(1.6f); cam(b, dist, 20f, pitch); yield return shot($"tr_{zoom}_{light}");
+                }
+            }
+            atmosphere.TimeOfDay = 1; atmosphere.GameplayMood();
+            // the hexes round the spot burn out: what the front missed
+            float end = Time.time + opts.Float("tf-after", 60f);
+            while (Time.time < end) { cam(at, d, 20f, -1f); Count(); yield return null; }
+            yield return shot("tr_after_day");
+            Report("at the end");
+            atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+            rts.PitchOverride = -1f;
+        }
+        struct TreeFate { public int Kind; public float Tall, Char, First, Glow, Flame; public bool Black, Late; public Vector2 At; }
+
         IEnumerator TreePassShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle)
         {
             var w = session.World; var g = w.Grid;

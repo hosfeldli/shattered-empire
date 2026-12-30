@@ -197,6 +197,7 @@ namespace SE.Runtime.App
             units.IsOwn = owner => owner == session.CivId;   // 0.8.1 friendly rings: yours vs allies
             units.Trees = terrain;   // men step round tree trunks (motion pass 3, UnitRenderer.Formation.cs)
             fx = new EffectsRenderer();
+            if (opts.Float("fx-clock", 0f) > 0f) fx.StartClock(opts.Float("fx-clock", 0f));   // fb/treepass: captures late in a match
             units.BurningBody = fx.BurningMan;   // fb/firelook: the flames on a man dying burning (UnitRenderer.BurnDeath.cs)
             wildlife = new Wildlife();
             fx.Blast += wildlife.Disturb;
@@ -1073,7 +1074,7 @@ namespace SE.Runtime.App
             Mark(7, ref tq);
             fx.Wind = atmosphere.WindMap; fx.GroundSnow = atmosphere.SnowCover; fx.GroundWet = atmosphere.Wet;   // trailer pass 3: tread marks in snow
             if (fx.GroundAt == null) fx.GroundAt = world.GroundHeight;
-            if (fx.TreesNear == null && terrain != null) fx.TreesNear = terrain.TreeCrowns;
+            if (fx.TreesNear == null && terrain != null) { fx.TreesNear = terrain.TreeCrowns; fx.LateTrees = terrain.LateTrees; }
             if (phase == Phase.Playing) RepairDroneFx(dt);   // 2026-12-23: welding sparks and launch sounds (GameBootstrap.RepairDrones.cs)
             fx.Update(dt, camX, world.Grid.Period, world.Grid.Wrap, phase == Phase.Playing ? session.Paused ? 0 : session.PlayRate : 1);
             // birds freeze with the game while it is paused (workstream A)

@@ -576,7 +576,9 @@ namespace SE.Runtime.Effects
             int trees = TreesNear != null ? TreesNear(p.x, p.z, .9f, treeBuf) : 0;
             bool any = false;
             float2 back = -fireOut[i];   // toward the burnt side (the fire came from there)
-            for (int k = 0, slot = 0; k < trees && slot < 6; k++)
+            // fb/treepass: with the arrival field every tree is on its own clock (EffectsRenderer.TreeFires.cs); the loop below is the look without it
+            if (fieldOn) any = CrownFires(p, tile, level);
+            for (int k = 0, slot = 0; !fieldOn && k < trees && slot < 6; k++)
             {
                 var t = treeBuf[k];
                 // a charred snag (a burnt-out hex's remains, ChunkMeshJob: a third as wide) has no crown left to burn: a flame

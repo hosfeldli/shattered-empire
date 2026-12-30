@@ -652,9 +652,11 @@ namespace SE.Runtime.Landscape
         /// flame2 pass 2 (a burning tree burns as one): the built trees within <paramref name="radius"/> of map point (x, z)
         /// for the wildfire's flames: dst gets (map x in the base image, map z, height, crown radius), up to its length.
         /// </summary>
-        public int TreeCrowns(float x, float z, float radius, Unity.Mathematics.float4[] dst)
+        public int TreeCrowns(float x, float z, float radius, Unity.Mathematics.float4[] dst) => TreeCrowns(x, z, radius, dst, 0, null, -1);
+
+        // fb/treepass: born (with a tile): instead the trees of that burnt-out hex, and the second each one catches (Time.time)
+        int TreeCrowns(float x, float z, float radius, Unity.Mathematics.float4[] dst, int n, float[] born, int tile)
         {
-            int n = 0;
             if (dst == null || chunks.Length == 0 || !world.Ready) return 0;
             var g = world.Grid;
             float r2 = radius * radius;
@@ -664,16 +666,16 @@ namespace SE.Runtime.Landscape
                 var b = ch.Bounds;
                 float cdx = Mathf.Abs(g.DxWrap(x, b.center.x)) - b.extents.x, cdz = Mathf.Abs(-z - b.center.z) - b.extents.z;
                 if (cdx > radius || cdz > radius) continue;
-                n = Crowns(ch.TreesA, x, z, r2, dst, n, g);
-                n = Crowns(ch.TreesB, x, z, r2, dst, n, g);
-                n = Crowns(ch.TreesC, x, z, r2, dst, n, g);
-                n = Crowns(ch.TreesD, x, z, r2, dst, n, g);
+                n = Crowns(ch.TreesA, x, z, r2, dst, n, g, born, tile);
+                n = Crowns(ch.TreesB, x, z, r2, dst, n, g, born, tile);
+                n = Crowns(ch.TreesC, x, z, r2, dst, n, g, born, tile);
+                n = Crowns(ch.TreesD, x, z, r2, dst, n, g, born, tile);
                 if (n >= dst.Length) break;
             }
             return n;
         }
 
-        static int Crowns(InstanceBatch batch, float x, float z, float r2, Unity.Mathematics.float4[] dst, int n, HexGrid g)
+        static int Crowns(InstanceBatch batch, float x, float z, float r2, Unity.Mathematics.float4[] dst, int n, HexGrid g, float[] born, int tile)
         {
             if (batch == null || batch.Count == 0) return n;
             // fb/treepass: the kind's own height and crown (an oak spreads, a poplar is a column), so a torching crown's flames sit in it
@@ -685,7 +687,8 @@ namespace SE.Runtime.Landscape
                 var d = data[i];
                 float tx = d.Row0.w, tz = -d.Row2.w;
                 float dx = g.DxWrap(x, tx), dz = tz - z;
-                if (dx * dx + dz * dz > r2 || Mathf.Abs(d.Color.w) > 50f) continue;   // fb/treepass: burnt out, nothing left to burn
+                if (dx * dx + dz * dz > r2 || Mathf.Abs(d.Color.w) > 50f != (born != null)) continue;   // fb/treepass: burnt out (LateTrees), or not
+                if (born != null) { if (g.TileAt(tx, tz) != tile) continue; born[n] = Mathf.Floor(Mathf.Abs(d.Color.w)) - (d.Color.w < 0f ? 1101f : 1100f); }
                 float width = Mathf.Sqrt(d.Row0.x * d.Row0.x + d.Row2.x * d.Row2.x);
                 float height = Mathf.Sqrt(d.Row0.y * d.Row0.y + d.Row1.y * d.Row1.y + d.Row2.y * d.Row2.y);
                 // the tree meshes stand about 1.1 tall with a crown about .35 across (VegetationMeshes, the Fir/Broadleaf models)

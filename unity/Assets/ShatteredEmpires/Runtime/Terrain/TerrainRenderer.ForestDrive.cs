@@ -49,7 +49,7 @@ namespace SE.Runtime.Landscape
             int n = world.Grid.N;
             if (Tracks.Length == n && tracksEpoch == world.Epoch) return;
             Tracks = new ushort[n]; trackFresh = new byte[n];
-            crushed = new ulong[n]; woodMem = new byte[n]; burntAt = new int[n]; woodSeeded = false; woodKept = 0;   // fb/treepass
+            crushed = new ulong[n]; woodMem = new byte[n]; burntAt = new int[n]; lateTiles.Clear(); woodSeeded = false; woodKept = 0;   // fb/treepass
             tracksSeeded = false; tracksEpoch = world.Epoch;
             fellDiscs.Clear(); fellTiles.Clear();
         }
@@ -117,6 +117,51 @@ namespace SE.Runtime.Landscape
         bool woodSeeded;
         int woodKept;
 
+        // the hexes burnt out under a minute ago: what the front had not reached in them burns now (LateTrees)
+        readonly List<int> lateTiles = new List<int>();
+        int lateCursor;
+        void BurnsOut(int t) { burntAt[t] = math.max(1, (int)Time.time); lateTiles.Add(t); }
+
+        /// <summary>The trees of a few hexes (the next in turn, at most four a call) that burnt out under a minute ago within reach of map (x, z): dst as
+        /// <see cref="TreeCrowns(float, float, float, float4[])"/>, born the second each one catches (Time.time).</summary>
+        public int LateTrees(float x, float z, float reach, float4[] dst, float[] born)
+        {
+            int n = 0;
+            for (int k = lateTiles.Count, hexes = 0; k > 0 && hexes < 4 && n < dst.Length; k--)
+            {
+                if (lateTiles.Count == 0) break;
+                int q = lateCursor++ % lateTiles.Count, t = lateTiles[q];
+                if (t >= burntAt.Length || burntAt[t] <= 0 || Time.time - burntAt[t] > 60f) { lateTiles[q] = lateTiles[lateTiles.Count - 1]; lateTiles.RemoveAt(lateTiles.Count - 1); continue; }
+                float cx = world.Grid.CenterX(t), cz = world.Grid.CenterZ(t), dx = world.Grid.DxWrap(x, cx), dz = cz - z;
+                if (dx * dx + dz * dz > reach * reach) continue;
+                n = TreeCrowns(cx, cz, 1.05f, dst, n, born, t);
+                hexes++;
+            }
+            return n;
+        }
+
+        /// <summary>Diagnostics (captures): every standing tree (kind 0-3, its batch) and bush (4) within r of map (x, z): map x, z, height scale and instance alpha.</summary>
+        public int Plants(float x, float z, float r, List<(int kind, float x, float z, float tall, float alpha)> into)
+        {
+            into.Clear();
+            var g = world.Grid;
+            foreach (var ch in chunks)
+            {
+                if (ch == null || !ch.HasMesh) continue;
+                for (int kind = 0; kind < 5; kind++)
+                {
+                    var b = kind == 0 ? ch.TreesA : kind == 1 ? ch.TreesB : kind == 2 ? ch.TreesC : kind == 3 ? ch.TreesD : ch.Understory;
+                    for (int i = 0; b != null && i < b.Count; i++)
+                    {
+                        var d = b.Data[i];
+                        float dx = g.DxWrap(x, d.Row0.w), dz = -d.Row2.w - z;
+                        if (dx * dx + dz * dz <= r * r) into.Add((kind, d.Row0.w, -d.Row2.w, d.Row1.y, d.Color.w));
+                    }
+                }
+            }
+            return into.Count;
+        }
+
         /// <summary>The hex is no forest any more on the map but its trees still stand, charred (the job keeps drawing them).</summary>
         bool WoodBurnt(int t)
         {
@@ -139,7 +184,7 @@ namespace SE.Runtime.Landscape
             {
                 int stage = growthNext[t] & 3, m = woodMem[t];
                 if (stage == 0) { if (Growth[t] != 0) burntAt[t] = 0; }
-                else if (burntAt[t] == 0) burntAt[t] = woodSeeded && stage == 1 ? math.max(1, (int)Time.time) : -1000;
+                else if (burntAt[t] == 0) { if (woodSeeded && stage == 1) BurnsOut(t); else burntAt[t] = -1000; }
                 if (world.Terrain[t] == 4) m = 1 | (t < world.Dense.Length && world.Dense[t] != 0 ? 2 : stage == 0 ? 0 : m & 2);
                 else if (stage == 0 && (m & 1) != 0)
                 {
@@ -294,7 +339,7 @@ namespace SE.Runtime.Landscape
                     a.Fresh[lr * cs + lq] = trackFresh[t];
                     trackFresh[t] = 0;   // a lane topples once
                     a.Crushed[lr * cs + lq] = crushed[t];
-                    if (burntAt[t] == 0 && Growth[t] == 0 && JustBurnt(t)) burntAt[t] = math.max(1, (int)Time.time);
+                    if (burntAt[t] == 0 && Growth[t] == 0 && JustBurnt(t)) BurnsOut(t);
                     a.BurntAt[lr * cs + lq] = burntAt[t];
                 }
             // this chunk's fell discs move into the job (each disc is listed once per hex it reaches)

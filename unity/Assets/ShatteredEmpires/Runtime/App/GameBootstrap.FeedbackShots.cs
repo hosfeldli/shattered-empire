@@ -1197,6 +1197,7 @@ namespace SE.Runtime.App
             if (only.Contains(",treepass,")) yield return TreePassShots(Cam, Shot, Settle);   // fb/treepass: today's oak and bush beside the new ones (GameBootstrap.TreePassShots.cs)
             if (only.Contains(",treeseason,")) yield return TreeSeasonShots(Cam, Shot, Settle);   // fb/treepass: a real wood through the seasons
             if (only.Contains(",treefire,")) yield return TreeFireShots(Cam, Shot, Settle, dir);   // fb/treepass: the crowns as a forest fire passes (the default staging)
+            if (only.Contains(",treefront,")) yield return TreeFrontShots(Cam, Shot, Settle, dir);   // fb/treepass: the front through a mixed wood, and the count of trees that went black without burning (--scenario=flames)
             if (only.Contains(",treefall,")) yield return TreeFallShots(Cam, Settle, dir);   // fb/treepass: every kind going over (clips)
             if (only.Contains(",treeburn,")) yield return TreeBurnShots(Cam, Shot, Settle, dir);   // fb/treepass: every kind burning and burnt out
             if (only.Contains(",treepush,")) yield return TreePushShots(Cam, Shot, Settle, dir);   // fb/treepass: a tank pushing through a wood (clips, --scenario=forest)

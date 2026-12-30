@@ -664,8 +664,9 @@ namespace SE.Runtime.Landscape
         }
 
         /// <summary>fb/treepass: the instance alpha of a plant whose hex burnt out at `at` seconds (Time.time; -1000: before this client looked):
-        /// 1100 + at + its shrub variant when leafy, -(1101 + at) when bare. What the front never reached inside the hex chars from then on (SE/Foliage SE_PlantChar).</summary>
-        static float Burnt(float a, int at) => a < -.5f ? -(1101f + at) : 1100f + at + math.frac(math.max(a, 0f));
+        /// 1100 + at + its shrub variant when leafy, -(1101 + at) when bare. What the front never reached inside the hex burns from then on (SE/Foliage SE_PlantFire).
+        /// h (0..1, the plant's own): what is left standing when the hex burns out catches one after another over eight seconds.</summary>
+        static float Burnt(float a, int at, float h) { if (at > 0) at += (int)(h * 8.99f); return a < -.5f ? -(1101f + at) : 1100f + at + math.frac(math.max(a, 0f)); }
 
         /// <summary>R13: tree size by biome look: scrubby in the rocky desert, tall spruce in the boreal woods.</summary>
         float LookTreeScale(int b) => Look == BiomeLook.Desert ? .76f : Look == BiomeLook.Boreal && (b == 4 || b == 6) ? 1.06f : 1f;
@@ -1556,7 +1557,7 @@ namespace SE.Runtime.Landscape
                         int noShrub = int.MaxValue;   // a tree that goes over leaves no new bush
                         if (TreeLook != 0) { if (fdCut != 0 || topple) TreeVariety(v, i, t, tb, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref noShrub); else TreeVariety(v, i, t, tb, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref understory); }   // fb/treelook
                         if (!conifer && plantSnow > 0f) inst.Color = WithSnow(inst.Color);   // fb/treepass
-                        if (gStand) inst.Color.w = Burnt(inst.Color.w, burntAt);   // fb/treepass
+                        if (gStand) inst.Color.w = Burnt(inst.Color.w, burntAt, Hash(i * 71 + t, Seed + 29));   // fb/treepass
                         int species = conifer ? 1 : BroadleafSpecies(i, t, tb, dense, lined);
                         if (fdCut != 0) { if (fdFall) EmitFall(inst, species, x, y, z, fdAngle); continue; }   // fb/forestdrive; fb/treepass: the very tree that stood there goes over
                         if (topple) { EmitFall(inst, species, x, y, z, 100f + Hash(i * 61 + t, Seed + 23) * 6.283f); continue; }
@@ -1653,11 +1654,11 @@ namespace SE.Runtime.Landscape
                         {
                             // fb/treepass: the bushes of a burnt hex are charred; those a heavy hull drove over lie flat
                             var bush = Understory[u];
-                            if (gStand && gStage == 1) bush.Color.w = Burnt(bush.Color.w, burntAt);
+                            if (gStand && gStage == 1) bush.Color.w = Burnt(bush.Color.w, burntAt, Hash(i * 71 + u - under0, Seed + 31));
                             if (LaneTrees != 0 && ShrubDown(i, lr * Cs + lq, bush.Row0.w, -bush.Row2.w, cx, cz)) Flatten(ref bush);
                             Understory[u] = bush;
                         }
-                    if (gStand && gStage == 1) for (int u = hedge0; u < treeA; u++) { var h = TreesA[u]; if (math.abs(h.Color.w) < 50f) { h.Color.w = Burnt(h.Color.w, burntAt); TreesA[u] = h; } }
+                    if (gStand && gStage == 1) for (int u = hedge0; u < treeA; u++) { var h = TreesA[u]; if (math.abs(h.Color.w) < 50f) { h.Color.w = Burnt(h.Color.w, burntAt, Hash(i * 71 + u - hedge0, Seed + 37)); TreesA[u] = h; } }
                     if (Foliage2 != 0 && Floor.IsCreated && gStage != 1) PlaceFloor(v, i, b, cx, cz, dense, ref floor);
                 }
             lo.subMeshCount = 1;
