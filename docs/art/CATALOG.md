@@ -246,7 +246,13 @@ Still short / next:
 ## Handoff: base art (base-art, round 1, 2026-12-12; read with env-art's below)
 
 Goal: make player bases a grounded stylised-realism military base (CoH3 / Iron Harvest / Steel Division), not clean sci-fi toys. Captures are in `D:/Projects/se_scratch/shots/base/`: the befores (`before_*.png`) are env-art's, `bl_*` are Blender, and `hq_*` are in game from the stronghold showcase on port 8101. Nothing is half-written.
-- **HQ redesigned** (build_buildings.py `headquarters`, all three tiers). It is an octagonal reinforced-concrete command bunker with an inradius of .49, so the gates still dock at .505; collision walls are unchanged.
+- **Replaced on 2026-12-30 by the forward base** (user's pick from three mock-ups): `headquarters(tier)` in build_buildings.py. The bunker below is history.
+  - Rules for it (user): no parked vehicles, since none match the game's own, and every tier grows upwards.
+  - Tier I: HESCO yard wall, two guard towers, a one-storey operations building, one hut, a 0.40 mast. Tier II: two storeys under a glazed command floor, four towers, a second hut, the radar dome. Tier III: concrete T-walls, three storeys under the command floor, the highest towers, a 0.82 mast.
+  - The headquarters' gun stands in a sandbagged pit on the highest roof (layout `mount`). Gates, collision walls, flags and the .49 inradius are unchanged.
+  - Damage is hand placed: s1 a roof corner, the yard wall and a hut; s2 half the building, two breaches, a tower, the dome and the mast lying across the yard; s3 a ruin with one burnt corner standing (`ruin_extra`; `damage_extra` dresses s1 and s2). Parts with the role `steady` (tower legs, lamp poles) fall only where a blast reaches them.
+  - Fire, soot and the collapse follow the building in the yard, not the whole octagon: `yardWalls` in CityRenderer.BurnOpenings.cs. Change it together with the recipe. Captures: `hqlook` in GameBootstrap.FeedbackShots.cs.
+- **HQ redesigned** (2026-12-12, no longer in the game; build_buildings.py `headquarters`, all three tiers). It is an octagonal reinforced-concrete command bunker with an inradius of .49, so the gates still dock at .505; collision walls are unchanged.
   - Bunker: battered footing, buttresses, hooded firing slits and a parapet.
   - Command block: offset, two storeys, with observation windows and a sandbagged blast porch.
   - Roof deck: MG nests, a camouflage net, a generator, drums, crates, a guyed lattice mast, whip antennas and a dish.

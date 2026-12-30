@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using SE.Core.Protocol;
 using SE.Runtime.Rendering;
 using Unity.Mathematics;
 using UnityEngine;
@@ -21,6 +22,32 @@ namespace SE.Runtime.Cities
     public sealed partial class CityRenderer
     {
         static readonly Dictionary<string, List<Opening>> openingsOf = new Dictionary<string, List<Opening>>();
+
+        /// <summary>Forward base (2026-12-30): the headquarters is a walled yard, so its fire, soot and breaches belong to the
+        /// operations building inside (build_buildings.py headquarters), whose height differs per tier, not to the recorded
+        /// footprint (the yard wall). Keyed by the staged model.</summary>
+        static readonly Dictionary<string, List<FootRect>> yardWalls = new Dictionary<string, List<FootRect>>
+        {
+            ["town"] = new List<FootRect> { new FootRect { Z = -.03f, HalfW = .22f, HalfD = .135f, Top = .144f } },
+            ["town_t2"] = new List<FootRect> { new FootRect { Z = -.03f, HalfW = .22f, HalfD = .135f, Top = .268f }, new FootRect { Z = -.03f, HalfW = .125f, HalfD = .11f, Top = .386f } },
+            ["town_t3"] = new List<FootRect> { new FootRect { Z = -.03f, HalfW = .22f, HalfD = .135f, Top = .392f }, new FootRect { Z = -.03f, HalfW = .125f, HalfD = .11f, Top = .51f } },
+        };
+
+        /// <summary>The name a building burns under: its type, or for the headquarters the model of its tier.</summary>
+        public string FireKey(in BuildingRecord b) => b.Type == "town" && b.HasPosition && b.City > 0 ? StagedKey("town", SiteTier(b.City)) ?? "town" : b.Type;
+
+        /// <summary>The walls a fire burns on (by <see cref="FireKey"/>): the recorded footprint, or the building in the headquarters' yard.</summary>
+        public static bool FireWalls(string key, out List<FootRect> rects)
+            => yardWalls.TryGetValue(key, out rects) || Footprints.TryGetValue(key, out rects) && rects.Count > 0;
+
+        /// <summary>The walls that come down in a collapse: for the headquarters the yard wall as well as the building in it.</summary>
+        public static bool CollapseWalls(string key, out List<FootRect> rects)
+        {
+            if (!yardWalls.TryGetValue(key, out var block)) return Footprints.TryGetValue(key, out rects) && rects.Count > 0;
+            rects = new List<FootRect>(block);
+            if (Footprints.TryGetValue("town", out var yard)) foreach (var w in yard) { var r = w; r.Top = .13f; rects.Add(r); }
+            return true;
+        }
         static readonly Dictionary<string, List<Opening>> recordedOpenings = new Dictionary<string, List<Opening>>();
         static readonly Dictionary<string, float> modelTopOf = new Dictionary<string, float>();
         static readonly Dictionary<string, RoofGrid> roofOf = new Dictionary<string, RoofGrid>();

@@ -34,7 +34,7 @@ namespace SE.Runtime.Effects
             if (PerfFlags.OffBurnStages) { Fire(p + new float3(R() - .5f, 0, R() - .5f) * .5f, .35f); return; }
             radius = math.clamp(radius, .15f, .7f);
             int seats = band <= 1 ? 2 : band == 2 ? 2 + (Hash01(seed, 2) < .5f ? 1 : 0) : 3 + (Hash01(seed, 3) < .6f ? 1 : 0);
-            if (type != null && !PerfFlags.OffFlameTongue && CityRenderer.Footprints.TryGetValue(type, out var rects) && rects.Count > 0)
+            if (type != null && !PerfFlags.OffFlameTongue && CityRenderer.FireWalls(type, out var rects))
             {
                 // fb/buildingfire: out of the real windows and along the roof line
                 if (!PerfFlags.OffBldSeats && BodiesOn && BuildingFireOpenings(p, radius, rects, band, seed, type, yaw)) return;

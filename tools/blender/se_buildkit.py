@@ -14,7 +14,7 @@
 #                           chunks and fallen slabs, bent frame stubs, charred pads
 #
 # Damage is generated from the intact geometry, deterministic per building name: every primitive gets a role
-# (shell / tall / detail / glass / ground) from its shape, blasts are placed on the largest shells' roof corners,
+# (shell / tall / detail / glass / ground; 'steady' by hand: legs and poles only a blast may cut) from its shape, blasts are placed on the largest shells' roof corners,
 # and faces are refined, cut and charred per part. The same blasts drive the layout records' stage visibility
 # ("@N" suffix: drawn while the stage is <= N), so team marks and emblems vanish with the roof they sat on.
 # LOD (lod=True): small details dropped, segment counts halved, no bevels, coarser damage refinement.
@@ -23,7 +23,7 @@ from mathutils import Vector, Matrix, Euler
 import se_meshkit
 from se_meshkit import Asset, PAL, CONCRETE, BRICK, SHEET, ASPHALT, FABRIC, PLAIN, GLASS, SOIL, ROCK, ARMOR
 
-GLASS_KEYS = {'window', 'glass', 'optic', 'lamp', 'tail', 'glassb'}
+GLASS_KEYS = {'window', 'glass', 'optic', 'lamp', 'tail', 'glassb', 'hq_glass'}
 
 
 # Base-art 2026-12-12: the "Base" tiling atlas layer (tools/blender/build_base_atlas.py). Palette keys map onto its
@@ -416,7 +416,7 @@ class Builder:
             # so a wall of bags does not turn into bricks at 60 % health; only the shells that get cut are built flat
             flat = self.stage > 0
             if flat and getattr(rec, 'keep_detail_bevels', False) and rec.info is not None and i < len(rec.info) and rec.info[i] is not None:
-                flat = rec.info[i].role in ('shell', 'tall')
+                flat = rec.info[i].role in ('shell', 'tall', 'steady')
             _replay(a, kind, args, kw, self.lod, flat)
         groups = _faces_by_pid(a)
         if rec.info is None:
@@ -438,7 +438,10 @@ class Builder:
         if self.stage == 0: return a
         self.next_pid = len(rec.parts) + 10
         if self.stage == 3: self.ruin()
-        else: self.damage(blasts_for(rec, self.stage))
+        else:
+            self.damage(blasts_for(rec, self.stage))
+            # forward base (2026-12-30): optional hand-made dressing of a damaged stage, as ruin_extra is for the ruin
+            if getattr(rec, 'damage_extra', None): rec.damage_extra(self, self.stage)
         return a
 
     # ---- helpers that add new geometry after the recorded parts
@@ -693,7 +696,7 @@ class Builder:
                 if p.role == 'detail' and self.rnd.random() < .3 and not self.lod:
                     self.chunk(c.x, c.y, max(.012, min(.03, max(p.size.x, p.size.y) * .5)), p.key.split('~')[0] + '~2')
                 continue
-            if p.role == 'tall':
+            if p.role in ('tall', 'steady'):
                 thin = max(p.size.x, p.size.y) < .06
                 if thin or p.lo.z > .08:
                     bmesh.ops.delete(a.bm, geom=faces, context='FACES')

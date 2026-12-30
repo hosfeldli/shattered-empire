@@ -89,7 +89,11 @@ namespace SE.Runtime.Cities
             // the building's solid walls; the two largest carry the marks
             FootRect main = new FootRect { HalfW = .26f, HalfD = .22f }, second = main;
             bool any = false;
-            if (Footprints.TryGetValue(b.Type, out var rects))
+            List<FootRect> rects = null;
+            // the headquarters: the building in its yard, at its tier's height (CityRenderer.BurnOpenings.cs)
+            bool yard = staged && b.Type == "town" && FireWalls(StagedKey(b.Type, tier), out rects);
+            if (yard) height = rects[0].Top;
+            if (yard || Footprints.TryGetValue(b.Type, out rects))
                 foreach (var r in rects)
                 {
                     float area = r.HalfW * r.HalfD;

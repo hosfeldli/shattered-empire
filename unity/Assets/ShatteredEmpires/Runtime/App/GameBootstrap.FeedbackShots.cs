@@ -3013,6 +3013,35 @@ namespace SE.Runtime.App
                 }
             }
 
+            // hqlook (2026-12-30, the forward base): your headquarters at each tier, intact, damaged and heavily damaged, and its
+            // ruin, close and at tactical zoom. Tier, health, gun and ruin are set on this client's copy only (the server's base
+            // is untouched), so keep this group last in a run.
+            if (Want("hqlook"))
+            {
+                int homeId = 0;
+                foreach (var s in session.Objectives.Values)
+                    if (s.Owner == session.CivId && s.IsBase && s.Headquarters != 0 && s.Operational) { homeId = s.Id; break; }
+                if (homeId == 0 || !session.Structures.Buildings.TryGetValue(session.Objectives[homeId].Headquarters, out var hq0)) Debug.Log("FB-SHOTS hqlook: no own base");
+                else
+                {
+                    var site0 = session.Objectives[homeId];
+                    var at = new Vector3(site0.X, 0, site0.Z);
+                    for (int tier = 1; tier <= 3; tier++)
+                        foreach (var (hp, look) in new[] { (100, "ok"), (50, "hurt"), (25, "wreck"), (0, "ruin") })
+                        {
+                            var s = site0; s.Tier = tier;
+                            if (hp > 0) { var b = hq0; b.Hp = hp; b.Gun = tier - 1; session.Structures.Buildings[hq0.Id] = b; }
+                            else { s.Headquarters = 0; s.RazedTier = tier; session.Structures.Buildings.Remove(hq0.Id); }
+                            session.Objectives[homeId] = s;
+                            city.DirtyAll();
+                            Cam(at, 3.6f, 25f, 46f); yield return Settle(hp == 100 ? 5f : 3f);
+                            yield return Shot($"hqlook_t{tier}_{look}");
+                            if (hp == 100) { Cam(at, 11f, 25f); yield return Settle(1.5f); yield return Shot($"hqlook_t{tier}_tactical"); }
+                        }
+                    session.Objectives[homeId] = site0; session.Structures.Buildings[hq0.Id] = hq0; city.DirtyAll();
+                }
+            }
+
             // 1. the barracks' 4x4 upgrade grid on a base you own
             if (Want("base"))
             {

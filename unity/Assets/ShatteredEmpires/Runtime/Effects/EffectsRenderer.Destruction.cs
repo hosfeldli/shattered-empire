@@ -33,6 +33,10 @@ namespace SE.Runtime.Effects
 
         static readonly System.Collections.Generic.Dictionary<string, float> buildingRadius = new System.Collections.Generic.Dictionary<string, float>();
 
+        /// <summary>The radius of the walls a building's fire burns on (CityRenderer.FireWalls): the headquarters' is its operations
+        /// building, not its yard.</summary>
+        public static float FireRadius(string key, float fallback) => key != null && key.StartsWith("town") ? .26f : BuildingRadius(key, fallback);
+
         /// <summary>
         /// A building type's footprint radius (map units) from the walls the city renderer recorded for it
         /// (CityRenderer.Footprints), so a collapse throws dust and rubble as wide as the building really is.

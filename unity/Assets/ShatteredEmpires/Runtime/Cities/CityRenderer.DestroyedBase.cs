@@ -59,14 +59,13 @@ namespace SE.Runtime.Cities
                 Module(c, Part.RubbleC, -.05f, -.08f, new float3(.46f, .22f, .40f), new float3(.86f));
                 Module(c, Part.CollapseB, .18f, .2f, new float3(.42f, .16f, .32f), new float3(.82f), .3f);
             }
-            // scorch under and round the wreck; a burnt-out vehicle on the forecourt
+            // scorch under and round the wreck
             var at = new float2(site.X, site.Z);
             if (!OverWater(at))
             {
                 GroundSector(at, 0, .50f, 0, 2 * math.PI, -.0026f, RazedSoot * tint, Yard(SurfaceKind.Soil));
                 GroundSector(at, .50f, .62f, 0, 2 * math.PI, -.0025f, RazedAsh * tint, Yard(SurfaceKind.Soil));
             }
-            Module(c, Part.CarWreck, .38f, .46f, new float3(.13f), new float3(.42f, .39f, .36f) * tint, Hash(seed, 9) * 6.28f);
             // a captured base without a new headquarters yet flies its new owner's flag on the wreck's forecourt
             if (site.Owner >= 0) { var f = c; f.Civ = CivColor(site.Owner).xyz; Flag(f, -.31f, .40f, .48f); }
         }
