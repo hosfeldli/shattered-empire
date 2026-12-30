@@ -96,8 +96,8 @@ namespace SE.Runtime.Effects
             dugSquads[id] = new Dug { Level = level, At = at };
             // the line runs across a stable heading per squad (no facing on the wire); pits a little irregular
             uint h = (uint)id * 2654435761u;
-            float yaw = (h & 1023) / 1023f * math.PI;
-            math.sincos(yaw, out float sn, out float cs);
+            float lineYaw = (h & 1023) / 1023f * math.PI;
+            math.sincos(lineYaw, out float sn, out float cs);
             var along = new float2(cs, -sn);
             float shade = math.lerp(1f, .78f, math.saturate(wet));
             var earth = new float4(.42f * shade, .35f * shade, .26f * shade, .9f);
@@ -108,10 +108,10 @@ namespace SE.Runtime.Effects
                 {
                     float j = ((h >> (k * 4 + 10)) & 15) / 15f - .5f;
                     var p = at + along * ((k - (Pits - 1) * .5f) * Spread + j * .012f) + new float2(sn, cs) * j * .02f;
-                    Stamp(p, yaw + j * .5f, new float2(.034f, .022f), earth);
+                    Stamp(p, lineYaw + j * .5f, new float2(.034f, .022f), earth);
                 }
             if (level >= 2)   // the scrape joining the holes: a shallow, narrower trough along the line
-                Stamp(at, yaw, new float2(Spread * (Pits - 1) + .03f, .014f), earth * new float4(1.08f, 1.08f, 1.08f, .8f));
+                Stamp(at, lineYaw, new float2(Spread * (Pits - 1) + .03f, .014f), earth * new float4(1.08f, 1.08f, 1.08f, .8f));
         }
 
         void Stamp(float2 p, float yaw, float2 size, float4 color)

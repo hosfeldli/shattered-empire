@@ -6,11 +6,11 @@
 //   dig     a rifle squad halted there: it digs in at the ordinary rule (infantryBehaviour.js DIG), foxholes about 18 s in,
 //           deeper about 48 s in
 //   stance  a rifle squad a dev task walks through stand, kneel, prone, kneel, stand and a dive every 24 s, with small
-//           hits of 2-4 hp (a third of the men or so flinch) and, every third round, one man killed (the casualty's beat)
+//           hits of 1-2.5 hp (a third of the men or so flinch) and, every third round, one man killed (the casualty's beat)
 //   walk    a rifle squad shuttling 1.2 sideways and back: moving and halting every 8 s (the gait to idle blend)
 // 2.0-3.1 beyond the row, the marks lane: a rifle squad, the repair drone team and an IFV (mech_infantry) driving 3 across
 // and back every 15 s (foot units leave no tread or tyre marks; the IFV keeps its tracks), and on the steepest open
-// ground near the HQ a fourth squad held kneeling (the kneel fitted to the slope). Nothing is hurt but the stance squad.
+// ground within 30 of the HQ a fourth squad held kneeling (the kneel fitted to the slope). Nothing is hurt but the stance squad.
 // The client (GameBootstrap.InfantryShots.cs, tools/fb-shots.mjs --scenario=infantry) frames each close, by day and night,
 // in clear weather, rain (mud) and lying snow.
 import { isWater, T } from './constants.js';
@@ -26,7 +26,7 @@ const ROW = [-1, 0, 1.1];   // dig, stance, walk: their place across d
 const LANE = [{ type: 'rifle_squad', along: 2.0 }, { type: 'repair_drone_team', along: 2.5 }, { type: 'mech_infantry', along: 3.1 }];
 // the stance squad's round (seconds into the 24 s round): its posture and the hits it takes (hp)
 const STANCE = [[0, 'STAND'], [4, 'COVER'], [9, 'PRONE'], [14, 'COVER'], [18, 'STAND'], [20, 'DIVE'], [21.2, 'STAND']];
-const HITS = [[1.5, 3], [6, 2], [7.2, 4], [11, 3], [16, 2.5]];
+const HITS = [[1.5, 2], [6, 1.5], [7.2, 2.5], [11, 1.5], [16, 1]];   // 8.5 hp a round: under one man's share (9), so the round's heal keeps them all
 const ROUND = 24, KILL_AT = 19;
 
 export function stageInfantry(game) {
@@ -56,25 +56,25 @@ export function stageInfantry(game) {
   if (!best) best = { c: { x: wrapX(home.x + 6), z: home.z }, d: { x: 1, z: 0 } };
   const { c, d } = best;
   const yaw = Math.atan2(d.x, d.z);
-  // the steepest open ground within 12 of the HQ, away from the row: the kneel on a slope
+  // the steepest open ground within 30 of the HQ, away from the row: the kneel on a slope
   let slope = null, steep = 0;
   for (let t = 0; t < w.terr.length; t++) {
     if (!open(t)) continue;
     const ct = centerOf(t);
-    if (distance(ct, home) > 12 || distance(ct, c) < 2.5) continue;
+    if (distance(ct, home) > 30 || distance(ct, c) < 2.5) continue;
     for (let k = 0; k < 6; k++) {
       const n = NB[t * 6 + k];
       if (!open(n)) continue;
       const g = Math.abs(w.elev[n] - w.elev[t]);
       const cn = centerOf(n), p = { x: wrapX(ct.x + dxBetween(ct.x, cn.x) * .5), z: (ct.z + cn.z) * .5 };
-      if (g > steep && stand(p)) { steep = g; slope = { x: p.x, z: p.z, fall: Math.atan2(dxBetween(cn.x, ct.x), ct.z - cn.z) }; }
+      if (g > steep && stand(p)) { steep = g; slope = { x: p.x, z: p.z, facing: Math.atan2(dxBetween(cn.x, ct.x), ct.z - cn.z) }; }
     }
   }
   const put = (type, p) => { for (const r of [.05, .3, .6, 1]) { const u = game.spawn(me, type, p, r); if (u) return u; } return null; };
   const face = (u, a) => { if (u) Object.assign(u, { mode: 'guard', yaw: a }); return u; };
   const [dig, stance, walk] = ROW.map((s) => face(put('rifle_squad', at(c, d, 0, s)), yaw));
-  const lane = LANE.map((l) => face(put(l.type, at(c, d, l.along, -1.6)), yaw + Math.PI / 2));
-  const kneel = slope ? face(put('rifle_squad', slope), slope.fall) : null;
+  const lane = LANE.map((l) => face(put(l.type, at(c, d, l.along, -1.6)), yaw - Math.PI / 2));
+  const kneel = slope ? face(put('rifle_squad', slope), slope.facing) : null;
   const t0 = game.time;
   if (dig) dig.haltAt = t0 - 2;   // its first foxholes about 18 s in, the deeper ones about 48 s in (DIG.first 20, second 50)
   const walkEnds = [at(c, d, 0, ROW[2]), at(c, d, 0, ROW[2] + 1.2)];
@@ -112,7 +112,7 @@ export function stageInfantry(game) {
       fb: { home: { id: home.id, x: home.x, z: home.z }, field: c, row: { x: d.x, z: d.z }, yaw,
         dig: id(dig), stance: id(stance), walk: id(walk), kneel: id(kneel), lane: lane.map(id),
         digAt: at(c, d, 0, ROW[0]), stanceAt: at(c, d, 0, ROW[1]), walkAt: at(c, d, 0, ROW[2] + .6),
-        laneAt: at(c, d, 2.5, 0), slope: slope ? { x: slope.x, z: slope.z, fall: slope.fall, rise: steep } : null, round: ROUND },
+        laneAt: at(c, d, 2.5, 0), slope: slope ? { x: slope.x, z: slope.z, facing: slope.facing, rise: steep } : null, round: ROUND },
     } },
   };
 }

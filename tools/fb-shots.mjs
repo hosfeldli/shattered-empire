@@ -84,6 +84,10 @@ for (const biome of biomes) {
   // --scenario=tidewalls a ~70 s camera run of the Black Tide breaking on your reinforced wall (for a recording, no stills)
   // fb/forestdrive (2026-12-29; server devForestDriveScenario.js, client GameBootstrap.ForestDriveShots.cs): --scenario=forest a tank column through a wood, then the wood worn by a long match
   if (arg('scenario', '') === 'forest') args.push('-battle', 'fbforest');
+  // fb/infantryanim (2026-12-29; server devInfantryScenario.js, client GameBootstrap.InfantryShots.cs): --scenario=infantry squads flinching,
+  // kneeling, going prone and digging in close up, the foot-marks lane (a squad, the repair drone team, an IFV) on grass, mud and snow, day
+  // and night (~4 min); add --perf-off=infantryanim,footmarks for the before frames
+  if (arg('scenario', '') === 'infantry') args.push('-battle', 'fbinfantry');
   // fb/groundfix (2026-12-29; server devGroundFixScenario.js, client GameBootstrap.GroundFixShots.cs): --scenario=crater tanks in shell craters
   // by the base walls (court, yard, gate, approach road, open ground) close and tactical; add --perf-off=groundfix for the before frames
   if (arg('scenario', '') === 'crater') args.push('-battle', 'fbcrater');
