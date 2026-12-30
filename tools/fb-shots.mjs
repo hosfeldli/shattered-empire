@@ -128,8 +128,9 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'aircombat') args.push('-battle', 'fbaircombat', '-fb-only', 'aircombat');
   // --scenario=airflight (airflight, 2026-12-29): dogfights, a fighter jet on helicopters, the Warthog's gun run, SAM detonations and shoot-downs ('fbairflight'; -fb-tour <s> per follow)
   if (arg('scenario', '') === 'airflight') args.push('-battle', 'fbairflight', '-fb-only', 'airflight');
-  // --scenario=bombrun (fb/bombchevron, 2026-12-29): two bombers' planned runs (flat ground beside the Black Tide's gate lane, a hill) at
-  // close / mid / far / wide zoom, the gate lane alone, by night, FPS lines ('fbbombrun' on Hollow Vale, a Blight lane map). Before: --perf-off=bombchevron
+  // --scenario=bombrun (fb/bombchevron, 2026-12-29): two bombers' planned runs beside the Black Tide's gate lane (flat ground, a slope) at
+  // close / combat / middle / far zoom, by night, real-speed clips and FPS lines ('fbbombrun' on Hollow Vale; --map-id=citadel_hill for a
+  // second place, any Blight lane map works). Before: --perf-off=bombchevron
   if (arg('scenario', '') === 'bombrun') args.push('-battle', 'fbbombrun', '-objective', 'horde', '-map-id', arg('map-id', 'hollow_vale'), '-fb-only', 'bombrun');
   if (arg('scenario', '') === 'arty') args.push('-battle', 'fbarty', '-fb-only', 'arty');
   // --scenario=upgrades (fb/upgrade1, 2026-12-28): upgraded units under fire ('fbupgrades'): the line's kit, reactive tiles and

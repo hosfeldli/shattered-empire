@@ -4,7 +4,10 @@
 // -objective horde), so the Black Tide's gate lane for the first wave is drawn (amber chevrons into the gate); the
 // breather is held open for the whole capture. Two of your bombers fly Strike orders whose planned runs the client draws:
 //  - flat: on the flattest open ground beside the gate lane's approach, running the same way as the lane
-//  - hill: over the steepest open slope near the gate, heading so the run crosses the most relief
+//  - hill: on the steepest open slope beside the lane on its other side, heading with the lane or 45 degrees off it,
+//    whichever crosses the most relief
+// Both lie beside the drawn lane (its last 10 units into the gate), so a frame looking down the lane shows the Tide's lane
+// and the bomb run side by side.
 // They circle on their racetracks but never open the bay (no craters on the ground being compared), kept fuelled and
 // alive. The client (GameBootstrap.BombRunShots.cs, group 'bombrun') selects each and frames its run at close, mid and
 // far zoom with the gate lane in view.
@@ -46,27 +49,32 @@ export function stageBombRun(game) {
     }
     return { range: hi - lo, forest: forest / n };
   };
-  // flat: beside the approach (2-9 units out from the gate, 4-7 to either side), the flattest with the fewest trees
+  // flat: beside the approach (2-9 units out from the gate, 3.5-6 to either side: clear of the lane's 3.2 width), the
+  // flattest with the fewest trees
   let flat = null;
-  for (let t = 2; t <= 9; t += 1) for (const side of [-1, 1]) for (let off = 4; off <= 7; off += 1) {
+  for (let t = 2; t <= 9; t += 1) for (const side of [-1, 1]) for (let off = 3.5; off <= 6; off += .5) {
     const ax = wrapX(gate.x - ux * t + side * uz * off), az = gate.z - uz * t - side * ux * off;
     const r = sample(ax, az, laneH);
     if (!r) continue;
-    const score = r.range + r.forest * .3 + Math.abs(off - 5) * .01;
-    if (!flat || score < flat.score) flat = { x: ax, z: az, h: laneH, score, range: r.range };
+    const score = r.range + r.forest * .3 + Math.abs(off - 4.5) * .01;
+    if (!flat || score < flat.score) flat = { x: ax, z: az, h: laneH, score, range: r.range, side };
   }
-  // hill: within 16 of the gate, any heading of eight, the most relief under the run (few trees)
+  // hill: beside the lane on the other side (1-10 out from the gate, 3-6.5 off it), the most relief under the run
+  // (few trees); if that side has no room, the same side as the flat run but clear of it
   let hill = null;
-  for (let iz = -16; iz <= 16; iz += 1) for (let ix = -16; ix <= 16; ix += 1) {
-    if (ix * ix + iz * iz > 256) continue;
-    const ax = wrapX(gate.x + ix), az = gate.z + iz;
-    if (flat && Math.hypot(dxBetween(flat.x, ax), az - flat.z) < 6) continue;
-    for (let k = 0; k < 8; k++) {
-      const hd = k * Math.PI / 4, r = sample(ax, az, hd);
-      if (!r || r.forest > .25) continue;
-      const score = r.range - r.forest * .2;
-      if (!hill || score > hill.score) hill = { x: ax, z: az, h: hd, score, range: r.range };
+  for (const pass of [0, 1]) {
+    for (let t = 1; t <= 10; t += 1) for (const side of [-1, 1]) for (let off = 3; off <= 6.5; off += .5) {
+      if (flat && (pass === 0) !== (side !== flat.side)) continue;
+      const ax = wrapX(gate.x - ux * t + side * uz * off), az = gate.z - uz * t - side * ux * off;
+      if (flat && Math.hypot(dxBetween(flat.x, ax), az - flat.z) < 6) continue;
+      for (const turn of [0, -1, 1]) {
+        const hd = laneH + turn * Math.PI / 4, r = sample(ax, az, hd);
+        if (!r || r.forest > .25) continue;
+        const score = r.range - r.forest * .2 - Math.abs(turn) * .01;
+        if (!hill || score > hill.score) hill = { x: ax, z: az, h: hd, score, range: r.range };
+      }
     }
+    if (hill) break;
   }
   const bombers = [];
   for (const [kind, spot] of [['flat', flat], ['hill', hill]]) {
@@ -97,7 +105,7 @@ export function stageBombRun(game) {
   return {
     reply: { t: 'ack', scenario: {
       name: 'fbbombrun', arena: tileAt(gate.x, gate.z), A: bombers.map((b) => b.u.id), B: [],
-      fb: { home: { id: home.id, x: home.x, z: home.z }, gate: { x: gate.x, z: gate.z, ux, uz, lane: L ? L.name : null }, runs: bombers.map(runOf) },
+      fb: { map: game.mapId, home: { id: home.id, x: home.x, z: home.z }, gate: { x: gate.x, z: gate.z, ux, uz, lane: L ? L.name : null }, runs: bombers.map(runOf) },
     } },
   };
 }

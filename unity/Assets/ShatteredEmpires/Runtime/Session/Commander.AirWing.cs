@@ -246,7 +246,7 @@ namespace SE.Runtime.Session
 
         // fb/bombchevron (2026-12-29; the user: "change the bombing run line to something more resembling the gradient chevrons
         // for the tide attack lanes", and no coloured washes on the ground): the run in the chevron language of the Black Tide's
-        // gate lanes (HordeTelegraphs.Gates / Chevrons): soft-edged chevrons on a faint band, pointing down the run, faint where
+        // gate lanes (HordeTelegraphs.Gates / Chevrons): soft-edged chevrons with no wash between them, pointing down the run, faint where
         // the bomber lines up and brightening toward the release point and the target, in the order's own colour.
         /// <summary>Width of the approach and egress lanes (map units); the stick's band is a blast wide (2 x <see cref="StickRadius"/>).</summary>
         const float RunLaneWidth = .8f;
@@ -286,20 +286,22 @@ namespace SE.Runtime.Session
             float h = (hv % 10000) / 1000f;
             bool open = hv >= 10000;   // on the run with the bay open: the stick is falling
             var f = new RunFrame { X = g.NearX(av / 8192 / 10f, nearX), Z = (av % 8192) / 10f, Fx = Mathf.Sin(h), Fz = Mathf.Cos(h), Rgb = color.xyz };
-            float first = -(StickBombs - 1) * .5f * StickSpacing, last = -first, release = first - StickLead, a = color.w * RunStrength;
+            float first = -(StickBombs - 1) * .5f * StickSpacing, last = -first, release = first - StickLead;
+            // a little stronger from far out, where the run is small on screen (the texture's mips keep the strokes bold too)
+            float a = color.w * RunStrength * Mathf.Lerp(1f, 1.35f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(14f, 45f, cam.Distance)));
             // the glint: a soft wave down the whole run, from short of the line-up point to past the egress
             f.Glint = Mathf.Lerp(-StickLineUp - 1.5f, last + StickRadius + 4f, Mathf.Repeat(time / 2.4f, 1f));
             // the approach: from where it lines up to the release point, chevrons evenly spaced (the first tile starts where a whole
             // number of them ends exactly at the release point)
             float tileA = RunLaneWidth * RunTileAspect;
             int na = Mathf.Clamp(Mathf.RoundToInt((release + StickLineUp) / tileA), 1, RunMaxTiles);
-            RunTiles(f, release - na * tileA, tileA, na, RunLaneWidth, a * .14f, a * .7f, 1.6f);
+            RunTiles(f, release - na * tileA, tileA, na, RunLaneWidth, a * .06f, a * .7f, 1.8f);
             // the stick: a blast wide, from the release point to the far edge of the last bomb's blast
             float stickLen = last + StickRadius - release, wS = 2f * StickRadius, hot = open ? 1.2f : 1f;
             int ns = Mathf.Clamp(Mathf.RoundToInt(stickLen / (wS * RunTileAspect)), 1, RunMaxTiles);
             RunTiles(f, release, stickLen / ns, ns, wS, a * hot, a * .82f * hot, 1f);
             // the egress: past the target, fading out
-            RunTiles(f, last + StickRadius, tileA, 4, RunLaneWidth, a * .5f, a * .06f, 1f);
+            RunTiles(f, last + StickRadius, tileA, 4, RunLaneWidth, a * .5f, a * .04f, 1.3f);
         }
 
         /// <summary>
@@ -363,15 +365,16 @@ namespace SE.Runtime.Session
             bombLaneMat = new Material(shader) { name = "SE bomb run chevrons", enableInstancing = true, renderQueue = 2460 };
             bombLaneMat.SetTexture("_MainTex", bombLaneTex);
             bombLanes = new InstanceBatch(SE.Runtime.Effects.FadingMarks.Quad("SE bomb run quad"), bombLaneMat, 48)
-            { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3, Shadows = ShadowCastingMode.Off, ReceiveShadows = true };
+            { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f), Buffering = 3, Shadows = ShadowCastingMode.Off, ReceiveShadows = false };   // as the Tide lanes
             return bombLanes;
         }
 
         /// <summary>
         /// One chevron per tile, pointing along +v (down the run), in the Tide lane texture's language (HordeTelegraphs.Texture(2)):
-        /// a very faint band with soft sides (no wash) and a soft-edged chevron with a rounded tip. The chevron lies wholly inside the
-        /// tile, so one tile can stand alone, and the band repeats along v, so tiles join without a seam. White: the instance
-        /// colour tints it.
+        /// a soft-edged chevron with a rounded tip whose arms fade out at the lane's sides, and nothing between the chevrons (no
+        /// coloured wash on the ground). The chevron lies wholly inside the tile, so tiles join without a seam. White: the
+        /// instance colour tints it. The mips keep the strokes' coverage (each level's alpha leans to the brightest of the four
+        /// texels under it), so the chevrons stay bold from far out instead of fading into the grass.
         /// </summary>
         static Texture2D RunLaneTexture()
         {
@@ -387,10 +390,25 @@ namespace SE.Runtime.Session
                     // the chevron's centre line: the tip forward at v .76 on the axis, the arms back to v .25 at the sides
                     float d = Mathf.Abs(v - (.8f - 1.1f * Mathf.Sqrt(u * u + .0016f)));
                     float chevron = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((.14f - d) / .1f));   // a solid core, soft outer edges
-                    px[y * S + x] = new Color32(255, 255, 255, (byte)(255f * Mathf.Clamp01(side * (.1f + .9f * chevron))));
+                    px[y * S + x] = new Color32(255, 255, 255, (byte)(255f * Mathf.Clamp01(side * chevron)));
                 }
-            t.SetPixels32(px);
-            t.Apply(true, true);
+            t.SetPixels32(px, 0);
+            for (int level = 1, n = S / 2; n >= 1; level++, n /= 2)
+            {
+                var mip = new Color32[n * n];
+                int row = 2 * n;   // the level above, one row
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        int q = 2 * y * row + 2 * x;
+                        int a0 = px[q].a, a1 = px[q + 1].a, a2 = px[q + row].a, a3 = px[q + row + 1].a;
+                        float mean = (a0 + a1 + a2 + a3) * .25f, max = Mathf.Max(Mathf.Max(a0, a1), Mathf.Max(a2, a3));
+                        mip[y * n + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(Mathf.Lerp(mean, max, .6f)));
+                    }
+                t.SetPixels32(mip, level);
+                px = mip;
+            }
+            t.Apply(false, true);
             return t;
         }
 

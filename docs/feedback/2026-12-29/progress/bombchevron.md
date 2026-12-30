@@ -25,11 +25,12 @@ opaque, untextured, and the instance colour's alpha is read as **emission**, not
 those batches therefore ignores any lane texture (no chevrons, no soft sides) and the strike colour's alpha (.85) turns
 into glow: a solid, glowing orange slab. The stepped edges: the band was a few long flat slabs (InstanceData.TRS, a yaw
 only), each at the ground height under its own centre, so on any slope each slab sits flat at its own height, its ends
-step against the next one, the uphill side sinks into the hill and the downhill side floats (after_stick.png in
+step against the next one, the uphill side sinks into the hill and the downhill side floats (aircombat_bomb_stick.png in
 airflight_shots/bomb_after shows exactly that). Even through the decal shader, one long quad carrying the whole lane
 texture would have smeared the chevrons (texture stretched over the run) and still sat flat at one height.
-Reproduced in this lane's build with `SE_BOMB_REPRO=1` (a temporary path, removed before commit): see
-`bombchevron_shots/repro/`.
+Reproduced in this lane's build with a temporary path (six flat slabs, .8 / 1.56 wide, into `routeLines` at their
+centres' heights; removed before commit): the same opaque glowing orange slabs, stepped and separating on the hill —
+`D:/Projects/se_scratch/fb/bombchevron_shots/composites/diag_repro.jpg` (the airflight attempt beside the repro).
 
 ### 2–5. The new run (Session/Commander.AirWing.cs BombRunMark / RunTiles / BombLanes / RunLaneTexture)
 - One instanced batch on **SE/GroundDecal** (the Tide lanes' shader: lit like the ground, soft alpha, pulled toward the eye,
@@ -61,6 +62,7 @@ strike/escort route lines and the target ring/crosshair should get the same chev
 - `Runtime/Session/Commander.Action.cs` — one line: `DrawBombLanes(images)` after `DrawAirOrders(time)`.
 - `Runtime/Session/Commander.cs` — Dispose: `DisposeBombLanes()`.
 - `Runtime/Core/PerfFlags.cs` (shared) — `OffBombChevron` at the end of each block (field, ParseOff, DescribeOff).
+- Test: `test/bombrun-staging-2026-12-29.test.js` (the staging: flat and hill runs, never releasing, the Tide held).
 - Captures: `server/sim/devBombRunScenario.js` (new; dev battle `fbbombrun`: two bombers held on their runs over a flat and a
   hilly stretch beside a Tide gate lane, never releasing), `server/sim/actionGame.js` (import + one stage line),
   `Runtime/App/GameBootstrap.BombRunShots.cs` (new), `Runtime/App/GameBootstrap.FeedbackShots.cs` (whitelist + dispatch line),

@@ -1190,7 +1190,7 @@ namespace SE.Runtime.App
             if (battleKey == "fbforest") yield return ForestDriveShots(Cam, Shot, Settle);   // fb/forestdrive (GameBootstrap.ForestDriveShots.cs)
             if (battleKey == "fbcrater") yield return GroundFixShots(Cam, Shot, Settle);   // fb/groundfix (GameBootstrap.GroundFixShots.cs)
             if (battleKey == "fbairflight") yield return AirFlightShots(AimAir, Cam, AimAt, Shot, Settle, Wait);   // airflight (GameBootstrap.AirFlightShots.cs)
-            if (battleKey == "fbbombrun") yield return BombRunShots(Cam, Shot, Settle);   // fb/bombchevron (GameBootstrap.BombRunShots.cs)
+            if (battleKey == "fbbombrun") yield return BombRunShots(dir, Cam, Shot, Settle);   // fb/bombchevron (GameBootstrap.BombRunShots.cs)
             if (only.Contains(",terrainlook,")) yield return TerrainLookShots(dir, Cam, Shot, Settle);   // fb/terrainlook (GameBootstrap.TerrainLookShots.cs), any staging
             if (only.Contains(",grassgpu,")) yield return GrassShots(dir, Cam, Shot, Settle);   // fb/grassgpu (GameBootstrap.GrassShots.cs), any staging
             if (only.Contains(",wrecks,")) yield return WreckShots(Cam, Shot, Settle);   // fb/wrecks (GameBootstrap.WreckShots.cs), the 'fbveh' staging
