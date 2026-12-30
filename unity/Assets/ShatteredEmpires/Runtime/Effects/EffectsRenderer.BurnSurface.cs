@@ -37,6 +37,9 @@ namespace SE.Runtime.Effects
             public int[] Comp;
             public float[] CompD;
             public float CollapseTop;
+            // the holes the fire has burned through the roof (map: xyz the roof point over its middle, w its radius; w 0: none),
+            // set by the roof fire each tick (BuildingFire.cs) for the shader: a ragged dark hole, a glowing rim, the tiles lit
+            public float4 Breach, Breach2;
         }
 
         /// <summary>fb/buildingfire rework (the research report: "not every compartment is at the same stage at once"): how far
@@ -81,9 +84,10 @@ namespace SE.Runtime.Effects
         readonly BldBurn[] bldBurns = new BldBurn[MaxBldBurns];
         int bldBurnCount;
         static readonly float[] ShareBase = { .1f, .25f, .5f, .8f }, ShareCap = { .3f, .55f, .85f, 1f }, CharCap = { .3f, .55f, .8f, 1f }, SootCap = { .35f, .6f, .85f, 1f };
-        readonly Vector4[] burnA = new Vector4[MaxBurnSpots], burnB = new Vector4[MaxBurnSpots];
+        readonly Vector4[] burnA = new Vector4[MaxBurnSpots], burnB = new Vector4[MaxBurnSpots], burnC = new Vector4[MaxBurnSpots], burnD = new Vector4[MaxBurnSpots];
         readonly int[] burnPick = new int[MaxBurnSpots];
-        static readonly int BldBurnAId = Shader.PropertyToID("_SE_BldBurnA"), BldBurnBId = Shader.PropertyToID("_SE_BldBurnB"), BldBurnCountId = Shader.PropertyToID("_SE_BldBurnCount");
+        static readonly int BldBurnAId = Shader.PropertyToID("_SE_BldBurnA"), BldBurnBId = Shader.PropertyToID("_SE_BldBurnB"), BldBurnCountId = Shader.PropertyToID("_SE_BldBurnCount"),
+            BldBurnCId = Shader.PropertyToID("_SE_BldBurnC"), BldBurnDId = Shader.PropertyToID("_SE_BldBurnD");
 
         [StructLayout(LayoutKind.Sequential)]
         struct SootGpu { public float4 A, B; }   // A: xyz the window head (Unity world), w half width; B: x, z the outward normal, y height, w amount
@@ -226,6 +230,9 @@ namespace SE.Runtime.Effects
                 float glowReach = r.Share * r.Span + .04f;
                 burnA[k] = new Vector4(ow.x, ow.y, ow.z, charReach);
                 burnB[k] = new Vector4(r.Heat, glowReach, r.Ground, r.Ground + math.max(r.Top, .1f));
+                // the roof holes (kept once burned through: a hole stays when the fire dies back), in Unity world
+                burnC[k] = BreachGpu(r.Collapsed ? default : r.Breach, shift);
+                burnD[k] = BreachGpu(r.Collapsed ? default : r.Breach2, shift);
                 // the soot over each opening the fire has burned out of (the origin's darkest)
                 int burnt = r.Soot < .02f || r.Blind ? 0 : math.min(r.Order.Length, (int)math.ceil(r.MaxShare * r.Order.Length));
                 for (int j = 0; j < burnt && soot < MaxSoot; j++)
@@ -260,6 +267,8 @@ namespace SE.Runtime.Effects
             }
             Shader.SetGlobalVectorArray(BldBurnAId, burnA);
             Shader.SetGlobalVectorArray(BldBurnBId, burnB);
+            Shader.SetGlobalVectorArray(BldBurnCId, burnC);
+            Shader.SetGlobalVectorArray(BldBurnDId, burnD);
             Shader.SetGlobalFloat(BldBurnCountId, n);
             Shader.SetGlobalFloat(BldInteriorOffId, PerfFlags.OffBldInterior ? 1f : 0f);
             lastBurnSpots = n;
@@ -286,6 +295,13 @@ namespace SE.Runtime.Effects
             Graphics.RenderMeshPrimitives(new RenderParams(sootMaterial) { worldBounds = bounds, matProps = sootBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, sootMesh, 0, soot);
         }
         int lastBurnSpots = -1;
+
+        static Vector4 BreachGpu(float4 m, float shift)
+        {
+            if (m.w <= 0f) return Vector4.zero;
+            var w = MapSpace.W(m.xyz);
+            return new Vector4(w.x + shift, w.y, w.z, m.w);
+        }
 
         /// <summary>A building coming down (BuildingCollapse): if it was burning, the fire bursts out of the fall: a shower of
         /// sparks and embers, burning debris thrown out, a flare; then the ruin smoulders (DrawBuildingBurn).</summary>
