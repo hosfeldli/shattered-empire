@@ -405,6 +405,7 @@ Shader "SE/Foliage"
                     o.positionWS = p; o.rootWS = root;
                     o.normalWS = (half3)normalize(_WorldSpaceCameraPos - p);
                     o.fireI = (half4)SE_FireOwn(root); o.fireI.r = (half)SE_CorruptionOwn(root);
+                    o.fireI.a = SE_FieldChar(root, o.fireI.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex
                     o.color = half4((half3)c.rgb, 1);
                     o.vary = half4((half)SE_NHash(root.xz * 3.17), (half)SE_NHash(root.zx * 5.31 + 1.7), (half)s.y, (half)c.a);
                     o.positionCS = TransformWorldToHClip(p);
@@ -435,6 +436,7 @@ Shader "SE/Foliage"
                 o.fireI = _Rock < .5 ? (half4)SE_FireOwn(root) : 0;
                 // blightatmo (as InstancedLit): r, the fire's ash (unused here), carries the Mire's corruption at the root
                 if (_Rock < .5) o.fireI.r = (half)SE_CorruptionOwn(root);
+                if (_Rock < .5) o.fireI.a = SE_FieldChar(root, o.fireI.a);   // fb/firelook checkpoint 2b: charred as the front passes, not by hex
                 // bark keeps its own warm albedo rather than inheriting a green canopy tint (as InstancedLit)
                 bool bark = _Rock < .5 && (surface == 13u || surface != 12u && v.vcolor.r > v.vcolor.g * 1.15);   // 13: bark (build_trees.py)
                 half3 tint = bark ? half3(1, 1, 1) : (half3)c.rgb;

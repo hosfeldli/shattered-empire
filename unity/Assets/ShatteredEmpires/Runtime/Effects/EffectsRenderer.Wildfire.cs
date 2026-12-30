@@ -74,7 +74,7 @@ namespace SE.Runtime.Effects
             if (revision == fireRevision) return;
             fireRevision = revision;
             fireCount = 0;
-            if (burning == null || grid == null || burning.Length == 0) return;
+            if (burning == null || grid == null || burning.Length == 0) { ObserveFireField(grid); return; }   // fb/firelook checkpoint 2b: the arrival field (FireFront.cs)
             if (firePos.Length < burning.Length)
             {
                 int n = firePos.Length;
@@ -91,6 +91,7 @@ namespace SE.Runtime.Effects
                 fireCount++;
             }
             FireFront(grid);
+            ObserveFireField(grid);   // fb/firelook checkpoint 2b
         }
 
         /// <summary>Which edges of each burning hex face forest still to burn (the front), and the smoke plumes' clusters.</summary>
@@ -542,6 +543,7 @@ namespace SE.Runtime.Effects
         void ClearWildfire()
         {
             fireCount = 0; fireRevision = int.MinValue; fireLightCount = 0; spotCount = 0;
+            ResetFireField();   // fb/firelook checkpoint 2b
             fireGlow?.Clear();
         }
 

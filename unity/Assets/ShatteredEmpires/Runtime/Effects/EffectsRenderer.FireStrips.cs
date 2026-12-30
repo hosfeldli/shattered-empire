@@ -22,7 +22,8 @@ namespace SE.Runtime.Effects
     /// line along every front segment's foot (about half a flame's height wide), g the char just behind it (the burning side), so
     /// Terrain.shader paints a continuous glowing edge with black right behind it; the fire light map lights the grass and trunks
     /// in front (SplatBodies). The volume fronts fade out as the strips fade in (zoom 5.5-7.5; _SE_FrontStripMix).
-    /// -perf-off firestrip: the volume fronts at every zoom and no front line map.
+    /// -perf-off firestrip: the volume fronts at every zoom. (Checkpoint 2b: the strips are the front markers riding the fire's
+    /// arrival field, EffectsRenderer.FireFront.cs; the ground reads the field's window, not a line map.)
     /// </summary>
     public sealed partial class EffectsRenderer
     {
@@ -88,7 +89,6 @@ namespace SE.Runtime.Effects
         float BeginStrips()
         {
             stripCount = 0;
-            UpdateFrontMap();
             if (PerfFlags.OffFireStrip || !SheetsOn || !StripsReady()) { Shader.SetGlobalFloat(FrontStripMixId, 0f); return 0f; }
             float mix = 1f - math.smoothstep(5.5f, 7.5f, ViewDistance);
             if (mix < .002f) mix = 0f; else if (mix > .998f) mix = 1f;
@@ -104,6 +104,18 @@ namespace SE.Runtime.Effects
             float half = StripHalf(b.Length) * StripTune.y;
             float3 a = root - ax * half, c = root + ax * half;
             a.y = MapSpace.W(new float3(0, b.GyA, 0)).y; c.y = MapSpace.W(new float3(0, b.GyB, 0)).y;
+            if (b.Ends)
+            {
+                // checkpoint 2b: a front marker's strip, its two ends laid on the field's contour (it bends with the line);
+                // its image the root's (the body's wrap shift)
+                float3 sh = root - MapSpace.W(b.Pos);
+                a = MapSpace.W(b.EndA) + sh; c = MapSpace.W(b.EndB) + sh;
+                float2 m2 = (a.xz + c.xz) * .5f;
+                float2 tw = c.xz - a.xz;
+                float lw = math.length(tw);
+                half = math.max(lw * .5f * StripTune.y, .05f);
+                if (lw > 1e-4f) { a.xz = m2 - tw / lw * half; c.xz = m2 + tw / lw * half; }
+            }
             // the strip's flames as tall as the body's, within what the bake stands: the card scales uniformly with its length and
             // stretches up at most a third
             float len = half * 2f, natural = len * StripFlameM / StripFrameM;   // the bake's flame height on a card this long
@@ -117,14 +129,14 @@ namespace SE.Runtime.Effects
             stripGpu[stripCount++] = new StripGpu
             {
                 A = new float4(a, b.Seed), B = new float4(c, b.Heat), M = new float4(root, cardH),
-                P = new float4(fps, math.frac(b.Seed * .6180339f) * 64f, 0f, 1f),
+                P = new float4(fps, math.frac(b.Seed * .6180339f) * 64f, 0f, math.smoothstep(.02f, .3f, b.Heat)),   // checkpoint 2b: a dying front fades, it does not pop
             };
         }
 
         void DrawStrips(Bounds bounds, float mix)
         {
             if (stripCount == 0 || mix <= 0f || stripMaterial == null) return;
-            if (mix < 1f) for (int i = 0; i < stripCount; i++) stripGpu[i].P.w = mix;
+            if (mix < 1f) for (int i = 0; i < stripCount; i++) stripGpu[i].P.w *= mix;
             stripBuffer.SetData(stripGpu, 0, 0, stripCount);
             stripBlock.SetBuffer(StripsId, stripBuffer);
             stripBlock.SetTexture(StripAtlasId, stripAtlas);
@@ -132,90 +144,6 @@ namespace SE.Runtime.Effects
             stripBlock.SetFloat(FxTimeId, fxClock);
             stripBlock.SetVector(StripLookId, StripLook);
             Graphics.RenderMeshPrimitives(new RenderParams(stripMaterial) { worldBounds = bounds, matProps = stripBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, stripMesh, 0, stripCount);
-        }
-
-        // ---- the front line map (Terrain.shader paints the glowing edge from it) ----
-        Texture2D frontMap;
-        float[] frontR, frontG;
-        ushort[] frontPx;
-        float frontMapAt = -1f;
-        bool frontMapLive;
-
-        void UpdateFrontMap()
-        {
-            bool want = !PerfFlags.OffFireStrip && SheetsOn && ViewDistance < 14f && bodyCount > 0;
-            if (!want)
-            {
-                if (frontMapLive) { frontMapLive = false; Shader.SetGlobalVector(FrontRectId, Vector4.zero); }
-                return;
-            }
-            if (frontMapLive && fxClock - frontMapAt < 1f / 15f && fxClock >= frontMapAt) return;
-            frontMapAt = fxClock;
-            if (frontMap == null)
-            {
-                frontMap = new Texture2D(FrontMapRes, FrontMapRes, TextureFormat.RGHalf, false, true) { name = "SE front line map", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point };
-                frontR = new float[FrontMapRes * FrontMapRes]; frontG = new float[FrontMapRes * FrontMapRes];
-                frontPx = new ushort[FrontMapRes * FrontMapRes * 2];
-                Shader.SetGlobalTexture(FrontTexId, frontMap);
-            }
-            float size = math.clamp(ViewDistance * 2.2f + 6f, 12f, 40f), texel = size / FrontMapRes;
-            float minX = math.floor((ViewFocus.x - size * .5f) / texel) * texel, minZ = math.floor((-ViewFocus.z - size * .5f) / texel) * texel;   // world z = -map z
-            System.Array.Clear(frontR, 0, frontR.Length); System.Array.Clear(frontG, 0, frontG.Length);
-            int any = 0;
-            for (int i = 0; i < bodyCount; i++)
-            {
-                var b = bodies[i];
-                if (b.Kind != BodyFront || b.Heat < .03f) continue;
-                float half = StripHalf(b.Length) / StripFrameOverFuel;   // the burning fuel's length, not the card's margin
-                var out2 = new float2(b.Axis.y, -b.Axis.x);   // toward the ground still to burn (Axis = (-dir.y, dir.x))
-                // the glowing line: about half a flame's height wide, brightest where the flames stand tallest
-                float w = math.clamp(b.Height * .12f, .03f, .07f) * StripTune.z;
-                SplatLine(frontR, b.Pos.xz, b.Axis, half, w, math.saturate(b.Heat * (.45f + .8f * b.Height) * StripTune.w), minX, minZ, texel);
-                // the char right behind it (the burning side)
-                SplatLine(frontG, b.Pos.xz - out2 * (w + .07f), b.Axis, half, .12f, 1f, minX, minZ, texel);
-                any++;
-            }
-            for (int k = 0; k < frontR.Length; k++)
-            {
-                frontPx[k * 2] = Mathf.FloatToHalf(math.min(frontR[k], 2f));
-                frontPx[k * 2 + 1] = Mathf.FloatToHalf(math.min(frontG[k], 1f));
-            }
-            frontMap.SetPixelData(frontPx, 0);
-            frontMap.Apply(false, false);
-            frontMapLive = any > 0;
-            Shader.SetGlobalVector(FrontRectId, frontMapLive ? new Vector4(minX, minZ, 1f / texel, 1f) : Vector4.zero);
-        }
-
-        /// <summary>A capsule along a front segment into one of the front map's channels (max, so overlaps stay one line).</summary>
-        void SplatLine(float[] ch, float2 mapMid, float2 axis, float half, float width, float value, float minX, float minZ, float texel)
-        {
-            float x = mapMid.x, dxw = x - ViewFocus.x;
-            if (viewPeriod > 0f) x -= viewPeriod * math.round(dxw / viewPeriod);
-            // in the map's world-z-flipped window: z is -map z, so the axis's z flips too
-            float2 c = new float2(x, -mapMid.y), ax = new float2(axis.x, -axis.y);
-            float reach = half + width;
-            int x0 = (int)math.floor((c.x - reach - minX) / texel), x1 = (int)math.floor((c.x + reach - minX) / texel);
-            int z0 = (int)math.floor((c.y - reach - minZ) / texel), z1 = (int)math.floor((c.y + reach - minZ) / texel);
-            if (x1 < 0 || z1 < 0 || x0 >= FrontMapRes || z0 >= FrontMapRes) return;
-            x0 = math.max(x0, 0); z0 = math.max(z0, 0); x1 = math.min(x1, FrontMapRes - 1); z1 = math.min(z1, FrontMapRes - 1);
-            float inv = 1f / (width * width);
-            for (int j = z0; j <= z1; j++)
-            {
-                float pz = minZ + (j + .5f) * texel - c.y;
-                int row = j * FrontMapRes;
-                for (int i = x0; i <= x1; i++)
-                {
-                    float px = minX + (i + .5f) * texel - c.x;
-                    float along = px * ax.x + pz * ax.y;
-                    float across = -px * ax.y + pz * ax.x;
-                    float over = math.max(math.abs(along) - half, 0f);
-                    float d2 = (across * across + over * over) * inv;
-                    if (d2 >= 1f) continue;
-                    float f = 1f - d2; f *= f;
-                    float v = value * f;
-                    if (v > ch[row + i]) ch[row + i] = v;
-                }
-            }
         }
 
         void DisposeStrips()

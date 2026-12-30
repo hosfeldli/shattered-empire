@@ -125,19 +125,24 @@ float SE_WeatherSnow(float2 xz, float ny)
     return saturate(smoothstep(.15, .75, cover + (noise - .5) * .45) * facing);
 }
 float4 SE_FireAt(float2 xz) { return _SE_FireTex.SampleLevel(s_linear_repeat_sampler, SE_MapUVc(xz), 0); }
-// fb/firelook checkpoint 2: the front line map (EffectsRenderer.FireStrips.cs; r the glowing edge, g the char behind it), a
-// window in world xz (_SE_FrontRect: xy corner, z 1 / texel, w 1 while live), so no blade stands over the painted edge
+// fb/firelook checkpoint 2b: the fire's arrival field (EffectsRenderer.FireFront.cs, as Terrain.shader SE_FireField reads it):
+// x the signed distance to the front (units, < 0 burnt), y the seconds since it passed, z its heat, w how far the window covers
 Texture2D<float4> _SE_FrontTex;
 float4 _SE_FrontRect;
-float SE_FrontAt(float2 xz)
+float4 _SE_FrontInfo;
+float4 SE_FireField(float2 xz)
 {
-    if (_SE_FrontRect.w < .5) return 0;
-    float2 q = (xz - _SE_FrontRect.xy) * _SE_FrontRect.z - .5;
-    if (any(q < 0) || any(q > 254)) return 0;
+    if (_SE_FrontRect.w <= 0) return float4(9, -8, 0, 0);
+    float2 q = (xz - _SE_FrontRect.xy) * _SE_FrontRect.zw - .5;
+    float2 n = _SE_FrontInfo.xy - 2;
+    if (any(q < 0) || any(q > n)) return float4(9, -8, 0, 0);
     int2 c = (int2)floor(q); float2 f = q - c;
-    float2 a = lerp(lerp(_SE_FrontTex.Load(int3(c, 0)).rg, _SE_FrontTex.Load(int3(c.x + 1, c.y, 0)).rg, f.x),
-                    lerp(_SE_FrontTex.Load(int3(c.x, c.y + 1, 0)).rg, _SE_FrontTex.Load(int3(c + 1, 0)).rg, f.x), f.y);
-    return max(a.x * 1.5, a.y);
+    float2 a = _SE_FrontTex.Load(int3(c, 0)).rg, b = _SE_FrontTex.Load(int3(c.x + 1, c.y, 0)).rg;
+    float2 d = _SE_FrontTex.Load(int3(c.x, c.y + 1, 0)).rg, e = _SE_FrontTex.Load(int3(c + 1, 0)).rg;
+    float2 v = lerp(lerp(a, b, f.x), lerp(d, e, f.x), f.y);
+    float2 g = float2(lerp(b.x - a.x, e.x - d.x, f.y) * _SE_FrontRect.z, lerp(d.x - a.x, e.x - b.x, f.x) * _SE_FrontRect.w);
+    float edge = min(min(q.x, q.y), min(n.x - q.x, n.y - q.y));
+    return float4(v.x / max(length(g), 1e-3), -v.x, v.y, saturate(edge / 16));
 }
 
 [numthreads(8, 1, 1)]
@@ -328,19 +333,26 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
     // the first short green back in the scrub stage
     float4 fireG = (SE_FireAt(xz + float2(.6, .35)) + SE_FireAt(xz + float2(-.6, -.35)) + SE_FireAt(xz + float2(-.35, .6)) + SE_FireAt(xz + float2(.35, -.6))) * .25;
     float burnt = 0, fringe = 0, sprout = 0;
-    if (fireG.r + fireG.g + fireG.b > .004)
+    float4 ffd = SE_FireField(xz);   // fb/firelook checkpoint 2b
+    if (fireG.r + fireG.g + fireG.b > .004 || (ffd.w > 0 && ffd.x < .4))
     {
         float an = SE_NR(xz * 3.7 + 9.1) * .6 + SE_NR(xz * 11.0 - 2.3) * .4;
         float edgeN = (an - .5) * .30;
         burnt = smoothstep(.13, .27, fireG.r + edgeN) * (1.0 - apron);
         fringe = smoothstep(.03, .13, fireG.r + edgeN) * (1.0 - burnt) * (1.0 - apron);
+        // checkpoint 2b: where the field covers, no blade behind the front or in its flames' foot (a hair ahead of the contour),
+        // singed just ahead; the blaze no longer clears a whole burning hex before the front reaches it
+        float fdist = ffd.x + (an - .5) * .035;
+        burnt = lerp(burnt, smoothstep(.05, -.01, fdist) * (1.0 - apron), ffd.w);
+        fringe = lerp(fringe, (1 - smoothstep(.05, .25, fdist)) * (1.0 - burnt) * (1.0 - apron), ffd.w);
+        fireG.g *= 1.0 - ffd.w;
         float fresh = smoothstep(.62, .92, fireG.r);
+        fresh = lerp(fresh, lerp(1.0, fresh, smoothstep(120.0, 300.0, max(ffd.y, 0))), ffd.w);   // no shoots for minutes after the front
         sprout = (1.0 - fresh) * smoothstep(.45, .7, SE_NR(xz * 31.0 + 4.7) * .55 + (1.0 - an) * .45);
         dens *= 1.0 - burnt * (1.0 - sprout * .8);
         dens *= 1.0 - saturate(fireG.g * 3.0);
         dens *= 1.0 - smoothstep(.05, .5, fireG.b) * .5;
     }
-    dens *= 1.0 - smoothstep(.04, .22, SE_FrontAt(xz));   // fb/firelook: the fire front's glowing edge and the char behind it
     // the Blight: ground its slick has held is dead and pressed flat (Horde/MireCorruption.cs)
     float rotK = 0;
     if (_Masks.z > .5)

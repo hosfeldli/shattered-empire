@@ -31,7 +31,7 @@ namespace SE.Runtime.Effects
 
         /// <summary>A sheet or front: Axis the unit direction it runs along (map xz), Length its half-length along it; Radius
         /// is then its half-depth across. Plain bodies have Length 0 (round).</summary>
-        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; }   // GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs)
+        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; public float3 EndA, EndB; public bool Ends; }   // GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs); EndA/EndB (map) a front marker's strip ends on the fire's contour (FireFront.cs)
 
         [StructLayout(LayoutKind.Sequential)]
         struct FireBodyGpu
@@ -229,6 +229,7 @@ namespace SE.Runtime.Effects
         /// <summary>The heat follows the fuel slowly (up over ~2 s, down over ~8 s once nothing renews it); the tips smoke.</summary>
         void TickBodies(float dt)
         {
+            TickFireField(dt);   // checkpoint 2b: the fire's arrival field, its front markers and its window (FireFront.cs)
             if (dt <= 0f) return;
             bodyLow = -1; bodyLowValue = float.MaxValue;
             for (int i = 0; i < bodyCount; i++)
@@ -276,7 +277,7 @@ namespace SE.Runtime.Effects
 
         void DrawBodies(Bounds bounds)
         {
-            if (bodyCount == 0) { if (frontMapLive) UpdateFrontMap(); return; }   // (the front line map goes out with the fronts)
+            if (bodyCount == 0) return;
             if (!bodyTried)
             {
                 bodyTried = true;
@@ -525,7 +526,8 @@ namespace SE.Runtime.Effects
             int tile = fireTile[i], edges = fireEdges[i], fuel = fireFuel[i];
             float c = HexChar != null ? HexChar(tile) : .3f;
             int spent = 1;
-            if (edges != 0 && fireGrid != null)
+            bool fieldOn = FieldOn && field.Any;   // checkpoint 2b: the front is the field's markers (FireFront.cs), not the hex's edges
+            if (edges != 0 && fireGrid != null && !fieldOn)
             {
                 float cx = fireGrid.CenterX(tile), cz = fireGrid.CenterZ(tile);
                 for (int d = 0; d < 6; d++)
@@ -583,6 +585,18 @@ namespace SE.Runtime.Effects
                 float s0 = math.clamp(.17f - .19f * math.clamp(proj, -1f, 1f) + (ht - .5f) * .1f, 0f, .36f);
                 float win = math.smoothstep(s0, s0 + .05f, c) * (1f - math.smoothstep(s0 + .18f, s0 + .29f, c));
                 if (c < s0 + .29f) any = true;
+                if (fieldOn)
+                {
+                    // checkpoint 2b: a crown torches as the front passes its tree (the field's age there), about a third of
+                    // them, each for ~10 s: at combat zoom a few at a time along the line, not every crown of the hex together
+                    float age = FieldAge(t.x, t.y);
+                    if (!float.IsNaN(age))
+                    {
+                        float a0 = 1f + 3f * ht;
+                        win = ht < .38f ? math.smoothstep(a0, a0 + 2f, age) * (1f - math.smoothstep(a0 + 8f, a0 + 12f, age)) : 0f;
+                        if (age < a0 + 12f) any = true;
+                    }
+                }
                 if (win < .04f) continue;
                 float h = math.clamp(t.z, .15f, 1.6f), cr = math.clamp(t.w, .06f, .5f);
                 float gy = GroundAt != null ? GroundAt(t.x, t.y) : p.y;

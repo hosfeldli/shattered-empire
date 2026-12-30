@@ -68,7 +68,11 @@ Shader "SE/FireStrip"
                 float2 e2 = normalize(lerp(ax, rightH * (dot(ax, rightH) >= 0 ? 1 : -1), k) + 1e-5);
                 float Le = L * lerp(1, .75, k);
                 float u = a.uv.x, v = a.uv.y;
-                float3 foot = float3(M.x + e2.x * (u - .5) * Le, u < .25 ? A.y : (u > .75 ? B.y : M.y), M.z + e2.y * (u - .5) * Le);
+                // checkpoint 2b: the foot on the front's curve (A, M and B are on the fire's contour), straightened only as it
+                // turns end-on
+                float2 bent = u < .25 ? A.xz : (u > .75 ? B.xz : M.xz);
+                float2 fxz = lerp(bent, M.xz + e2 * (u - .5) * Le, k);
+                float3 foot = float3(fxz.x, u < .25 ? A.y : (u > .75 ? B.y : M.y), fxz.y);
                 // the card's up: in the screen plane, square to its line (the bake's own 45-degree view)
                 float3 e = float3(e2.x, 0, e2.y);
                 float3 fwd = normalize(M - _WorldSpaceCameraPos);
@@ -99,6 +103,8 @@ Shader "SE/FireStrip"
                 float e = (float)t.r * t.r;          // the flame light reaching the eye
                 float smoke = t.g, cov = t.b;
                 float fade = i.data2.z;
+                // checkpoint 2b: the strip's ends melt into its overlapping neighbours (no lone thin tongue at a hard end)
+                fade *= smoothstep(0, .16, i.uv.x) * smoothstep(1, .84, i.uv.x);
                 // soft where the card meets the ground or whatever stands in the fire
                 if (_SE_SoftParticles > .5)
                 {

@@ -55,7 +55,9 @@ namespace SE.Runtime.Effects
             float size = math.clamp((ViewDistance * 1.3f + 4f) * 2f, 16f, 200f), texel = size / FireMapRes;
             float minX = math.floor((ViewFocus.x - size * .5f) / texel) * texel, minZ = math.floor((-ViewFocus.z - size * .5f) / texel) * texel;   // world z = -map z
             System.Array.Clear(fireMapSum, 0, fireMapSum.Length);
-            if (fireCount > 0 && !PerfFlags.OffWildfire)
+            // fb/firelook checkpoint 2b: where the arrival field is drawn the front markers and the crowns light the ground at the
+            // flames' foot (SplatBodies); a light at every burning hex's middle lit the burnt ground behind the front orange
+            if (fireCount > 0 && !PerfFlags.OffWildfire && !frontMapLive)
                 for (int i = 0; i < fireCount; i++)
                 {
                     float lv = fireLevel[i];
