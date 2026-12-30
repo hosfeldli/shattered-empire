@@ -382,6 +382,32 @@ def _refine(a, pid, L, near, iters=12):
     if quads: bmesh.ops.triangulate(bm, faces=quads)
 
 
+def _drop_islands(a, pid, foot, keep_largest):
+    """After a part was cut: remove the pieces that hang on nothing, joined to the rest by no edge and not standing on the
+    part's foot. keep_largest keeps the biggest piece too (a roof or an upper storey, whose foot is not on the ground)."""
+    faces = [f for f in a.bm.faces if f[a.pidl] == pid]
+    if not faces: return
+    at = lambda v: (round(v.co.x, 4), round(v.co.y, 4), round(v.co.z, 4))
+    by_edge = {}
+    for f in faces:
+        for e in f.edges: by_edge.setdefault(frozenset((at(e.verts[0]), at(e.verts[1]))), []).append(f)
+    seen, islands = set(), []
+    for f0 in faces:
+        if f0 in seen: continue
+        seen.add(f0); isl, todo = [], [f0]
+        while todo:
+            f = todo.pop(); isl.append(f)
+            for e in f.edges:
+                for g in by_edge[frozenset((at(e.verts[0]), at(e.verts[1])))]:
+                    if g not in seen: seen.add(g); todo.append(g)
+        islands.append(isl)
+    if len(islands) < 2 and keep_largest: return
+    biggest = max(islands, key=len)
+    dead = [f for isl in islands if not (keep_largest and isl is biggest)
+            and min(v.co.z for f in isl for v in f.verts) > foot + .012 for f in isl]
+    if dead: bmesh.ops.delete(a.bm, geom=dead, context='FACES')
+
+
 def _interior(a, pid):
     """Give an opened part an inside: its remaining faces duplicated inward in the dark interior tone."""
     faces = [f for f in a.bm.faces if f[a.pidl] == pid]
@@ -636,6 +662,7 @@ class Builder:
                 if m < thr and not _protected(rec, q): dead.append(f)
             if dead and len(dead) < len(faces):
                 bmesh.ops.delete(a.bm, geom=dead, context='FACES')
+                _drop_islands(a, p.idx, p.lo.z, True)
                 _interior(a, p.idx)
             elif dead:   # the blast swallowed the whole part
                 bmesh.ops.delete(a.bm, geom=dead, context='FACES')
@@ -734,6 +761,7 @@ class Builder:
                 jag = (vnoise(q, 26, seed) - .5) * .07 + (_hash(f.index, 9, 9, seed) - .5) * .02
                 if q.z > cut + jag or gap.nd(q) < .9: dead.append(f)
             if dead: bmesh.ops.delete(a.bm, geom=dead, context='FACES')
+            _drop_islands(a, p.idx, p.lo.z, False)
             _interior(a, p.idx)
             for f in [f for f in a.bm.faces if f[a.pidl] == p.idx]:
                 # soot at the broken tops and in noise patches; the rest keeps its own colour (a ruin is not all ash)
