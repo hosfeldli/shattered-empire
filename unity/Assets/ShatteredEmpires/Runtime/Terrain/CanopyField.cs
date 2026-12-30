@@ -73,13 +73,12 @@ namespace SE.Runtime.Landscape
             for (int i = 0; i < b.Count; i++)
             {
                 var d = data[i];
-                if (d.Color.w < -1.5f) continue;
                 // the crown: about a third of the model's width (x scale), lighter for a bare tree
                 float scale = Mathf.Sqrt(d.Row0.x * d.Row0.x + d.Row1.x * d.Row1.x + d.Row2.x * d.Row2.x);
                 float rc = scale * .40f;
                 float upright = d.Row1.y / Mathf.Max(Mathf.Sqrt(d.Row0.y * d.Row0.y + d.Row1.y * d.Row1.y + d.Row2.y * d.Row2.y), 1e-4f);
                 if (upright < .6f || rc < .02f) continue;   // felled trunks lie on the ground
-                float peak = d.Color.w < -.5f ? .35f : 1f;
+                float peak = d.Color.w < -.5f || d.Color.w > 50f ? .35f : 1f;   // fb/treepass: bare (whatever its snow) or burnt out
                 float cx = d.Row0.w * sx, cy = -d.Row2.w * sy, rx = rc * sx, ry = rc * sy;
                 int ax = Mathf.Max(Mathf.FloorToInt(cx - rx), x0), bx = Mathf.Min(Mathf.CeilToInt(cx + rx), x1);
                 int ay = Mathf.Max(Mathf.FloorToInt(cy - ry), y0), by = Mathf.Min(Mathf.CeilToInt(cy + ry), y1);

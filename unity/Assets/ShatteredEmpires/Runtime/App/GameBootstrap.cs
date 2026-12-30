@@ -197,6 +197,7 @@ namespace SE.Runtime.App
             units.IsOwn = owner => owner == session.CivId;   // 0.8.1 friendly rings: yours vs allies
             units.Trees = terrain;   // men step round tree trunks (motion pass 3, UnitRenderer.Formation.cs)
             fx = new EffectsRenderer();
+            if (opts.Float("fx-clock", 0f) > 0f) fx.StartClock(opts.Float("fx-clock", 0f));   // fb/treepass: captures late in a match
             units.BurningBody = fx.BurningMan;   // fb/firelook: the flames on a man dying burning (UnitRenderer.BurnDeath.cs)
             wildlife = new Wildlife();
             fx.Blast += wildlife.Disturb;
@@ -976,7 +977,7 @@ namespace SE.Runtime.App
             if (ground.Update(world, session.Battlefield, session.BattlefieldRevision, session.Weather, session.WeatherRevision, world.UrbanRevision))
             {
                 for (int i = 0; i < world.Grid.N; i++) if (ground.IsWasteland(i)) terrain.SetWasteland(i, true);   // its own bit: city recomposes no longer clear it (perf pass 2)
-                terrain.SetGrowth(session.Battlefield?.Burnt);   // R1/R15/R52: burnt and felled woods
+                terrain.SetGrowth(session.Battlefield?.Burnt, session.Battlefield?.Burning);   // R1/R15/R52: burnt and felled woods
             }
             fx.SetWildfire(session.Battlefield?.Burning, session.BattlefieldRevision, world.Grid);   // R1: the burning front (EffectsRenderer.Wildfire)
             fx.SetSmoulder(ground.SmoulderTiles, ground.SmoulderLevel, world.Grid);   // visfix: wisps and glints over ground that just burnt out
@@ -1073,7 +1074,7 @@ namespace SE.Runtime.App
             Mark(7, ref tq);
             fx.Wind = atmosphere.WindMap; fx.GroundSnow = atmosphere.SnowCover; fx.GroundWet = atmosphere.Wet;   // trailer pass 3: tread marks in snow
             if (fx.GroundAt == null) fx.GroundAt = world.GroundHeight;
-            if (fx.TreesNear == null && terrain != null) fx.TreesNear = terrain.TreeCrowns;
+            if (fx.TreesNear == null && terrain != null) { fx.TreesNear = terrain.TreeCrowns; fx.LateTrees = terrain.LateTrees; }
             if (phase == Phase.Playing) RepairDroneFx(dt);   // 2026-12-23: welding sparks and launch sounds (GameBootstrap.RepairDrones.cs)
             fx.Update(dt, camX, world.Grid.Period, world.Grid.Wrap, phase == Phase.Playing ? session.Paused ? 0 : session.PlayRate : 1);
             // birds freeze with the game while it is paused (workstream A)
