@@ -300,6 +300,28 @@ spread stays per hex.
   (heat-weighted middle of the markers in their hex), not at hex centres; the per-hex ground light splats are off.
 * Debug: `Shader.SetGlobalFloat("_SE_DebugHexGrid", 1)` draws the hex grid over the terrain (2: the burn sources, red per
   hex, green the field, blue its cover). `-perf-off firefield`: the per-hex fronts and ground as before.
+* **Flame heights** (wrap-up step 2, `2187520e`): each strip takes its own height (x.6-1.4), width (x.72-1.28) and a
+  smoothed noise along the line; about a fifth of the line is a quiet stretch of low flame (x.22), so combat zoom shows
+  uneven tongues with gaps, not an even row of spikes. No new assets.
+* **Cost** (`2187520e`): with the game running the field cost ~3 ms a frame (SE.Fire.Field), mostly the noise of each
+  front cell's warp and hold level; both are fixed by where the cell lies, so they are worked out once per cell
+  (Chunk.Wx/Wz/Lo). Harness Tick mean 1.24 -> .22 ms, max 4.4 -> 1.4 ms, identical output. The crowns use the baked strips
+  at every zoom (`5bc74c17`); ProfilerMarkers SE.Fire.Field, .Bodies, .Forest, .Splat, .Draw.
+* **Final motion proof** (`a9c8e1ac`, the merge with main, editor 13:17-13:23, 30 fps, 0 compile errors, 0 NRE),
+  `D:/Projects/se_scratch/fb/firelook_shots/final/`:
+  * `f60_day_1x.mp4` (60 s at 1x, operational zoom, sheet `f60_sheet.jpg`): 10 hexes lit during the clip (75 -> 85);
+    largest flame step .0133 unit a frame (the .4 unit/s glide), 0 frames over .02; the line under a marker moved at most
+    .049 a frame. The front creeps the whole clip; no hex jump.
+  * `f_tl4x_top_grid.mp4` (4x time-lapse from above with the hex grid drawn, 450 shots, 8 frames apart, sheet
+    `f_tl4x_sheet.jpg`): 23 hexes lit (85 -> 108); flame step .0133, 0 over .02; the contour under a marker leapt .11 where
+    two fronts met (the flames glide over it). The burnt ground is organic, not hex-shaped.
+  * Stills `f_cb_full.png` (combat zoom: a curving line, uneven flames, quiet gaps), `f_grid_cb_full.png`,
+    `f_grid_top_full.png`, `f_op_full.png`.
+  * What remains: where the server has not lit the next hex (or never will, a hex without trees), the waiting line stays
+    within about +-.25 unit (3 m) of the shared side, wobbling along it; with the grid drawn a stretch of it can be seen
+    to follow a side (`f_grid_cb_full.png`, upper middle). In the harness 32 % of the waiting line lies within .1 of the
+    side (20 % for a line unrelated to the hexes); wider hold-level noise and a stronger warp changed that only to 30-32 %.
+    Moving it further would mean the drawn fire running up to half a hex ahead of or behind the server. Left as accepted.
 * Offline harness (not in the repo): `D:/Projects/se_scratch/fb/firelook_tmp/sim/Sim2.cs` replicates wildfire.js's spread on a
   22x18 grid and runs FireField and FireMarkers unchanged, writing frames and motion statistics.
 
@@ -416,6 +438,11 @@ spread stays per hex.
   +0.76 ms: the building fire path, now lane buildingfire's) and the GPU 1.7 ms lower. The perf pass (`fc9c3dcc`) took the
   redesign from 13–21 FPS back to this: early-Z kept, one chord sample away from the camera, a 40/s budget on body smoke,
   new bodies only near the view, the coolest body found once a tick instead of a 480-body scan per call.
+* **FPS after checkpoints 2/2b** (editor on the merge `a9c8e1ac`, the staged forest fire running, vsync off
+  only while measuring; the lane switched on and off at run time through the 18 firelook flags, on/off/on/off, 150 frames
+  each): close 114.2 fps on vs 143.0 off (8.76 vs 6.99 ms), **middle 94.2 vs 110.4** (10.62 vs 9.06 ms; main 9.13 vs 7.56,
+  GPU 8.15 vs 6.16; p99 15-17 ms), far 100.0 vs 112.1 (10.00 vs 8.92 ms). Far above 30 at every zoom; the 8k stress
+  numbers above predate checkpoints 2 and 2b (not re-run: the coordinator runs the final build and FPS pairs after the merge).
 * **Captures** (`D:/Projects/se_scratch/fb/firelook_shots/`): `z_day/`, `z_night/` (final build), `f_before/` (the same
   group with `-perf-off firelook`: the old card fire), `ed/` (the live-editor look development), videos in `video_final/`: `<clip>_after_day.mp4`, `<clip>_after_night.mp4`,
   `<clip>_before_day.mp4` and `<clip>_before_LEFT_after_RIGHT.mp4` for clip = `vidfire` (forest front), `vidbld` (building),
