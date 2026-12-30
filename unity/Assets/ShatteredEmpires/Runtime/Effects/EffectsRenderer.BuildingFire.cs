@@ -97,7 +97,11 @@ namespace SE.Runtime.Effects
             // ---- the windows: the strongest flaming ones (at most 6 near, 3 mid, 1 far), each a sheet of flame stuck to the
             // facade: its root in the upper half of the opening, its tip .1-.25 over the head, hugging the wall; the rooms still
             // filling with smoke pour it from their heads; the burnt-out ones stay dark (their room glows: BurnWindow)
-            int cap = lod == 0 ? 6 : lod == 1 ? 3 : 1, picked = 0, smokers = 0;
+            // fb/buildingfire anti-flash: the detail blends over a band instead of switching at the level's edge (a pan or a zoom
+            // switched 6 -> 3 -> 1 windows, sheets -> tongues and the roof's whole layout in one frame): nearW the near detail
+            // (1 in, 0 out across e 12-16), midW the middle detail (across 32-36)
+            float le = FireLodE(p), nearW = 1f - math.smoothstep(12f, 16f, le), midW = 1f - math.smoothstep(32f, 36f, le);
+            int cap = 6, picked = 0, smokers = 0;
             bool smokeOk = lod < 2 && ViewDistance < 70f && AlphaLoad < .75f && !PerfFlags.OffPlumes;
             for (int k = 0; k < (blind ? 0 : n); k++)
             {
@@ -133,8 +137,13 @@ namespace SE.Runtime.Effects
                 float h = (o.Top - rootY + tip) * (.86f + .28f * surge);
                 float w = o.HalfW * 2f * (.75f + .25f * v);
                 float lv = heat * (.45f + .55f * v) * (.85f + .15f * surge);
-                PutFlame(tag + k * 4, lod == 2 ? ElTongue : ElSheet, BodySeat, Map(new float3(o.Center.x, rootY, o.Center.z)), MapDir(o.Normal), w, h, lv);
-                BuildingLight(tag + k * 4, Map(new float3(o.Center.x, o.Top, o.Center.z)) + MapDir(o.Normal) * .07f, lv, .6f);   // the facade lit round it (BurnSurface.cs)
+                // (anti-flash: the strongest always; the next two at middle range, the rest near; a sheet near, a tongue far, crossfaded)
+                float qw = q == 0 ? 1f : q < 3 ? midW : nearW;
+                if (qw < .02f) continue;
+                var wroot = Map(new float3(o.Center.x, rootY, o.Center.z));
+                if (midW > .02f) PutFlame(tag + k * 4, ElSheet, BodySeat, wroot, MapDir(o.Normal), w, h * qw * midW, lv * qw * midW);
+                if (midW < .98f) PutFlame(tag + k * 4 + 3, ElTongue, BodySeat, wroot, MapDir(o.Normal), w, h * qw * (1f - midW), lv * qw * (1f - midW));
+                BuildingLight(tag + k * 4, Map(new float3(o.Center.x, o.Top, o.Center.z)) + MapDir(o.Normal) * .07f, lv * qw, .6f);   // the facade lit round it (BurnSurface.cs)
                 // dark smoke rolling off the flame's tips and up the wall over it, leaning off with the wind
                 if (smokeOk && R() < (lod == 0 ? .3f : .15f) * (.5f + .5f * v))
                     BuildingSmoke(Map(new float3(o.Center.x, rootY + h * .8f, o.Center.z)) + MapDir(o.Normal) * .05f, .035f + o.HalfW * .4f, lv, ground);
@@ -159,7 +168,12 @@ namespace SE.Runtime.Effects
             {
                 float eu = math.lerp(.35f, 1f, g) * b.HalfW * .85f, ev = math.lerp(.35f, 1f, g) * b.HalfD * .85f;
                 if (g > .8f) { cu *= 1f - (g - .8f) * 5f; cv *= 1f - (g - .8f) * 5f; }   // the whole roof: centred on it
-                int nf = lod == 0 ? 4 + (int)math.round(4f * g) : lod == 1 ? 3 : 1;
+                // (anti-flash: laid out at the near count at every level, so a level change moves none of them; the middle range
+                // keeps every third, far off the first, the kept ones widening as the rest shrink away)
+                int nf = 4 + (int)math.round(4f * g), third = (nf + 2) / 3;
+                float FlameletW(int j) => j == 0 ? 1f : j % third == 0 ? midW : nearW;
+                float nfEff = 1f + (nf - 1) * nearW;
+                for (int j = 1; j < nf; j++) if (j % third == 0) nfEff += midW - nearW;
                 float mean = (band >= 3 ? .3f : .24f) * (.7f + .3f * g);
                 // the bursts: one flamelet (and a little its neighbour) every 2-5 s, rising to about 1.5x its height and back
                 float period = 2f + 3f * Hash01(seed, 900);
@@ -184,6 +198,7 @@ namespace SE.Runtime.Effects
                     if (two || r.Breach2.w > 0f) r.Breach2 = new float4(OnRect(c2u, c2v, RoofHeight(type, mStage, b, c2u, c2v, rc, rs)), math.max(two ? br * .6f : 0f, r.Breach2.w));
                 }
                 int smokeAt = smokeOk ? (int)(R() * nf) : -1, smokeAt2 = smokeOk && lod == 0 && band >= 3 ? (int)(R() * nf) : -1;
+                if (smokeAt >= 0 && FlameletW(smokeAt) < .5f) smokeAt = 0;
                 for (int j = 0; j < nf; j++)
                 {
                     bool second = two && j % 3 == 2;
@@ -194,13 +209,15 @@ namespace SE.Runtime.Effects
                     float cr = math.min(eu, ev) * 1.2f + math.min(math.max(eu, ev), .25f) * .35f;
                     float u = math.clamp(ku + math.cos(aa) * rr * cr * spread * (eu >= ev ? 1.4f : 1f), -su, su);
                     float vv = math.clamp(kv + math.sin(aa) * rr * cr * spread * (ev > eu ? 1.4f : 1f), -sv, sv);
-                    float w = math.clamp(math.min(eu, ev) * 1.5f / math.sqrt(nf), .05f, .15f) * (.6f + .8f * Hash01(seed, 930 + j)) * (lod == 2 ? 1.6f : 1f);
+                    float fw = FlameletW(j);
+                    if (fw < .02f) continue;
+                    float w = math.clamp(math.min(eu, ev) * 1.5f / math.sqrt(nfEff), .05f, .15f) * (.6f + .8f * Hash01(seed, 930 + j)) * math.lerp(1.6f, 1f, midW);
                     float sink = .03f + .05f * Hash01(seed, 940 + j);
                     float burst = j == jb ? .5f : j == (jb + 1) % nf ? .2f : 0f;
-                    float hj = mean * Uneven(seed, 950 + j) * (1f + burst * env) * (lod == 2 ? 1.3f : 1f);
+                    float hj = mean * Uneven(seed, 950 + j) * (1f + burst * env) * math.lerp(1.3f, 1f, midW) * fw;
                     float lv = heat * (.7f + .3f * g) * (.85f + .15f * Surge(seed, 960 + j)) + .1f * burst * env;
                     float roofY = RoofHeight(type, mStage, b, u, vv, rc, rs);
-                    PutFlame(tag + 200 + j, ElFlamelet, BodySeat, OnRect(u, vv, roofY - sink), new float3(0, 1, 0), w, hj + sink, math.saturate(lv));
+                    PutFlame(tag + 200 + j, ElFlamelet, BodySeat, OnRect(u, vv, roofY - sink), new float3(0, 1, 0), w, hj + sink * fw, math.saturate(lv) * fw);
                     // the smoke pouring off the tips (a building this far gone: one or two billows a tick), leaning with the wind
                     if ((j == smokeAt || j == smokeAt2) && R() < .85f) BuildingSmoke(OnRect(u, vv, roofY + hj * .75f), w * .6f + .03f, math.saturate(lv), ground);
                 }
@@ -240,14 +257,15 @@ namespace SE.Runtime.Effects
                         // a short piece near the breach (two segments at most: a long run along the eave read as a row of blobs),
                         // and once the whole roof burns a second, smaller one further along with bare eave between
                         float3 EdgeAt(float a) => eu2 != 0f ? OnRect(eu2 * b.HalfW * .92f, a, edgeY - .035f) : OnRect(a, ev2 * b.HalfD * .92f, edgeY - .035f);
-                        PutFlame(tag + 216, lod == 2 ? ElTongue : ElSheet, BodySeat, EdgeAt(along), RectDir(eu2, ev2), ew,
-                            (.1f + .12f * g) * (.85f + .3f * Surge(seed, 980)) + .06f, heat * (.65f + .25f * g));
-                        if (g > .7f && lod < 2 && len > .7f)
+                        float eh = (.1f + .12f * g) * (.85f + .3f * Surge(seed, 980)) + .06f, elv = heat * (.65f + .25f * g);
+                        if (midW > .02f) PutFlame(tag + 216, ElSheet, BodySeat, EdgeAt(along), RectDir(eu2, ev2), ew, eh * midW, elv * midW);
+                        if (midW < .98f) PutFlame(tag + 212, ElTongue, BodySeat, EdgeAt(along), RectDir(eu2, ev2), ew, eh * (1f - midW), elv * (1f - midW));
+                        if (g > .7f && midW > .02f && len > .7f)
                         {
                             float side = along > 0f ? -1f : 1f, a2 = along + side * (ew * .5f + .12f + .1f * Hash01(seed, 985) + .1f);
                             a2 = math.clamp(a2, -len * .42f, len * .42f);
                             PutFlame(tag + 219, ElTongue, BodySeat, EdgeAt(a2), RectDir(eu2, ev2), .09f + .06f * Hash01(seed, 986),
-                                (.08f + .1f * g) * (.8f + .4f * Surge(seed, 987)) + .06f, heat * (.55f + .25f * g));
+                                ((.08f + .1f * g) * (.8f + .4f * Surge(seed, 987)) + .06f) * midW, heat * (.55f + .25f * g) * midW);
                         }
                     }
                 }
@@ -263,11 +281,19 @@ namespace SE.Runtime.Effects
             // the ground and the walls lit: a heat spot at the foot (the fire light map)
             if (band >= 1 || r.Share > .3f) FlameSpot(new float3(p.x, ground, p.z), radius * (.45f + .15f * band) * (1f + .7f * math.saturate(UnityEngine.Shader.GetGlobalVector(BurnFrontLightId).w)), .6f);   // (wider at night: the street round a burning building lit)
             // a heavy, grey-black column: over the breach once the roof has gone, else out of the eaves
-            if (R() < (band <= 1 ? .45f : .5f)) Plume(OnRect(cu * g, cv * g, RoofHeight(type, mStage, b, cu * g, cv * g, rc, rs) + .02f), band <= 1 ? .32f : band == 2 ? .45f : .58f, PlumeOil, band <= 1 ? .85f : 1f);
+            if (R() < (band <= 1 ? .45f : .5f)) BuildingColumn(OnRect(cu * g, cv * g, RoofHeight(type, mStage, b, cu * g, cv * g, rc, rs) + .02f), band <= 1 ? .32f : band == 2 ? .45f : .58f, band <= 1 ? .85f : 1f);
             return true;
         }
 
         readonly int[] winPick = new int[8];
+
+        /// <summary>fb/buildingfire anti-flash: FireLod's measure itself (under 14 near, under 34 middle), for detail that blends.</summary>
+        float FireLodE(float3 p)
+        {
+            float dx = p.x - ViewFocus.x, dz = p.z - ViewFocus.z;
+            if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
+            return ViewDistance + math.sqrt(dx * dx + dz * dz) * .6f;
+        }
         readonly float[] winVig = new float[8];
 
         /// <summary>A billow of the dark smoke a building fire pours off its flames' tips (at, map; size the tongue's width; heat
@@ -276,8 +302,33 @@ namespace SE.Runtime.Effects
         void BuildingSmoke(float3 at, float size, float heat, float ground)
         {
             float g = .05f + R() * .04f;
-            FireSmoke6(at, Wind * .34f + new float3((R() - .5f) * .03f, .2f + R() * .08f, (R() - .5f) * .03f), size * (.8f + .4f * R()), .3f + .15f * R() + size * 2f,
-                5f + R() * 2f, new float3(g, g * .96f, g * .92f), new float3(.27f, .26f, .25f), .42f + .1f * heat, .4f, .06f, .3f * heat, ground);   // (rework7: leaning less and denser, from the high camera it hid the building under it)
+            SmokeThin(out float thin, out float clear);
+            FireSmoke6(at, Wind * .34f + new float3((R() - .5f) * .03f, .2f + R() * .08f, (R() - .5f) * .03f), size * (.8f + .4f * R()) * thin, (.3f + .15f * R() + size * 2f) * thin,
+                5f + R() * 2f, new float3(g, g * .96f, g * .92f), new float3(.27f, .26f, .25f), (.42f + .1f * heat) * clear, .4f, .06f, .3f * heat, ground);   // (rework7: leaning less and denser, from the high camera it hid the building under it)
+        }
+
+        /// <summary>fb/buildingfire (2026-12-30, the user: "reduce the rising smoke a little, it blocks a lot of the screen"): a
+        /// burning building's smoke about a third narrower and more see-through at combat zoom (its column covered half the
+        /// picture), less so further out, where it still reads as a dark column. thin scales a billow's size, clear its opacity.</summary>
+        void SmokeThin(out float thin, out float clear)
+        {
+            float far = math.saturate((ViewDistance - 5f) / 15f);
+            thin = math.lerp(.68f, .86f, far); clear = math.lerp(.66f, .9f, far);
+        }
+
+        /// <summary>A burning building's heavy grey-black column (Plumes.cs PlumeOil's billow, thinned by <see cref="SmokeThin"/>).</summary>
+        void BuildingColumn(float3 p, float size, float vigour)
+        {
+            if (PerfFlags.OffPlumes || vigour <= 0f) return;
+            BlastLod(p, out float zoomOut, out bool offView);
+            float load = AlphaLoad;
+            if (offView || load > .85f) return;
+            if (R() > .42f * (1f - zoomOut * .45f) * (load > .6f ? .5f : 1f)) return;
+            float plume = 1f + zoomOut * 1.6f + WideK * .55f, floor = GroundOr(p), wob = (R() - .5f) * .04f, g = .07f + R() * .04f;
+            SmokeThin(out float thin, out float clear);
+            EmitBlast(p + new float3(wob, .05f, -wob), Wind * .14f + new float3(wob, .32f + R() * .1f, -wob), (.14f + size * .4f) * plume * thin, (.34f + size * .6f) * plume * thin,
+                7f + R() * 3f, new float3(g, g * .95f, g * .9f), new float3(.40f, .39f, .38f), (.6f * vigour + .12f) * clear, 0f, .28f, .07f,
+                26f + R() * 14f, false, .5f, floor - .05f);
         }
 
         /// <summary>The roof's height over the ground at (u, v) on footprint rect b (rect-local, its yaw's cos rc and sin rs): the

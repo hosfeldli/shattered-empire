@@ -102,7 +102,10 @@ namespace SE.Runtime.Effects
             hullFireSeen[key] = markClock;
             float burnt = markClock - start;
             bool crewFirst = seed > .78f;
-            int most = k < .3f ? 2 : k < .65f ? 3 : 4, lod = FireLod(point), budget = math.min(most, SubFlames(lod) - (lod == 0 ? 1 : 0));
+            // fb/buildingfire anti-flash: the tongues a level drops shrink away across its edge (BuildingFire.cs FireLodE) instead
+            // of switching off in a frame: the first always, the second and third to middle range, the fourth near
+            float le = FireLodE(point), nearW = 1f - math.smoothstep(12f, 16f, le), midW = 1f - math.smoothstep(32f, 36f, le);
+            int most = k < .3f ? 2 : k < .65f ? 3 : 4, budget = most;
             float spread = 1f / (.5f + k);   // a badly hurt hull spreads faster
             float bigH = 0f; float3 bigTop = point;
             for (int j = 0; j < 4 && j < budget; j++)
@@ -111,7 +114,8 @@ namespace SE.Runtime.Effects
                 int slot = crewFirst ? (j + 2) & 3 : j;
                 float at = j == 0 ? 0f : (j == 1 ? 3f + 3f * Hash01(sk, 1) : j == 2 ? 8f + 6f * Hash01(sk, 2) : 15f + 9f * Hash01(sk, 3)) * spread;
                 float grow = math.smoothstep(at, at + 4f, burnt);
-                if (grow <= 0f) continue;
+                float tw = j == 0 ? 1f : j < 3 ? midW : nearW;   // fb/buildingfire anti-flash
+                if (grow <= 0f || tw < .02f) continue;
                 float3 p; float r, h; int shape = ElTongue;
                 if (tracked)
                 {
@@ -140,6 +144,7 @@ namespace SE.Runtime.Effects
                 // the photos show a compact, bright yellow-orange tongue 1-2x the hull's height) hotter, so the body draws taller and
                 // its core yellow
                 float lv = (.68f + .32f * k) * (.78f + .22f * sw) * (.55f + .45f * grow);
+                h *= tw; lv *= tw;   // fb/buildingfire anti-flash
                 PutFlame(key + j, shape, BodyHull, p, sd, r * 1.6f * (.9f + .2f * Hash01(sk, 20 + j)), h, lv);   // (2r: with its edge flames the fire stood wider than the hull, off its sides)
                 if (h > bigH) { bigH = h; bigTop = p + new float3(0, h * .85f, 0); }
                 // (no raymarched volume over the grille as well: its box cut the tongue with a straight side, and it doubled it)

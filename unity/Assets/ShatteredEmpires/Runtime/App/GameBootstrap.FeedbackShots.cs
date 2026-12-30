@@ -1822,6 +1822,22 @@ namespace SE.Runtime.App
                         Cam(dp, 2.5f, 200f, 30f); yield return Shot("bf_rubble_" + tod + "_" + age.ToString("000"));
                     }
                 }
+                // fb/buildingfire anti-flash proof (the user saw flames flash, jump and clip live): once the match has run over ten
+                // minutes, a burning building and then a burning tank at combat zoom, 300 shots each at 30 a second of game time (every
+                // frame of a 30 fps clip: a shot takes two frames at 60), to be compared frame to frame
+                IEnumerator Proof(string tod)
+                {
+                    float w0 = Time.realtimeSinceStartup;
+                    while (session.ServerTime < 610f && Time.realtimeSinceStartup - w0 < 900f) { Cam(At("band3"), 3.5f, 200f, -1f); yield return null; }
+                    Debug.Log("FB-SHOTS bldfire proof " + tod + " at match time " + session.ServerTime.ToString("0") + " s");
+                    foreach (var (ptag, pat, pyaw) in new[] { ("bld", At("band3"), 200f), ("veh", VehAt("burning"), 140f) })
+                    {
+                        Cam(pat, 3.5f, pyaw, -1f); yield return Settle(2f);
+                        Time.captureFramerate = 60;
+                        for (int f = 0; f < 300; f++) { Cam(pat, 3.5f, pyaw, -1f); yield return Shot("bf_proof_" + ptag + "_" + tod + "_" + f.ToString("000")); }
+                        Time.captureFramerate = 0;
+                    }
+                }
                 IEnumerator Lapse(string tag, Vector3 at, float dist, float yaw, float pitch)
                 {
                     int id = Id("cycle"); float t0 = Time.realtimeSinceStartup;
@@ -1867,7 +1883,7 @@ namespace SE.Runtime.App
                 float r0 = Time.realtimeSinceStartup;
                 if (BfTod("day"))
                 {
-                    if (BfPart("stills")) yield return Stills("day");
+                    if (BfPart("stills") || BfHas("daystills")) yield return Stills("day");
                     yield return Subjects("day");
                     Debug.Log("FB-SHOTS bldfire day subjects done at " + (Time.realtimeSinceStartup - r0).ToString("0") + " s");
                     if (BfPart("collapse")) yield return Collapse("day");
@@ -1882,6 +1898,7 @@ namespace SE.Runtime.App
                     yield return Subjects("night");
                     if (BfPart("collapse")) yield return Collapse("night");
                 }
+                if (BfHas("proof")) { atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood(); yield return Settle(1f); yield return Proof("day"); }
                 Debug.Log("FB-SHOTS bldfire done at " + (Time.realtimeSinceStartup - r0).ToString("0") + " s");
                 atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
                 rts.PitchOverride = -1f;

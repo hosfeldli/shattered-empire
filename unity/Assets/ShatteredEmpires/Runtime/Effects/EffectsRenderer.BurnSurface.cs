@@ -37,6 +37,7 @@ namespace SE.Runtime.Effects
             public int[] Comp;
             public float[] CompD;
             public float CollapseTop;
+            public string Type;   // its type (the collapse's cover over its footprint, CityRenderer.Footprints)
             // the holes the fire has burned through the roof (map: xyz the roof point over its middle, w its radius; w 0: none),
             // set by the roof fire each tick (BuildingFire.cs) for the shader: a ragged dark hole, a glowing rim, the tiles lit
             public float4 Breach, Breach2;
@@ -152,7 +153,7 @@ namespace SE.Runtime.Effects
             float dt = math.clamp(markClock - r.Tick, 0f, 1f);
             r.Tick = markClock; r.Seen = markClock;
             r.Band = band;
-            r.P = p; r.Ground = ground; r.Radius = radius; r.Yaw = yaw; r.Top = top;
+            r.P = p; r.Ground = ground; r.Radius = radius; r.Yaw = yaw; r.Top = top; r.Type = type;
             float burnt = markClock - r.Start;
             r.Share = math.max(r.Share, math.min(ShareCap[band], ShareBase[band] + burnt * .012f));
             r.MaxShare = math.max(r.MaxShare, r.Share);
@@ -359,24 +360,12 @@ namespace SE.Runtime.Effects
                     Emit(at, new float3(math.cos(a) * out_, .35f + R() * .45f, math.sin(a) * out_), .01f + R() * .008f, 0, .9f + R() * .6f,
                         new float3(1f, .55f, .15f), new float3(.6f, .12f, .02f), 1f, true, 2f, .6f, -1.6f, Streak, default, true);
                 }
-                // (rework14c: the model left between two frames behind a thin haze) the fall engulfs the building at once in a
-                // dense cloud of smoke and dust over its whole height, thick while the model goes (its chunk redraws a moment
-                // after the fall) and thinning over ~6 s: a ring just outside its walls and a cap over its roof (rework15: billows
-                // inside the footprint were hidden by the walls themselves)
-                if (!PerfFlags.OffExplosionFx)
-                {
-                    int ring = 12 + (int)(r * 8), veil = ring + 4;
-                    for (int k = 0; k < veil; k++)
-                    {
-                        bool cap = k >= ring;
-                        float a = (k + R() * .7f) / (cap ? 4 : ring) * 6.283f, d = cap ? r * .45f * R() : r * (.95f + .35f * R());
-                        var dir = new float3(math.cos(a), 0, math.sin(a));
-                        float s = .14f + R() * .07f, hgt = cap ? top * (1f + .25f * R()) : top * (.2f + .9f * math.frac(k * .618f));
-                        EmitBlast(g + dir * d + new float3(0, hgt, 0), dir * (.04f + R() * .05f) + new float3(0, .03f + R() * .04f, 0) + Wind * .05f,
-                            (.3f + R() * .12f) * (.6f + r), .22f * (.6f + r), 5f + R() * 2.5f, new float3(s, s * .9f, s * .8f), new float3(.42f, .38f, .33f), .95f, 0f,
-                            1.2f, .02f, 24f + R() * 14f, false, .5f, b.Ground);
-                    }
-                }
+                // (rework14c-16c: the model left between two frames, its hall and water tower in clear air: a ring round its centre
+                // and a cap missed its outlying parts and covered only the upper part) the fall is hidden in one short, dense burst
+                // over every part of it, from the ground up: billows round each of its footprint's boxes (the hall, a wing, the
+                // tower) low and high and over its roof, at once (the model's chunk redraws a moment after the fall), thinning
+                // within ~3 s; and dust rolling out low along the ground round its foot
+                if (!PerfFlags.OffExplosionFx) CollapseCover(b, g, r, top);
                 // a gout of flame and dark smoke out of the fall (the rework: CollapseFire builds it up and lets it die)
                 if (BodiesOn && PerfFlags.OffCollapse2) KeepFlame((0x30000000 ^ (b.Id * 256)) + 220, BodySeat, new float3(g.x, b.Ground + .02f, g.z), math.clamp(r * .6f, .1f, .3f), top * 1.4f, 1f);
                 Plume(new float3(g.x, b.Ground + top * .5f, g.z), .6f, PlumeOil, 1f);
@@ -385,6 +374,69 @@ namespace SE.Runtime.Effects
         }
 
         int collapseOnly = -1;
+
+        /// <summary>The collapse's cover (BurnCollapse): dense smoke and dust over every box of the fallen building's footprint
+        /// from the ground up, gone within a few seconds, and a low dust roll out along the ground.</summary>
+        void CollapseCover(in BldBurn b, float3 g, float r, float top)
+        {
+            math.sincos(b.Yaw, out float sn, out float cs);
+            float3 bp = b.P; float gy = b.Ground;
+            float3 Map(float lx, float lz, float y) => new float3(bp.x + lx * cs + lz * sn, gy + y, bp.z - lx * sn + lz * cs);
+            int made = 0;
+            void Billow(float3 at, float3 outward, float s)
+            {
+                if (made++ > 160) return;
+                float c = .2f + R() * .08f;   // a brown-grey of smoke and masonry dust
+                EmitBlast(at, outward * (.05f + R() * .05f) + new float3(0, .02f + R() * .03f, 0) + Wind * .04f, s * (.9f + R() * .25f), s * .5f, 2.2f + R() * 1.4f,
+                    new float3(c, c * .92f, c * .82f), new float3(.5f, .46f, .4f), .97f, 0f, 1.6f, .01f, 24f + R() * 14f, false, .5f, gy);
+            }
+            System.Collections.Generic.List<FootRect> rects = null;
+            bool boxes = b.Type != null && CityRenderer.Footprints.TryGetValue(b.Type, out rects) && rects.Count > 0;
+            int nb = boxes ? rects.Count : 1;
+            for (int q = 0; q < nb; q++)
+            {
+                // a box of the footprint (building frame), or a disc of its radius
+                FootRect fr = boxes ? rects[q] : new FootRect { X = 0, Z = 0, HalfW = r * .7f, HalfD = r * .7f, Yaw = 0, Top = top };
+                float bt = math.max(fr.Top > .02f ? fr.Top : top, .1f);
+                math.sincos(fr.Yaw, out float rs, out float rc);
+                float s = math.clamp(.12f + .4f * bt, .16f, .34f);   // a billow about the height of a low hall
+                // round its walls, a little out from them: a row at the foot (its bottom on the ground) and rows up its height
+                float pw = fr.HalfW + s * .35f, pd = fr.HalfD + s * .35f, per = 4f * (pw + pd);
+                int around = math.clamp((int)math.ceil(per / (s * .8f)), 4, 32);
+                int rows = 1 + (int)math.floor(bt / (s * .9f));
+                for (int k = 0; k < around; k++)
+                {
+                    float t = (k + R() * .5f) / around * per, u, v; float3 nrm;
+                    if (t < 2f * pw) { u = -pw + t; v = pd; nrm = new float3(0, 0, 1); }
+                    else if ((t -= 2f * pw) < 2f * pd) { u = pw; v = pd - t; nrm = new float3(1, 0, 0); }
+                    else if ((t -= 2f * pd) < 2f * pw) { u = pw - t; v = -pd; nrm = new float3(0, 0, -1); }
+                    else { t -= 2f * pw; u = -pw; v = -pd + t; nrm = new float3(-1, 0, 0); }
+                    float lx = fr.X + u * rc + v * rs, lz = fr.Z - u * rs + v * rc;
+                    var on = new float3(nrm.x * rc + nrm.z * rs, 0, -nrm.x * rs + nrm.z * rc);
+                    var outward = new float3(on.x * cs + on.z * sn, 0, -on.x * sn + on.z * cs);
+                    for (int row = 0; row < rows; row++)
+                        Billow(Map(lx, lz, s * .45f + row * s * .9f), outward, s);
+                }
+                // over its roof
+                int cu = math.clamp((int)math.ceil(fr.HalfW * 2f / (s * 1.1f)), 1, 5), cv = math.clamp((int)math.ceil(fr.HalfD * 2f / (s * 1.1f)), 1, 5);
+                for (int i = 0; i < cu; i++)
+                    for (int j = 0; j < cv; j++)
+                    {
+                        float u = ((i + .5f) / cu - .5f) * 2f * fr.HalfW, v = ((j + .5f) / cv - .5f) * 2f * fr.HalfD;
+                        Billow(Map(fr.X + u * rc + v * rs, fr.Z - u * rs + v * rc, bt + s * (.1f + .3f * R())), float3.zero, s * 1.1f);
+                    }
+            }
+            // the dust rolling out low along the ground round its foot
+            int roll = 16 + (int)(r * 12);
+            for (int k = 0; k < roll; k++)
+            {
+                float a = (k + R() * .6f) / roll * 6.283f;
+                var dir = new float3(math.cos(a), 0, math.sin(a));
+                float sh = .4f + R() * .1f;
+                EmitBlast(g + dir * (r * (.8f + .3f * R())) + new float3(0, .04f, 0), dir * (.3f + R() * .25f) * (.6f + r) + new float3(0, .01f, 0), .12f + R() * .06f, .3f * (.6f + r),
+                    2.4f + R() * 1.6f, new float3(sh, sh * .94f, sh * .84f), new float3(.6f, .57f, .52f), .75f, 0f, 1.4f, 0f, 22f + R() * 14f, false, .5f, gy);
+            }
+        }
 
         /// <summary>fb/buildingfire (rework12: a building burned to the ground, the server's 'bkill' with no 'bhit', never came
         /// down: its lit rooms, soot and window flames hung in a grid over the empty plot for minutes). Once a fire tick (GameBootstrap),
@@ -524,6 +576,7 @@ namespace SE.Runtime.Effects
         readonly float4[] bldLightAt = new float4[MaxBldLights];
         readonly float[] bldLightUntil = new float[MaxBldLights];
         readonly int[] bldLightKey = new int[MaxBldLights];
+        readonly float[] bldLightBorn = new float[MaxBldLights];   // (anti-flash: a new light comes up over .5 s, never in a frame)
         int bldLightCount;
 
         /// <summary>A flaming opening's light (map, just out from the wall) for hold more seconds; key: its flame's key.</summary>
@@ -539,7 +592,7 @@ namespace SE.Runtime.Effects
             }
             int slot = bldLightCount < MaxBldLights ? bldLightCount++ : bldLightUntil[soonest] < until ? soonest : -1;
             if (slot < 0) return;
-            bldLightKey[slot] = key; bldLightAt[slot] = new float4(p, strength); bldLightUntil[slot] = until;
+            bldLightKey[slot] = key; bldLightAt[slot] = new float4(p, strength); bldLightUntil[slot] = until; bldLightBorn[slot] = fxClock;
         }
 
         /// <summary>The flaming openings' lights into the fire light map (from FireLightMap's splat, after the bodies').</summary>
@@ -554,11 +607,12 @@ namespace SE.Runtime.Effects
                 if (fade <= 0f || bldLightUntil[i] > fxClock + 30f)   // (out, or stale across a clock rebase)
                 {
                     bldLightCount--;
-                    bldLightAt[i] = bldLightAt[bldLightCount]; bldLightUntil[i] = bldLightUntil[bldLightCount]; bldLightKey[i] = bldLightKey[bldLightCount];
+                    bldLightAt[i] = bldLightAt[bldLightCount]; bldLightUntil[i] = bldLightUntil[bldLightCount]; bldLightKey[i] = bldLightKey[bldLightCount]; bldLightBorn[i] = bldLightBorn[bldLightCount];
                     i--;
                     continue;
                 }
                 var s = bldLightAt[i];
+                fade *= math.saturate((fxClock - bldLightBorn[i]) / .5f);
                 SplatCore(s.xyz, .2f * s.w * fade * night, (.5f + .22f * s.w) * (1f + .45f * gloom), minX, minZ, texel);   // (.13, then 1.6x at night, was too faint to see at night: the walls and the ground round it went black)
             }
         }
