@@ -61,8 +61,9 @@ namespace SE.Runtime.Effects
             float floor = GroundOr(point);
             var g = new float3(point.x, floor, point.z);
             Blast?.Invoke(g, r * 2f);
-            FlashLight(g + new float3(0, .08f, 0), .4f + r);
+            if (collapseOnly < 0) FlashLight(g + new float3(0, .08f, 0), .4f + r);   // (fb/buildingfire: a building burned down falls without the white flash; BurnCollapse flares it warm)
             ShakeAt(g, .1f + r * .25f);
+            BurnCollapse(g, r);   // fb/buildingfire: a burning building comes down in sparks, flame and smoke (EffectsRenderer.BurnSurface.cs)
             // the structure gives way: a dense dust wave bursts out along the ground from its base
             // explosions lane (2026-12-22): as simulated, sun-lit billows of masonry dust that roll out and climb into a
             // collapse cloud (blast sprites, EffectsRenderer.Explosions); the old flat puffs with -perf-off explosions
@@ -272,6 +273,16 @@ namespace SE.Runtime.Effects
         {
             float y = GroundOr(p);
             StampDamage(p, radius * 1.2f, .25f, .7f);   // battle-damage mask: scorched, torn ground that merges with its neighbours
+            // fb/buildingfire (rework11 review: under the napalm and the flamethrower's landing, on a hillside, a long straight
+            // hard edge cut the burnt ground: the decal is a flat quad, so the slope rising through it hid the rest of it) the
+            // decal only where the ground under it is flat; on a slope the damage mask above chars the ground itself
+            float reach = radius * 1.25f * MarkScale, lo = y, hi = y;
+            for (int k = 0; k < 8; k++)
+            {
+                float a = k * .785f, g = GroundOr(p + new float3(math.cos(a) * reach, 0, math.sin(a) * reach));
+                lo = math.min(lo, g); hi = math.max(hi, g);
+            }
+            if (hi > y + .006f || lo < y - .03f) return;
             float shade = .2f + R() * .04f;   // burnt earth (a near-black disc read as a hole in the map)
             var d = InstanceData.TRS(MapSpace.W(new float3(p.x, y, p.z)) + new float3(0, .007f, 0), R() * 6.28f,
                 new float3(radius * 2f, 1, radius * 2f * (.75f + R() * .4f)) * MarkScale, MarkColor(new float3(shade, shade * .9f, shade * .78f), .8f));

@@ -31,7 +31,7 @@ namespace SE.Runtime.Effects
 
         /// <summary>A sheet or front: Axis the unit direction it runs along (map xz), Length its half-length along it; Radius
         /// is then its half-depth across. Plain bodies have Length 0 (round).</summary>
-        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; public float3 EndA, EndB; public bool Ends; }   // GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs); EndA/EndB (map) a front marker's strip ends on the fire's contour (FireFront.cs)
+        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; public float3 EndA, EndB; public bool Ends; public float Fade, Eh, Er; public float3 Ep; public bool Evict; }   // fb/buildingfire anti-flash: Fade 0..1 its fade-in, Eh/Er/Ep its height, radius and root eased toward Height/Radius/Pos (buildings and hulls), Evict given way to the budget (fades out fast); GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs); EndA/EndB (map) a front marker's strip ends on the fire's contour (FireFront.cs)
 
         [StructLayout(LayoutKind.Sequential)]
         struct FireBodyGpu
@@ -49,6 +49,17 @@ namespace SE.Runtime.Effects
         int bodyCount;
         readonly System.Collections.Generic.Dictionary<int, int> bodyIndex = new System.Collections.Generic.Dictionary<int, int>(512);
         readonly FireBodyGpu[] bodyGpu = new FireBodyGpu[MaxBodyShells];
+        // fb/buildingfire anti-flash: the drawn flames' view depth, tie-break and order, sorted back to front before upload
+        readonly FireBodyGpu[] bodySorted = new FireBodyGpu[MaxBodyShells];
+        readonly float[] bodyDepth = new float[MaxBodyShells];
+        readonly int[] bodyTie = new int[MaxBodyShells], bodyOrder = new int[MaxBodyShells];
+        float3 viewEye, viewFwd = new float3(0, 0, 1);
+        BodyDepthOrder bodyCmp;
+        sealed class BodyDepthOrder : System.Collections.Generic.IComparer<int>
+        {
+            public float[] D; public int[] T;
+            public int Compare(int a, int b) { int c = D[b].CompareTo(D[a]); return c != 0 ? c : T[a].CompareTo(T[b]); }
+        }
         // per sub-flame (body i's k-th at i * SubMax + k): x how far its field has risen (in its cells), y its phase in puffs, integrated
         // a frame at a time (EffectsRenderer.Update), so a flame that grows or shrinks never jumps its field
         readonly float2[] bodyAnim = new float2[MaxBodies * SubMax];
@@ -112,14 +123,15 @@ namespace SE.Runtime.Effects
                 if (vx * vx + vz * vz > ViewDistance * ViewDistance * 2.2f + 4f) return -1;
                 if (bodyCount == MaxBodies)
                 {
-                    // the coolest gives way: found once a tick (TickBodies), not per call
+                    // the coolest gives way: found once a tick (TickBodies), not per call. fb/buildingfire anti-flash: it fades
+                    // out over ~.4 s (Evict) and the new flame takes its place once it has gone, so nothing vanishes in a frame
                     if (bodyLow < 0 || bodyLow >= bodyCount || bodyLowValue >= level) return -1;
-                    int low = bodyLow;
+                    bodies[bodyLow].Evict = true;
                     bodyLow = -1;
-                    RemoveBody(low);
+                    return -1;
                 }
                 i = bodyCount++;
-                bodies[i] = new FireBody { Key = key, Heat = 0f, Seed = math.frac(math.sin(key * 12.9898f) * 43758.5453f) * 97f };
+                bodies[i] = new FireBody { Key = key, Heat = 0f, Seed = math.frac(math.sin(key * 12.9898f) * 43758.5453f) * 97f, Eh = height, Er = radius, Ep = mapRoot };
                 bodyIndex[key] = i;
                 // every sub-flame starts at its own phase, so no two puff together
                 for (int k = 0; k < SubMax; k++) bodyAnim[i * SubMax + k] = new float2(0f, math.frac(bodies[i].Seed * (.371f + .113f * k)));
@@ -201,6 +213,14 @@ namespace SE.Runtime.Effects
         const float FrontPuff = .8f, FrontCells = 8f;
         float frontAnim;
 
+        /// <summary>fb/buildingfire anti-flash: the kinds drawn at their eased height, radius and root (buildings, their rubble
+        /// and flame-ground fires, hulls); the forest's crowns, ground and fronts as they are kept.</summary>
+        static bool EasedBody(int kind) => kind == BodySeat || kind == BodySheet || kind == BodySmoulder || kind == BodyHull;
+
+        /// <summary>fb/buildingfire anti-flash: how much of a body is drawn, 0..1: its fade-in, and its last heat (it shrinks away
+        /// before it is removed rather than vanishing from a third of its height).</summary>
+        static float BodyShow(in FireBody b) => math.smoothstep(0f, 1f, b.Fade) * math.smoothstep(.01f, .06f, b.Heat);
+
         /// <summary>The flames' motion, a frame at a time on the effects clock: each sub-flame's phase advances at its puff rate
         /// and its field rises at what the eye sees of a real flame, .6 x its height per puff (McCaffrey: a structure crosses the
         /// top 60 % of the flame in one period, a third of the gas speed; SE/FireBody's field cell is .6 of the flame's height,
@@ -211,9 +231,19 @@ namespace SE.Runtime.Effects
             if (dt <= 0f) return;
             // every front shares one clock, so where neighbouring segments overlap their fields match
             frontAnim += FrontPuff * dt;
+            float ease = 1f - math.exp(-dt * 5f);   // fb/buildingfire anti-flash: ~.2 s
             for (int i = 0; i < bodyCount; i++)
             {
                 ref var b = ref bodies[i];
+                // fb/buildingfire anti-flash: a new flame grows in over ~.4 s, and a building's or a hull's flame follows a step in
+                // its height, radius or root (a hit adding fire, a floor going, the roof's flamelets laid out afresh) over ~.2 s,
+                // so none of them jumps in a frame (a hull's root follows it at once: it moves with the vehicle)
+                b.Fade = math.min(1f, b.Fade + dt * 2.5f);
+                if (EasedBody(b.Kind))
+                {
+                    b.Eh += (b.Height - b.Eh) * ease; b.Er += (b.Radius - b.Er) * ease;
+                    if (b.Kind == BodyHull || math.distancesq(b.Ep, b.Pos) > .36f) b.Ep = b.Pos; else b.Ep += (b.Pos - b.Ep) * ease;
+                }
                 int n = SubFlames(b);
                 for (int k = 0; k < n; k++)
                 {
@@ -239,12 +269,12 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < bodyCount; i++)
             {
                 ref var b = ref bodies[i];
-                bool fed = markClock - b.Seen < 1.2f;
+                bool fed = markClock - b.Seen < 1.2f && !b.Evict;
                 float target = fed ? b.Target : 0f;
-                float rate = target > b.Heat ? .55f : (fed ? .3f : .13f);
+                float rate = b.Evict ? 2.5f : target > b.Heat ? .55f : (fed ? .3f : .13f);
                 b.Heat += (target - b.Heat) * math.saturate(dt * rate * 2f);
-                if (!fed && b.Heat < .02f) { RemoveBody(i); i--; continue; }
-                if (b.Heat + b.Target < bodyLowValue) { bodyLowValue = b.Heat + b.Target; bodyLow = i; }
+                if (!fed && b.Heat < .012f) { RemoveBody(i); i--; continue; }   // (fb/buildingfire anti-flash: .02 -> .012, where BodyShow has it all but gone)
+                if (!b.Evict && b.Heat + b.Target < bodyLowValue) { bodyLowValue = b.Heat + b.Target; bodyLow = i; }
                 BodySmoke(b, dt);
             }
             // a budget on all the bodies' smoke together (a city of burning buildings must not fill the screen with billows)
@@ -263,6 +293,7 @@ namespace SE.Runtime.Effects
             if (b.Kind == BodyHull || b.Heat < .1f || ViewDistance > 70f) return;
             // about three times the flame's volume in smoke: a burning crown or building pours it out
             float rate = b.Kind == BodyCrown || b.Kind == BodySeat || b.Kind == BodySheet ? .8f : .35f;
+            if (b.Kind == BodySeat || b.Kind == BodySheet) { SmokeThin(out _, out float fewer); rate *= fewer; }   // fb/buildingfire: fewer of a building's billows at combat zoom
             if (bodySmokeBudget < 1f || R() > rate * b.Heat * dt * math.max(.4f, Intensity)) return;
             float dx = b.Pos.x - ViewFocus.x, dz = b.Pos.z - ViewFocus.z;
             if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
@@ -270,13 +301,14 @@ namespace SE.Runtime.Effects
             bodySmokeBudget -= 1f;
             bool dark = b.Kind == BodyCrown || b.Kind == BodySeat || b.Kind == BodySheet;
             float g = dark ? .07f + R() * .05f : .38f + R() * .08f;
-            float s = math.max(b.Radius, .12f) * (dark ? 1.3f : .9f);
+            float s = math.max(b.Radius, .12f) * (dark ? 1.3f : .9f), clear = 1f;
+            if (b.Kind == BodySeat || b.Kind == BodySheet) { SmokeThin(out float thin, out clear); s *= thin; }   // fb/buildingfire: a building's smoke thinner at combat zoom (BuildingFire.cs)
             var top = b.Pos + new float3((R() - .5f) * b.Radius, b.Height * (.8f + .2f * b.Heat), (R() - .5f) * b.Radius);
             // a sheet or a front smokes all along its length
             if (b.Length > 0f) top += new float3(b.Axis.x, 0, b.Axis.y) * ((R() - .5f) * 2f * b.Length);
             // a column, not a blanket: it climbs off the tips (hot smoke rises fast), spreads only a little, cools grey
             FireSmoke6(top, Wind * .1f + new float3(0, .3f + .15f * R(), 0), s, s * 1.5f, 5f + R() * 2.5f,
-                new float3(g, g * .97f, g * .95f), new float3(.3f, .3f, .3f), (dark ? .32f : .18f) * (1f - .5f * FireFar), .45f, .05f, dark ? .2f * b.Heat : .05f, b.Pos.y);
+                new float3(g, g * .97f, g * .95f), new float3(.3f, .3f, .3f), (dark ? .32f : .18f) * (1f - .5f * FireFar) * clear, .45f, .05f, dark ? .2f * b.Heat : .05f, b.Pos.y);
         }
 
         void DrawBodies(Bounds bounds)
@@ -301,6 +333,8 @@ namespace SE.Runtime.Effects
             bodyMaterial.SetFloat(ZTestId, (float)CompareFunction.LessEqual);
             if (fireNoise == null) fireNoise = FireNoise();
             float cullR2 = ViewDistance * ViewDistance * 2.2f + 4f;
+            var eye = Camera.main;   // fb/buildingfire anti-flash: the view the bodies are sorted for
+            if (eye != null) { viewEye = eye.transform.position; viewFwd = eye.transform.forward; }
             int n = 0;
             float stripMix = BeginStrips();   // fb/firelook checkpoint 2: combat zoom draws the fronts as baked strips (FireStrips.cs)
             for (int i = 0; i < bodyCount && n < MaxBodyShells - SubMax; i++)
@@ -314,12 +348,21 @@ namespace SE.Runtime.Effects
                 var root = MapSpace.W(b.Pos);
                 if (wrapNow && periodNow > 0f) root.x += periodNow * math.round((camXNow - root.x) / periodNow);
                 if (b.Kind == BodyFront && stripMix > 0f) { AddStrip(b, root); if (stripMix >= 1f) continue; }
-                // sub-flames by distance: all five near the camera, three at middle range, the main one far out
+                // fb/buildingfire anti-flash (begin): drawn at its eased size and root (buildings, hulls), grown in and shrunk away
+                float show = BodyShow(b);
+                if (show < .02f) continue;
+                if (EasedBody(b.Kind)) { root += MapSpace.W(b.Ep - b.Pos); b.Height = b.Eh; b.Radius = b.Er; }
+                // sub-flames by distance: all five near the camera, three at middle range, the main one far out; blended, so a
+                // zoom or a pan grows and shrinks the edge flames rather than switching them (5 -> 3 at reach 6-8, 3 -> 1 at 18-22)
                 float reach = ViewDistance + .5f * math.sqrt(cx * cx + cz * cz);
-                int subs = math.min(SubFlames(b), reach < 7f ? 5 : reach < 20f ? 3 : 1);
+                int subs = math.min(SubFlames(b), reach < 8f ? 5 : reach < 22f ? 3 : 1);
+                float midW = 1f - math.smoothstep(18f, 22f, reach), nearW = 1f - math.smoothstep(6f, 8f, reach);
+                // fb/buildingfire anti-flash (end)
                 for (int k = 0; k < subs; k++)
                 {
                     SubFlame(b, k, out var off, out float r, out float h, out float seed);
+                    float w = show * (k == 0 ? 1f : k < 3 ? midW : nearW);   // fb/buildingfire anti-flash
+                    if (w < .02f) continue;
                     var a = b.Kind == BodyFront ? new float2(frontAnim) : bodyAnim[i * SubMax + k];
                     // a sheet or a front runs along its axis (Unity xz); its field: a front's anchored in the world, so neighbours
                     // continue one line, a sheet's tongues about a third of its height wide
@@ -331,12 +374,22 @@ namespace SE.Runtime.Effects
                         cells = b.Kind == BodyFront ? FrontCells : 1.6f / math.max(h * .35f, .04f);
                     }
                     if (BudsClump(b, k)) shape.w += 4;
-                    bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root + off, h), Params = new float4(r, b.Heat, seed, b.Kind), Anim = new float4(a.x, a.y, SubPuff(b, r, h), cells), Shape = shape };
+                    float puff = SubPuff(b, r, h);
+                    h *= w; r *= .4f + .6f * w;   // fb/buildingfire anti-flash: (the field's cells and rate from the full size, so it never swims)
+                    var at = root + off;
+                    bodyDepth[n] = math.dot(at + new float3(0, h * .5f, 0) - viewEye, viewFwd); bodyTie[n] = unchecked(b.Key * SubMax + k); bodyOrder[n] = n;   // fb/buildingfire anti-flash
+                    bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(at, h), Params = new float4(r, b.Heat, seed, b.Kind), Anim = new float4(a.x, a.y, puff, cells), Shape = shape };
                 }
             }
             DrawStrips(bounds, stripMix);
             if (n == 0) return;
-            bodyBuffer.SetData(bodyGpu, 0, 0, n);
+            // fb/buildingfire anti-flash (the user saw flames flash): the volumes blend premultiplied, so their order shows; drawn
+            // in body order, a body removed (its slot taken by the last) swapped two overlapping flames in one frame. Back to
+            // front by view depth, ties by key, so the order holds from frame to frame and is the right one
+            bodyCmp ??= new BodyDepthOrder { D = bodyDepth, T = bodyTie };
+            System.Array.Sort(bodyOrder, 0, n, bodyCmp);
+            for (int j = 0; j < n; j++) bodySorted[j] = bodyGpu[bodyOrder[j]];
+            bodyBuffer.SetData(bodySorted, 0, 0, n);
             bodyBlock.SetBuffer(FireBodiesId, bodyBuffer);
             bodyBlock.SetFloat(FxTimeId, fxClock);
             bodyBlock.SetTexture(FireNoiseId, fireNoise);

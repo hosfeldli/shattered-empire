@@ -123,6 +123,9 @@ for (const biome of biomes) {
   // the flame troopers, a burning building and wreck, the forest fire and the burning base at mid zoom and at night (group
   // 'flames', about 2 minutes). Before frames: --perf-off=flames
   if (arg('scenario', '') === 'flames') args.push('-battle', 'fbflames', '-fb-only', 'flames');
+  // --scenario=bldfire (fb/buildingfire, 2026-12-29): buildings burning at every damage band, one through all of them (time-lapse),
+  // a collapse, vehicles smouldering and on fire ('fbbldfire', group 'bldfire', about 8 minutes, day then night)
+  if (arg('scenario', '') === 'bldfire') args.push('-battle', 'fbbldfire', '-fb-only', 'bldfire');
   // --scenario=arty (fb/jank, 2026-12-27): a firing line (SP guns, mortar, tank, field gun) on a target group ('fbarty'): the SP
   // gun laying and firing close, the line at tactical and operational zoom, shells in flight (group 'arty', about 2 minutes).
   // Before frames: --perf-off=arty (the old fixed barrel lay, muzzle offsets, arcs, launch and no trail)

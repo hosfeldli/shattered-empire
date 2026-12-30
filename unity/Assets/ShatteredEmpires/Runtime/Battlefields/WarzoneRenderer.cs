@@ -50,6 +50,10 @@ namespace SE.Runtime.Battlefields
         readonly HashSet<int> craterTiles = new HashSet<int>();
         readonly Dictionary<int, TrenchRecord> byTile = new Dictionary<int, TrenchRecord>();
         public readonly List<float3> BurningWrecks = new List<float3>();
+        // fb/buildingfire: each burning wreck's heading (map yaw) and unit type, by BurningWrecks' index, so its fire burns from
+        // its own deck and hatches (EffectsRenderer.WreckBurn) instead of round a guessed heading
+        public readonly List<float> BurningWreckYaws = new List<float>();
+        public readonly List<string> BurningWreckTypes = new List<string>();
         int trenchRev = -1, bfRev = -1, geoRev = -1, structRev = -1, roadRev = int.MinValue;
         readonly List<Mesh> ownedMeshes = new List<Mesh>();
         public Func<int, string> DefenceAt = _ => null;   // building type at a tile (joins trenches to defences)
@@ -266,6 +270,8 @@ namespace SE.Runtime.Battlefields
             public readonly int[] Start = new int[(int)Part.Count + 1];   // Items[Start[p]..Start[p+1]) belong to part p
             public float FieldWeight;   // fb/fxweak: what the fighting left here (GatherFields)
             public readonly List<float3> Burning = new List<float3>();
+            public readonly List<float> BurningYaw = new List<float>();
+            public readonly List<string> BurningType = new List<string>();
             public readonly List<float3> Smoulder = new List<float3>(), Dusting = new List<float3>();
             public readonly List<float4> Smoking = new List<float4>();   // fb/battlefx: fresh ruins (xyz, heap radius)
         }
@@ -317,7 +323,7 @@ namespace SE.Runtime.Battlefields
             {
                 // a new world: nothing cached survives
                 epochSeen = world.Epoch;
-                cells.Clear(); pendingCells.Clear(); BurningWrecks.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear(); SmokingRubble.Clear(); SmokeFields.Clear();
+                cells.Clear(); pendingCells.Clear(); BurningWrecks.Clear(); BurningWreckYaws.Clear(); BurningWreckTypes.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear(); SmokingRubble.Clear(); SmokeFields.Clear();
                 foreach (var b in batches) b.Clear();
                 trenchRev = bfRev = geoRev = structRev = -1; roadRev = int.MinValue;
                 int n = world.Grid.N;
@@ -499,10 +505,10 @@ namespace SE.Runtime.Battlefields
         void BuildCell(int tile, Cell c)
         {
             for (int p = 0; p < scratch.Length; p++) { if (scratch[p] == null) scratch[p] = new List<InstanceData>(); scratch[p].Clear(); }
-            c.Burning.Clear(); c.Smoulder.Clear(); c.Dusting.Clear(); c.Smoking.Clear();
+            c.Burning.Clear(); c.BurningYaw.Clear(); c.BurningType.Clear(); c.Smoulder.Clear(); c.Dusting.Clear(); c.Smoking.Clear();
             if (stageByTile.TryGetValue(tile, out float stage)) NoMansLand(tile, stage);
             if (wrecksByTile.TryGetValue(tile, out var list))
-                for (int k = 0; k < list.Count; k++) Wreck(wrecks[list[k]], k, c.Burning, c.Smoulder);
+                for (int k = 0; k < list.Count; k++) Wreck(wrecks[list[k]], k, c.Burning, c.Smoulder, c.BurningYaw, c.BurningType);
             if (rubbleByTile.TryGetValue(tile, out var heaps))
                 for (int k = 0; k < heaps.Count; k++) Heap(rubbleRecs[heaps[k]], k, c.Dusting, c.Smoking);
             if (craterTiles.Contains(tile)) CraterMarks(tile);
@@ -523,7 +529,7 @@ namespace SE.Runtime.Battlefields
         /// <summary>Joins every tile's arrays into the part batches (one memcpy per tile and part).</summary>
         void Assemble()
         {
-            BurningWrecks.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear(); SmokingRubble.Clear();
+            BurningWrecks.Clear(); BurningWreckYaws.Clear(); BurningWreckTypes.Clear(); SmoulderingWrecks.Clear(); DustingRubble.Clear(); SmokingRubble.Clear();
             const int parts = (int)Part.Count;
             int* total = stackalloc int[parts];
             int* at = stackalloc int[parts];
@@ -533,7 +539,7 @@ namespace SE.Runtime.Battlefields
             {
                 var start = c.Start;
                 for (int p = 0; p < parts; p++) total[p] += start[p + 1] - start[p];
-                if (c.Burning.Count > 0) BurningWrecks.AddRange(c.Burning);
+                if (c.Burning.Count > 0) { BurningWrecks.AddRange(c.Burning); BurningWreckYaws.AddRange(c.BurningYaw); BurningWreckTypes.AddRange(c.BurningType); }
                 if (c.Smoulder.Count > 0) SmoulderingWrecks.AddRange(c.Smoulder);
                 if (c.Dusting.Count > 0) DustingRubble.AddRange(c.Dusting);
                 if (c.Smoking.Count > 0) SmokingRubble.AddRange(c.Smoking);
@@ -567,7 +573,7 @@ namespace SE.Runtime.Battlefields
         }
 
         /// <summary>One wreck (n: its index among its tile's wrecks, which seeds its scatter and char).</summary>
-        void Wreck(in WreckRecord w, int n, List<float3> burning, List<float3> smoulder)
+        void Wreck(in WreckRecord w, int n, List<float3> burning, List<float3> smoulder, List<float> burningYaw, List<string> burningType)
         {
             var g = world.Grid;
             float x = w.HasPosition ? w.X : g.CenterX(w.Tile) + (Hash(w.Tile, n) - 0.5f) * 0.9f, z = w.HasPosition ? w.Z : g.CenterZ(w.Tile) + (Hash(n, w.Tile) - 0.5f) * 0.9f;
@@ -629,7 +635,7 @@ namespace SE.Runtime.Battlefields
                 var tumble = quaternion.EulerZXY((Hash(k, n) - .5f) * .8f, fa * 3f, (Hash(n, k + 2) - .5f) * .8f);
                 PutQ(Part.Debris, new float3(fx, Surface(fx, fz) + piece * .1f, fz), tumble, new float3(piece * 1.4f, piece * .35f, piece), useTyped ? new float3(.20f, .18f, .16f) : new float3(.30f, .28f, .25f));
             }
-            if (w.Burning) burning.Add(new float3(x, y + 0.05f, z));
+            if (w.Burning) { burning.Add(new float3(x, y + 0.05f, z)); burningYaw.Add(wreckYaw); burningType.Add(wreckType); }
             else if (w.Smoulder && !PerfFlags.OffRubble) smoulder.Add(new float3(x, y + 0.06f, z));
         }
 

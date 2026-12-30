@@ -26,6 +26,7 @@ Shader "SE/InstancedLit"
         #include "SECommon.hlsl"
         #include "SESurfaces.hlsl"
         #include "SEMaterials.hlsl"   // artaudit 2026-12-23: the master-material library
+        #include "SEBuildingBurn.hlsl"   // fb/buildingfire: the burning buildings near the view
         struct SEInstance
         {
             float4 row0;   // object-to-world 3x4 rows
@@ -517,7 +518,120 @@ Shader "SE/InstancedLit"
                 // its windows glow deep orange from the fire inside. Spatial, from the live fires: no per-object material or
                 // state. Off with -perf-off burnfront.
                 half burnGlow = 0;
-                UNITY_BRANCH if (!vegetation && _Skinned < .5 && _SE_Wreck < .5 && i.surface != 6u && i.surface != 8u && _SE_BurnFront.x > .5)
+                half3 burnTint = half3(1.0h, .26h, .035h);
+                half breachLit = 0;   // fb/buildingfire: a roof hole's fire lighting the tiles round it (as light, on the albedo)
+                half ownLit = 0;      // fb/buildingfire: a burning building's walls lit by its own fire (night)
+                // fb/buildingfire (2026-12-29, item 6): a building with a fire record (EffectsRenderer.BurnSurface.cs) burns from
+                // the window its fire started in: the char front spreads from there over the fire's life (broad patches by a
+                // low-frequency noise threshold in the model's own space, a scorched-brown margin ahead of it, no thin bands
+                // left between patches to catch the fire light), and the windows of the rooms the fire has reached go dark and
+                // glow a deep orange from inside, brightest on the upper floors, with a slow beat and the fire moving behind
+                // them. Their city light goes out. Off with -perf-off bldsurface (then the fire light's burn below, as before).
+                half cityEmit = 1;
+                SEBldBurn bb;
+                bb.charField = -1; bb.glow = 0; bb.upper = 0; bb.heat = 0; bb.near = 0; bb.breach = 9; bb.fade = 0;
+                UNITY_BRANCH if (!vegetation && _Skinned < .5 && _SE_Wreck < .5 && _SE_BldBurnCount > .5)
+                {
+                    bb = SE_BldBurn(i.positionWS);
+                    UNITY_BRANCH if (bb.near > .5h)
+                    {
+                        float3 mp = i.materialPos;
+                        half bn = (half)SE_CloudNoise(mp.xz * 3.2 + mp.y * float2(1.3, -.9)) * .65h + (half)SE_CloudNoise(mp.zy * 7.5 + mp.x * float2(.6, 1.1) + 4.1) * .35h;
+                        // fb/buildingfire rework (the review: a gutted block read evenly black, then glowing vein lines): the char
+                        // never covers a whole building. Broad patches by a low-frequency noise (the fire's reach only biases
+                        // them, capped, so unburnt facade stays between them, more of it low down and far from the origin); the
+                        // char darkens the building's own surface (its panels, bricks and frames still read through it) toward a
+                        // sooty brown-black, pale grey ash on the roofs; a scorched-brown margin round each patch. No cracks or
+                        // lines: the only glow on the walls is a few small ember spots in the deepest char while it burns.
+                        half reachK = (half)min(saturate(bb.charField), .42h);   // (.62, then .5, left a gutted block one even black)
+                        half climb = (bb.upper - .5h) * .12h;   // the fire climbs: the upper floors char first
+                        // (the review: walls and roof one even black, and a hard arc where the char stopped) about half of the
+                        // building's surface chars even near the fire's seat, patchy, and the patches thin out raggedly toward the
+                        // edge of the burn (bb.fade) rather than stopping at a circle
+                        // (photos of burning houses: even fully involved, most of a wall keeps its paint; it chars round the
+                        // flames, the frames and over the openings, SootStreak) the walls char less than the roof
+                        half roof = saturate(n.y * 1.4h - .3h);
+                        half burn = reachK * .5h + (bn - .5h) * 1.1h + climb - (1.0h - bb.fade) * .75h - (1.0h - roof) * .08h;
+                        half charK = smoothstep(.12h, .42h, burn);
+                        half stain = smoothstep(-.12h, .12h, burn) * (1.0h - charK);
+                        albedo = lerp(albedo, albedo * half3(.55h, .47h, .4h), stain * .55h);
+                        half ashN = (half)SE_CloudNoise(mp.xz * 6.0 + mp.y * float2(2.3, -1.9) + 7.7);
+                        half3 sooty = albedo * half3(.3h, .27h, .24h) + half3(.02h, .017h, .015h);
+                        half3 ash = half3(.36h, .35h, .33h) * (.8h + .4h * bn);
+                        // (the review: the front building's walls and roof one even black) real char is uneven: the deepest soot
+                        // near where the fire started and over the openings (SootStreak), further off heat-browned and rusted
+                        // patches and pale grey ash, on the walls as well as the roof
+                        half deep = saturate(bb.charField * 1.8h);
+                        half rustN = (half)SE_CloudNoise(mp.xz * 4.1 + mp.y * float2(-1.4, 2.2) + 2.9);
+                        half3 rust = half3(.25h, .13h, .065h) * (.8h + .4h * bn);
+                        half3 charCol = lerp(sooty, rust, smoothstep(.55h, .8h, rustN) * (1.0h - deep) * .55h);
+                        half ashK = roof * smoothstep(.45h, .75h, ashN) * .8h + (1.0h - roof) * smoothstep(.5h, .8h, ashN) * .45h;
+                        charCol = lerp(charCol, ash * 1.2h, ashK * (1.0h - deep * .5h) * (_SE_BldInteriorOff < .5 ? 1.0h : 0));
+                        albedo = lerp(albedo, charCol, charK);
+                        smoothness *= 1.0h - charK;
+                        half emberN = (half)SE_CloudNoise(mp.xz * 19.0 + mp.y * float2(-3.1, 2.7) + 1.3);
+                        half slowE = .6h + .4h * (half)sin(_Time.y * (.9 + 1.3 * frac(emberN * 13.0)) + bn * 9.0);
+                        burnGlow += (_SE_BldInteriorOff < .5 ? 1.0h : 0) * smoothstep(.45h, .65h, burn) * smoothstep(.83h, .93h, emberN) * bb.heat * slowE * .45h;
+                        // (the review: a roof flame lay on the slope like a sticker) the hole it burns through, under the flames:
+                        // ragged (its edge wanders .75-1.25 of its radius), near-black inside with the fire showing only in a few
+                        // gaps between the fallen boards, a thin broken rim of burning board ends, a charred margin, and the tiles
+                        // just round it lit by the fire (breachLit, as light on the albedo). (rework7: a glowing hole and its light
+                        // out to 2.5 radii read as a soft orange disc painted on the roof)
+                        UNITY_BRANCH if (bb.breach < 2.0h)
+                        {
+                            half roofK = saturate(n.y * 2.5h - .5h);
+                            // (rework8: a smooth black blot with an orange halo) its edge torn at two scales, the debris inside
+                            // not one black, the rim a few short glowing ends, the margin charred unevenly, and its light on the
+                            // tiles a broken flicker close round it, faint by day (the sun drowns it)
+                            half rag = (half)SE_CloudNoise(mp.xz * 11.0 + mp.y * float2(1.7, -2.3) + 9.1);
+                            half rag2 = (half)SE_CloudNoise(mp.xz * 37.0 + mp.y * float2(-1.1, 2.9) + 1.7);
+                            half dd = bb.breach / (.72h + .5h * rag + .24h * (rag2 - .5h));
+                            half hole = (1.0h - smoothstep(.9h, .97h, dd)) * roofK;
+                            half rimN = (half)SE_CloudNoise(mp.xz * 27.0 + mp.y * float2(-2.1, 1.3) + 3.3);
+                            half rim = smoothstep(.86h, .96h, dd) * (1.0h - smoothstep(.97h, 1.05h, dd)) * roofK * smoothstep(.5h, .75h, rimN);
+                            half scorch = (1.0h - smoothstep(.95h, 1.2h + .5h * rag2, dd)) * roofK;
+                            albedo = lerp(albedo, albedo * half3(.3h, .26h, .23h) + half3(.012h, .01h, .008h), scorch * .85h);
+                            albedo = lerp(albedo, half3(.03h, .024h, .02h) * (.6h + .8h * rag2), hole);
+                            smoothness *= 1.0h - scorch;
+                            // (rework8 review: the glow in the gaps read as big smooth tan blobs, peach at night) only small embers show
+                            // between the fallen boards, clustered where they lie thinnest; the fire itself is the flamelets above
+                            half gap = (half)SE_CloudNoise(mp.xz * 88.0 + float2(_Time.y * .04, -_Time.y * .06) + 5.5);
+                            half gapL = (half)SE_CloudNoise(mp.xz * 23.0 + mp.y * float2(.9, -1.3) + 2.2);
+                            half flickB = .75h + .25h * (half)sin(_Time.y * 2.1 + rag * 11.0);
+                            burnGlow += bb.heat * (hole * smoothstep(.74h, .9h, gap) * smoothstep(.45h, .7h, gapL) * .4h * flickB + rim * .4h * (.8h + .2h * flickB));
+                            burnTint = lerp(burnTint, half3(1.0h, .28h, .045h), hole);
+                            breachLit = bb.heat * roofK * (1.0h - hole) * saturate(1.0h - (dd - .95h) / .35h) * smoothstep(.3h, .7h, rimN)
+                                * (half)lerp(.2, 1.0, saturate(_SE_BurnFront.w));
+                        }
+                        // slow: ~.3 Hz and ~.13 Hz swells (a room fire's beat behind a window, not a flicker)
+                        half beat = .78h + .14h * (half)sin(_Time.y * 1.9 + mp.x * 5.0 + mp.z * 3.0) + .08h * (half)sin(_Time.y * .83 + mp.y * 7.0);
+                        half lit = bb.glow;
+                        cityEmit = 1.0h - saturate(lit * 3.0h + charK);
+                        // (rework10 night review: the walls round a burning building's own flames stayed nearly unlit) its fire lights
+                        // it: brightest round the rooms on fire and the upper floors the flames pour from, at the rooms' slow beat, less
+                        // on the soot; only in the dark (by day the sun drowns it); as light on the surface, not a tint
+                        ownLit = lit * (.45h + .55h * bb.upper) * beat * (1.0h - charK * .45h) * (half)saturate(_SE_BurnFront.w) * (i.surface == 9u ? 0.0h : 1.0h);
+                        if (i.surface == 9u)
+                        {
+                            albedo *= lerp(1.0h, .08h, saturate(lit * 2.0h + charK));   // the glass goes dark; the light is the fire inside
+                            // the room behind: fire rolling along the ceiling (brighter, moving slowly up and across), darker
+                            // smoke-filled pockets, each window on its own slow swell (world-space cells a window wide)
+                            float3 wp = i.positionWS;
+                            half inner = (half)SE_CloudNoise(float2(wp.x + wp.z, wp.y) * 140.0 + float2(_Time.y * .12, -_Time.y * .3));
+                            half pocket = (half)SE_CloudNoise(float2(wp.x - wp.z, wp.y) * 60.0 + float2(3.7, -_Time.y * .17));
+                            float3 cell = floor(wp * 30.0);
+                            half own = (half)frac(sin(dot(cell, float3(12.9898, 78.233, 37.719))) * 43758.5453);
+                            half swell = .65h + .35h * (half)sin(_Time.y * (.5 + own * .7) + own * 40.0);
+                            half upright = saturate(1.0h - abs(n.y) * 2.4h);   // not the skylights, nor the glass on a roof slope (a glowing line along the ridge)
+                            // (held well under the clip: a bright one read as a flat pale-peach rectangle; each window its own
+                            // strength, some only a dull red behind the smoke; up close the room behind it, BurnWindow, covers it)
+                            half winK = .3h + .7h * own * own;
+                            burnGlow = lit * upright * (.4h + .6h * bb.upper) * beat * swell * winK * (.6h + .5h * inner) * (.6h + .4h * smoothstep(.2h, .8h, pocket)) * 1.05h;
+                            burnTint = half3(1.0h, .2h, .025h);   // deeper than the embers: a room on fire seen through smoke
+                        }
+                    }
+                }
+                UNITY_BRANCH if (bb.near < .5h && !vegetation && _Skinned < .5 && _SE_Wreck < .5 && i.surface != 6u && i.surface != 8u && _SE_BurnFront.x > .5)
                 {
                     half fk = SE_FireHeat(i.positionWS);
                     UNITY_BRANCH if (fk > .12h)
@@ -528,17 +642,29 @@ Shader "SE/InstancedLit"
                         float3 mp = i.materialPos;
                         half bn = (half)SE_CloudNoise(mp.xz * 9.0 + mp.y * float2(2.1, -1.7)) * .6h + (half)SE_CloudNoise(mp.xy * 23.0 + mp.z * float2(.7, 1.3) + 5.3) * .4h;
                         half streak = (half)SE_CloudNoise(float2((mp.x + mp.z) * 31.0, mp.y * 4.0) + 2.3);   // soot streaks: stretched up the wall
-                        half burn = fk + (bn - .5h) * .28h + (streak - .5h) * .12h * (1.0h - saturate(n.y));
-                        half charK = smoothstep(.38h, .55h, burn);
-                        half3 charCol = lerp(half3(.055h, .048h, .042h), half3(.13h, .12h, .11h), bn * saturate(n.y));   // ash grey on the roofs
-                        albedo = lerp(albedo, charCol, charK * .9h);
+                        // fb/buildingfire (rework9 review: a building outside every burn record, a re-raised one standing in the last
+                        // one's rubble fire, went one flat black with a hard circular edge where the light map's heat crossed the
+                        // threshold, and soft orange ovals on it): the char patchy with a ragged edge, the surface's own texture kept
+                        // under the soot, pale ash on the roofs, the embers small and sparse
+                        half burn = fk + (bn - .5h) * .75h + (streak - .5h) * .18h * (1.0h - saturate(n.y));
+                        half charK = smoothstep(.42h, .62h, burn) * .92h;
+                        half3 sootC = albedo * half3(.3h, .27h, .24h) + half3(.02h, .017h, .015h);
+                        half3 charCol = lerp(sootC, half3(.3h, .29h, .27h) * (.8h + .4h * bn), saturate(n.y * 1.4h - .3h) * smoothstep(.55h, .8h, bn) * .7h);   // ash on the roofs
+                        albedo = lerp(albedo, charCol, charK);
                         half slow = .75h + .15h * (half)sin(_Time.y * 5.6 + mp.x * 3.0) + .1h * (half)sin(_Time.y * 3.1 + mp.z * 4.0);   // ~.5-.9 Hz
                         if (i.surface == 9u)
                         {
                             albedo *= .4h;   // the glass goes dark; the light is the fire inside
-                            burnGlow = smoothstep(.28h, .5h, fk) * 1.25h * slow;
+                            // fb/buildingfire (rework8 review: a burning car's windows were flat orange panes) the fire behind the
+                            // glass uneven, as BurnWindow's rooms: brighter tongues rolling up, darker smoke-filled pockets
+                            // (rework10: at 1.15 they clipped to flat cream panes, by night most of all) held under the clip: deep orange
+                            float3 gp = i.positionWS;
+                            half inner = (half)SE_CloudNoise(float2(gp.x + gp.z, gp.y) * 140.0 + float2(_Time.y * .12, -_Time.y * .3));
+                            half pocket = (half)SE_CloudNoise(float2(gp.x - gp.z, gp.y) * 60.0 + float2(3.7, -_Time.y * .17));
+                            burnGlow = smoothstep(.28h, .5h, fk) * .72h * slow * (.35h + .75h * inner) * (.45h + .55h * smoothstep(.25h, .75h, pocket));
                         }
-                        burnGlow += charK * smoothstep(.62h, .8h, burn) * smoothstep(.75h, .9h, bn) * .35h * slow;   // a few deep embers in the worst char
+                        half emberF = (half)SE_CloudNoise(mp.xz * 19.0 + mp.y * float2(-3.1, 2.7) + 1.3);
+                        burnGlow += charK * smoothstep(.62h, .8h, burn) * smoothstep(.84h, .94h, emberF) * .35h * slow;   // a few small embers in the worst char
                     }
                 }
                 half ember = 0;
@@ -595,9 +721,11 @@ Shader "SE/InstancedLit"
                 }
                 // trailer 0.17: his own rifle a darker gunmetal (the light grey kit read as a white toy filling the frame's foot)
                 if (ownKit) albedo *= .6h;
-                half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation || _SE_Wreck > 1.5 ? 0 : i.color.a * _SE_CityPower);
+                half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation || _SE_Wreck > 1.5 ? 0 : i.color.a * _SE_CityPower * cityEmit);
                 color += half3(1.0h, .30h, .05h) * wreckGlow * 1.8h;   // fb/wrecks: the fire still glowing in a burning hull
-                color += half3(1.0h, .26h, .035h) * burnGlow * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);   // fb/firelook: a burning building's windows and embers, deep orange
+                color += burnTint * burnGlow * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);   // fb/firelook: a burning building's windows and embers, deep orange
+                color += SRGBToLinear(saturate(albedo)) * half3(1.0h, .45h, .13h) * breachLit * breachLit * .9h;   // the roof round a hole lit by its fire
+                color += SRGBToLinear(saturate(albedo)) * half3(1.0h, .34h, .08h) * ownLit * .75h;   // its walls by its own fire (night)
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 if (_Wind > .5)

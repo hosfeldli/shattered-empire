@@ -543,6 +543,7 @@ namespace SE.Runtime.Effects
             UpdateBattle(dt * simulationRate);   // battle heat and haze (EffectsRenderer.Battle.cs)
             UpdateDamage(dt * simulationRate, wrap);   // battle-damage mask (EffectsRenderer.Damage.cs)
             markClock += Mathf.Max(0f, dt * simulationRate);
+            TickFlameGround(Mathf.Max(0f, dt * simulationRate));   // fb/buildingfire: flamethrower landings and napalm pools (EffectsRenderer.FlameGround.cs)
             TickBodies(Mathf.Max(0f, dt * simulationRate));   // fb/firelook: the persistent flame bodies' heat (EffectsRenderer.FireBodies.cs)
             AdvanceBodies(Mathf.Max(0f, dt));   // fb/firelook: and their flames' motion, on the effects clock
             craters.Refresh(markClock); RefreshFieldCraters(); wrecks.Refresh(markClock); rubble.Refresh(markClock); RefreshDecals(markClock); RefreshTracks(markClock); RefreshFoxholes(markClock); UpdateBlightFx();
@@ -597,6 +598,7 @@ namespace SE.Runtime.Effects
             DrawTongues(bounds);   // fb/firelook: the 3D flame tongues (EffectsRenderer.FlameTongues.cs)
             DrawBodies(bounds);   // fb/firelook: the persistent flame bodies (EffectsRenderer.FireBodies.cs)
             DrawFireVolumes(bounds, Time.unscaledDeltaTime);   // fb/firelook: the big fires' raymarched volumes (EffectsRenderer.FireVolumes.cs)
+            DrawBuildingBurn(bounds);   // fb/buildingfire: burning buildings' char, window glow and soot (EffectsRenderer.BurnSurface.cs)
             addLong.Draw(RenderResources.Additive, fxClock, bounds);
             addRing.Draw(RenderResources.Additive, fxClock, bounds);
         }
@@ -608,6 +610,7 @@ namespace SE.Runtime.Effects
             missileBodies?.Dispose(); DisposeShells(); DisposeTerrainShocks(); DisposeMushrooms(); DisposeDamage(); DisposeWildfire(); DisposeFallingTrees(); DisposeBlightFx(); DisposeFlagRaises();
             if (waveMesh != null) UnityEngine.Object.Destroy(waveMesh);
             if (waveMaterial != null) UnityEngine.Object.Destroy(waveMaterial);
+            DisposeBuildingBurn();   // fb/buildingfire
 
         }
     }

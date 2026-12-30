@@ -610,8 +610,33 @@ Shader "SE/Billboard"
                         r = abs(d.x) * (.8 + (lobe - .5) * 1.1) + (roll - .5) * 1.15 + (fine - .5) * .55;
                         body = (1 - smoothstep(.3, 1.0, r)) * smoothstep(.05, .35, fine + (1 - abs(d.x)) * .5);
                     }
+                    // fb/buildingfire rework (the research report: noise advected along the stream at the jet's speed, not
+                    // rising): a jet laid by FlamerJet2 carries its place along the stream (shape.x, in its segment's
+                    // half-lengths) and the fuel's speed (shape.z - 1000, the same units a second), so its tears ride down the
+                    // stream at the jet's own speed and run on from one segment into the next instead of scrolling in each card
+                    float sFlow = 0;
+                    if (i.shape.z >= 1000)
+                    {
+                        sFlow = d.y + i.shape.x - fmod(t, 600.0) * (i.shape.z - 1000);
+                        roll = fbm(float2(d.x * 1.3, sFlow * 1.1));
+                        fine = fbm(float2(d.x * 3.1 + 5.2, sFlow * 2.35));
+                        float lobe2 = fbm(float2(d.x * .8 + 2.7, sFlow * .65));
+                        r = abs(d.x) * (.8 + (lobe2 - .5) * 1.1) + (roll - .5) * 1.15 + (fine - .5) * .55;
+                        body = (1 - smoothstep(.3, 1.0, r)) * smoothstep(.05, .35, fine + (1 - abs(d.x)) * .5);
+                    }
                     float ends = smoothstep(-1.0, -.55, d.y) * (1 - smoothstep(.55, 1.0, d.y));
                     if (_SE_FireGrade.x > .5) ends *= 1 - smoothstep(.62, .97, abs(d.x));   // fb/firelook: no straight card edge along the stream
+                    if (i.shape.z >= 1000 && i.shape.y > .5)
+                    {
+                        // fb/buildingfire (rework7: the stream's wide last segment and its torn pieces ended in a straight cut, a
+                        // hard rectangle): a segment flagged frayed (FlamerJet2: the stream's front, a torn piece; stretch.w 8)
+                        // has its ends rounded (the corners go first) and torn by the flowing noise, so it fades out in ragged
+                        // tufts and the stream's end is a frayed billow, never a card's edge. (Every segment so: the stream
+                        // beaded where the overlapping ends met.)
+                        float endN = fbm(float2(d.x * 2.3 + 7.1, sFlow * 1.7 + 3.9));
+                        float eR = abs(d.y) + d.x * d.x * .45 + (endN - .5) * .8;
+                        ends = (1 - smoothstep(.25, .9, eR)) * (1 - smoothstep(.6, .95, abs(d.x)));
+                    }
                     a = body * ends * i.color.a;
                     half hot = (half)saturate(.95 - r * 2.2);
                     color = lerp(i.color.rgb, half3(1.0h, .88h, .55h), hot * hot * .85h) * (1 + i.shape.w);
@@ -622,7 +647,7 @@ Shader "SE/Billboard"
                     {
                         // fb/firelook: the stream from the same procedural fire: a warped noise tears its sides into licks and
                         // its colour is the blackbody ramp of its heat (the particle's colour still cools it down the jet)
-                        float wn = SE_PFbm(float2(d.x * 2.1 + i.shape.z * 3.0, d.y * 2.6 - fmod(t, 900.0) * 8.5));
+                        float wn = SE_PFbm(i.shape.z >= 1000 ? float2(d.x * 2.1 + 3.3, sFlow * 1.3) : float2(d.x * 2.1 + i.shape.z * 3.0, d.y * 2.6 - fmod(t, 900.0) * 8.5));
                         a *= smoothstep(.12, .45, body * 1.05 + (wn - .5) * .9);
                         float ph = saturate(body * (1.12 - r * .75) * (.8 + wn * .45));
                         color = SE_FireRamp(ph, hot) * lerp(i.color.rgb, 1, .45) * (1 + i.shape.w * .5);
@@ -672,6 +697,9 @@ Shader "SE/Billboard"
                             self = lerp(.5, 1.08, saturate(.55 + (n - toward) * 2.4 - core * .3));
                         }
                         half3 light = SE_Ambient(nw) * .85 + _MainLightColor.rgb * (wrapped * .85 * self + behind) * (1 - SE_CloudShadow(i.positionWS));
+                        // fb/buildingfire (rework10 night review: the smoke over a burning building read as a dark hole over its fire)
+                        // at night the fire light map lights the smoke over the flames from below (the column leans off it downwind)
+                        light += SE_FireLight(i.positionWS, half3(0, -1, 0)) * (half)(3.5 * saturate(_SE_BurnFront.w));
                         if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, _SE_SmokeLight > .5 ? normalize(nw - half3(0, .8, 0)) : nw) * (half)lerp(.35, 1.1, _SE_SmokeLight);   // trailer pass 4: lit from inside and below (one light sum, as before)   // lighting pass: fires and blasts light the smoke over them
                         color = i.color.rgb * clamp(light, .18, 1.6) * (.86 + (n - .5) * .28);
                         color = SE_SmokeNight(color, i.color.rgb, (half)(saturate(r * r * 1.15) * (.6 + .4 * fine)));

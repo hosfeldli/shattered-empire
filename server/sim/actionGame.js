@@ -56,6 +56,7 @@ import { stageExit } from './devExitScenario.js';   // fb/unitexit: the unit exi
 import { stageAlly } from './devAllyScenario.js';   // fb/allybuild: the allies-building capture staging
 import { stageBaseGround } from './devBaseGroundScenario.js';   // fb/baseground: the base ground capture staging
 import { stageRubble } from './devRubbleScenario.js';   // fb/rubble: the destruction captures staging
+import { stageBuildingFire } from './devBuildingFireScenario.js';   // fb/buildingfire: building and vehicle fire captures staging
 import { stageBattleFx } from './devBattleFxScenario.js';   // fb/battlefx: the destruction and battle captures staging
 import { stageArty } from './devArtyScenario.js';   // fb/jank: the artillery captures staging
 import { stageUpgrades } from './devUpgradeScenario.js';   // fb/upgrade1: the upgrade captures staging
@@ -1354,6 +1355,7 @@ export class ActionGame extends Game {
     if (typeof key === 'string' && key.startsWith('fbbase')) return stageBaseGround(this, key);   // fb/baseground 2026-12-26: your base at each tier (ground, roads, plots)
     if (key === 'fbconstruct') return process.env.SE_FB_DEFENCES === '1' ? stageDefences(this) : stageConstruct(this);   // fb/construct 2026-12-26: buildings and defences under construction
     if (key === 'fbflames') return stageFlames(this);   // fb/flames 2026-12-26: every fire in one place for the flame captures
+    if (key === 'fbbldfire') return stageBuildingFire(this);   // fb/buildingfire 2026-12-29: buildings burning at every stage, a collapse, vehicle fires
     if (key === 'fbart') return stageArt(this);   // artaudit 2026-12-23: every facility, field structure, infantry type and aircraft for the art audit
     if (key === 'fbridge') return stageRidge(this);   // fb/cleanup 2026-12-22: aircraft crossing high ground (the client's slow terrain following)
     if (key === 'fbreadable') return stageReadable(this);   // fb/readable 2026-12-23: a big mixed fight (unit icons, team rings, counter tags)
