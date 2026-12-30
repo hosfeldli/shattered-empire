@@ -276,8 +276,8 @@ namespace SE.Runtime.Effects
         void BuildingSmoke(float3 at, float size, float heat, float ground)
         {
             float g = .05f + R() * .04f;
-            FireSmoke6(at, Wind * .22f + new float3((R() - .5f) * .03f, .2f + R() * .08f, (R() - .5f) * .03f), size * (.8f + .4f * R()), .3f + .15f * R() + size * 2f,
-                5f + R() * 2f, new float3(g, g * .96f, g * .92f), new float3(.27f, .26f, .25f), .5f + .1f * heat, .4f, .06f, .35f * heat, ground);
+            FireSmoke6(at, Wind * .34f + new float3((R() - .5f) * .03f, .2f + R() * .08f, (R() - .5f) * .03f), size * (.8f + .4f * R()), .3f + .15f * R() + size * 2f,
+                5f + R() * 2f, new float3(g, g * .96f, g * .92f), new float3(.27f, .26f, .25f), .42f + .1f * heat, .4f, .06f, .3f * heat, ground);   // (rework7: leaning less and denser, from the high camera it hid the building under it)
         }
 
         /// <summary>The roof's height over the ground at (u, v) on footprint rect b (rect-local, its yaw's cos rc and sin rs): the
