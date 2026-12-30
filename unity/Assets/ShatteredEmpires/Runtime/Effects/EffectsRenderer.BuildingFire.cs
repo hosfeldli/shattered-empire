@@ -261,7 +261,7 @@ namespace SE.Runtime.Effects
                 }
             }
             // the ground and the walls lit: a heat spot at the foot (the fire light map)
-            if (band >= 1 || r.Share > .3f) FlameSpot(new float3(p.x, ground, p.z), radius * (.45f + .15f * band), .6f);
+            if (band >= 1 || r.Share > .3f) FlameSpot(new float3(p.x, ground, p.z), radius * (.45f + .15f * band) * (1f + .45f * math.saturate(Shader.GetGlobalVector(BurnFrontLightId).w)), .6f);
             // a heavy, grey-black column: over the breach once the roof has gone, else out of the eaves
             if (R() < (band <= 1 ? .45f : .5f)) Plume(OnRect(cu * g, cv * g, RoofHeight(type, stage, b, cu * g, cv * g, rc, rs) + .02f), band <= 1 ? .32f : band == 2 ? .45f : .58f, PlumeOil, band <= 1 ? .85f : 1f);
             return true;
