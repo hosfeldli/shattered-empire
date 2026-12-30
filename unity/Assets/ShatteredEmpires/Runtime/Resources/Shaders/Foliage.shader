@@ -504,11 +504,12 @@ Shader "SE/Foliage"
                 half foot = i.color.a;
                 if (!grass) albedo *= lerp(rock ? .55h : .42h, 1.0h, smoothstep(0.0h, 1.0h, foot));
                 half ember = 0;
-                UNITY_BRANCH if (!rock && fireV.a > .01h)
+                UNITY_BRANCH if (!rock && (fireV.a > .01h || fireV.g > .01h))
                 {
                     half ch = fireV.a;
                     half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
-                    albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
+                    // fb/firelook: a crown scorches while its hex blazes (it stayed green under the flames until the char caught up)
+                    albedo = lerp(albedo, scorched, saturate(max(ch * 2.2h, fireV.g * (_SE_BurnFront.z > .5 ? 1.1h : 0.0h))));
                     // fb/firelook (the lead, from a burnt stand's photo): charcoal grey-black keeping the leaf and bark detail, ash
                     // grey on the lit side, and some crowns scorched rust-brown rather than black; never a pure-black cut-out
                     half lumC = dot(albedo, half3(.30h, .59h, .11h));
