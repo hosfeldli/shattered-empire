@@ -860,6 +860,6 @@ namespace SE.Runtime.Session
             }
         }
 
-        public void Dispose() { ResetOrderCursor(); rings.Dispose(); discs.Dispose(); thinRings.Dispose(); routeLines.Dispose(); rangeLines?.Dispose(); }
+        public void Dispose() { ResetOrderCursor(); rings.Dispose(); discs.Dispose(); thinRings.Dispose(); routeLines.Dispose(); rangeLines?.Dispose(); DisposeBombLanes(); }
     }
 }

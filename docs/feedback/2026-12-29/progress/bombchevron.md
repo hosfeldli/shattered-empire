@@ -1,0 +1,92 @@
+# fb/bombchevron — the bomb run drawn as gradient chevrons
+
+Branch `fb/bombchevron` (worktree `D:/Projects/se_scratch/fb/lateperf2`), base main 967c9d11. Client-only (plus a dev
+capture scenario on the server).
+
+User: "change the bombing run line to something more resembling the gradient chevrons for the tide attack lanes" (and,
+standing: no coloured washes on the ground).
+
+## Items
+
+| # | Item | Status |
+|---|------|--------|
+| 1 | Why the airflight lane's attempt drew a solid orange band with stepped edges | done (diagnosis below) |
+| 2 | BombRunMark redrawn as chevrons (even spacing, gradient toward release/target, soft edges, follows the ground) | done |
+| 3 | Line-up, release, stick footprint (blast width) and egress kept | done |
+| 4 | Instanced GroundDecal path, no per-frame allocation, no GameObjects; OffAirCtl still hides it; own -perf-off switch | done |
+| 5 | Optional slow pulse along the run | done (a glint every 2.4 s; the stick brightens with the bay open) |
+| 6 | Other air marks (AirAreaRing dotted rings, strike/escort lines, target ring) | not touched — asked in REQUESTS.md |
+| 7 | Before/after stills close/mid/far, flat and hill, next to a Tide gate lane | see Verification |
+| 8 | Release notes | below |
+
+### 1. Why the airflight attempt was a solid orange band with stepped edges
+The Commander's overlay batches (`rings`, `routeLines`, `discs`) all draw with SE/InstancedLit (RenderResources.Instanced):
+opaque, untextured, and the instance colour's alpha is read as **emission**, not opacity. A lane band put into one of
+those batches therefore ignores any lane texture (no chevrons, no soft sides) and the strike colour's alpha (.85) turns
+into glow: a solid, glowing orange slab. The stepped edges: the band was a few long flat slabs (InstanceData.TRS, a yaw
+only), each at the ground height under its own centre, so on any slope each slab sits flat at its own height, its ends
+step against the next one, the uphill side sinks into the hill and the downhill side floats (after_stick.png in
+airflight_shots/bomb_after shows exactly that). Even through the decal shader, one long quad carrying the whole lane
+texture would have smeared the chevrons (texture stretched over the run) and still sat flat at one height.
+Reproduced in this lane's build with `SE_BOMB_REPRO=1` (a temporary path, removed before commit): see
+`bombchevron_shots/repro/`.
+
+### 2–5. The new run (Session/Commander.AirWing.cs BombRunMark / RunTiles / BombLanes / RunLaneTexture)
+- One instanced batch on **SE/GroundDecal** (the Tide lanes' shader: lit like the ground, soft alpha, pulled toward the eye,
+  no shadows, queue 2460), its own small chevron texture (128², generated once; a faint band with soft sides and one
+  soft-edged chevron with a rounded tip, pointing down the run; repeats along the run so tiles join without seams).
+- **One chevron per tile**, tiles evenly spaced in world units: approach lane .8 wide with chevrons .6 apart, ending exactly
+  at the release point; the stick's footprint a blast wide (1.56, the server's bomb radius .78 × 2) from the release point to
+  the far edge of the last bomb's blast; then 4 egress chevrons fading out.
+- **Gradient**: the approach brightens from 14 % to 70 % toward the release point (eased), the stick is brightest at the
+  release point and stays strong over the target, the egress fades from 50 % to 6 %. Peak opacity is .6 × the order
+  colour's alpha — subtle, in the player's own air-order (strike) colour, not Tide amber/red.
+- **Follows the ground with no steps or gaps**: each tile is an affine quad (InstanceData rows) whose two ends lie on the
+  run's centre line on the ground, whose cross axis tilts with the slope across the run, and which is raised by as much as the
+  ground bulges over it (a crest under its middle, a corner on a side slope); neighbouring tiles share that raise at their
+  common edge, so the band is one continuous sheet on hills.
+- **Pulse**: a soft glint (Gaussian, ±1.1 units) runs down the whole run every 2.4 s, lifting each chevron's opacity by up to
+  45 % in turn; with the bomb bay open the stick is 20 % brighter.
+- Cost: ≤ ~22 instances per selected bomber, a few dozen GroundHeight samples, no allocation per frame (scratch arrays), no
+  GameObjects. Hidden with the rest of the air orders under `-perf-off airctl` (the batch is cleared before that early
+  return). New switch `-perf-off bombchevron` draws the old dashed lines (for A/B).
+
+### 6. Other air marks
+Not restyled. REQUESTS.md: `to:coordinator from:bombchevron` — ask the user whether the dotted AirAreaRing, the
+strike/escort route lines and the target ring/crosshair should get the same chevron language.
+
+## Files
+- `unity/Assets/ShatteredEmpires/Runtime/Session/Commander.AirWing.cs` — the chevron run (BombRunMark, RunTiles, BombLanes,
+  RunLaneTexture, DrawBombLanes, DisposeBombLanes); the old body kept as BombRunDashes (-perf-off bombchevron).
+- `Runtime/Session/Commander.Action.cs` — one line: `DrawBombLanes(images)` after `DrawAirOrders(time)`.
+- `Runtime/Session/Commander.cs` — Dispose: `DisposeBombLanes()`.
+- `Runtime/Core/PerfFlags.cs` (shared) — `OffBombChevron` at the end of each block (field, ParseOff, DescribeOff).
+- Captures: `server/sim/devBombRunScenario.js` (new; dev battle `fbbombrun`: two bombers held on their runs over a flat and a
+  hilly stretch beside a Tide gate lane, never releasing), `server/sim/actionGame.js` (import + one stage line),
+  `Runtime/App/GameBootstrap.BombRunShots.cs` (new), `Runtime/App/GameBootstrap.FeedbackShots.cs` (whitelist + dispatch line),
+  `tools/fb-shots.mjs` (`--scenario=bombrun`).
+
+## Merge notes
+- PerfFlags.cs: one field, one ParseOff line, one DescribeOff term, each at the end of its block — conflicts only if another
+  lane appended at the same ends (keep both).
+- GameBootstrap.FeedbackShots.cs: the `fbbombrun` key on the whitelist line (after `fbairflight`) and one dispatch line
+  after the airflight one.
+- actionGame.js: one import after the airflight import, one `fbbombrun` line after the `fbairflight` line.
+- tools/fb-shots.mjs: three lines after the airflight scenario line.
+- Commander.Action.cs: one line after `DrawAirOrders(time);`. Commander.cs: Dispose's last statement.
+- Commander.AirWing.cs: BombRunMark replaced (old body renamed BombRunDashes); airflight/aircombat lanes edit this file too.
+
+## What to check in Play Mode
+- Select an own bomber with a strike order: the run shows as chevrons pointing toward the target, faint far back, brightening to
+  the release point, the wide stick band over the target, a short fading egress; a glint runs down it every ~2.4 s.
+- On a hillside: no stepped or separated pieces, nothing sinking into the slope, chevrons evenly spaced.
+- Night: still readable (the decal is lit like the ground).
+- `-perf-off bombchevron`: the old dashed run. `-perf-off airctl`: no run at all.
+
+## Verification
+(filled in below)
+
+## Release notes
+
+### Visuals
+- A selected bomber’s run now looks like the Black Tide’s attack lanes: soft chevrons in your air-order colour pointing down the run, faint where it lines up, brightening to the release point, a blast-wide band over the target, no steps on hills.
