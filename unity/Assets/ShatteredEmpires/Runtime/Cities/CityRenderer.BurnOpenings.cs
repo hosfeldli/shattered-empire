@@ -119,7 +119,7 @@ namespace SE.Runtime.Cities
                     var found = new List<Opening>();
                     float meshTop = 0f;
                     RoofGrid roof = null;
-                    ModelLibrary.GetEdited("Bld_" + key + "_s0", "openings", (pos, nrm, surf, index) => { ScanGlass(pos, surf, index, found, out meshTop); roof = ScanRoof(pos, nrm, index); return new int[0]; });
+                    ModelLibrary.GetEdited("Bld_" + key + "_s0", "openings", (pos, nrm, surf, index) => { ScanGlass(pos, nrm, surf, index, found, out meshTop); roof = ScanRoof(pos, nrm, index); return new int[0]; });
                     roofOf[type] = roof;
                     modelTopOf[type] = meshTop;
                     if (found.Count > 0) list = found;
@@ -139,7 +139,7 @@ namespace SE.Runtime.Cities
 
         /// <summary>The glass triangles welded into panes; each pane's box (in the building frame: x mirrored from the mesh, as
         /// the layouts are) is an opening when it stands upright.</summary>
-        static void ScanGlass(Vector3[] pos, Vector2[] surf, int[] index, List<Opening> found, out float meshTop)
+        static void ScanGlass(Vector3[] pos, Vector3[] nrm, Vector2[] surf, int[] index, List<Opening> found, out float meshTop)
         {
             meshTop = 0f;
             for (int i = 0; i < pos.Length; i++) meshTop = math.max(meshTop, pos[i].y);
@@ -163,14 +163,16 @@ namespace SE.Runtime.Cities
                 int ra = Find(a);
                 parent[Find(b)] = ra; parent[Find(c)] = ra;
             }
-            var lo = new Dictionary<int, Vector3>(); var hi = new Dictionary<int, Vector3>();
+            var lo = new Dictionary<int, Vector3>(); var hi = new Dictionary<int, Vector3>(); var facing = new Dictionary<int, Vector3>();
+            bool hasN = nrm != null && nrm.Length == pos.Length;
             for (int i = 0; i < pos.Length; i++)
             {
                 if (root[i] < 0) continue;
                 int r = Find(root[i]);
                 var p = new Vector3(-pos[i].x, pos[i].y, pos[i].z);   // the building frame
-                if (!lo.TryGetValue(r, out var l)) { lo[r] = p; hi[r] = p; continue; }
-                lo[r] = Vector3.Min(l, p); hi[r] = Vector3.Max(hi[r], p);
+                var fn = hasN ? new Vector3(-nrm[i].x, nrm[i].y, nrm[i].z) : Vector3.zero;
+                if (!lo.TryGetValue(r, out var l)) { lo[r] = p; hi[r] = p; facing[r] = fn; continue; }
+                lo[r] = Vector3.Min(l, p); hi[r] = Vector3.Max(hi[r], p); facing[r] += fn;
             }
             foreach (var pair in lo)
             {
@@ -179,7 +181,12 @@ namespace SE.Runtime.Cities
                 bool alongX = size.x >= size.z;                      // the pane runs along x: it faces +-z
                 float width = alongX ? size.x : size.z, depth = alongX ? size.z : size.x;
                 if (width < .012f || depth > width * .8f) continue;  // not a flat upright pane
-                var normal = alongX ? new float3(0, 0, mid.z >= 0 ? 1 : -1) : new float3(mid.x >= 0 ? 1 : -1, 0, 0);
+                // the way the pane faces: its own normals where they agree (a pane on an inner face of an L or a courtyard faces
+                // in toward the middle), else away from the middle (a double-sided pane)
+                var fs = facing[pair.Key];
+                float side = alongX ? fs.z : fs.x, mag = math.abs(fs.x) + math.abs(fs.y) + math.abs(fs.z);
+                float sgn = mag > 1e-4f && math.abs(side) > .35f * mag ? math.sign(side) : (alongX ? mid.z : mid.x) >= 0 ? 1f : -1f;
+                var normal = alongX ? new float3(0, 0, sgn) : new float3(sgn, 0, 0);
                 found.Add(new Opening { Center = new float3(mid.x, mid.y, mid.z) + normal * (depth * .5f), Normal = normal, HalfW = width * .5f, Bottom = l.y, Top = h.y });
                 if (found.Count >= MaxOpenings) break;
             }

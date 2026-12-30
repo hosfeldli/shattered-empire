@@ -540,7 +540,7 @@ Shader "SE/InstancedLit"
                         // char darkens the building's own surface (its panels, bricks and frames still read through it) toward a
                         // sooty brown-black, pale grey ash on the roofs; a scorched-brown margin round each patch. No cracks or
                         // lines: the only glow on the walls is a few small ember spots in the deepest char while it burns.
-                        half reachK = (half)min(saturate(bb.charField), .62h);
+                        half reachK = (half)min(saturate(bb.charField), .5h);   // (.62 left a gutted block one even black)
                         half climb = (bb.upper - .4h) * .22h;   // the fire climbs: the upper floors char first
                         half burn = reachK * .55h + (bn - .5h) * .95h + climb;
                         half charK = smoothstep(.1h, .36h, burn);
@@ -548,7 +548,7 @@ Shader "SE/InstancedLit"
                         albedo = lerp(albedo, albedo * half3(.55h, .47h, .4h), stain * .75h);
                         half roof = saturate(n.y * 1.4h - .3h);
                         half ashN = (half)SE_CloudNoise(mp.xz * 6.0 + mp.y * float2(2.3, -1.9) + 7.7);
-                        half3 sooty = albedo * half3(.2h, .18h, .16h) + half3(.018h, .015h, .013h);
+                        half3 sooty = albedo * half3(.3h, .27h, .24h) + half3(.02h, .017h, .015h);
                         half3 ash = half3(.24h, .23h, .22h) * (.8h + .4h * bn);
                         half3 charCol = lerp(sooty, ash, roof * smoothstep(.45h, .75h, ashN) * (_SE_BldInteriorOff < .5 ? .8h : 0));
                         albedo = lerp(albedo, charCol, charK);
@@ -572,7 +572,10 @@ Shader "SE/InstancedLit"
                             half own = (half)frac(sin(dot(cell, float3(12.9898, 78.233, 37.719))) * 43758.5453);
                             half swell = .65h + .35h * (half)sin(_Time.y * (.5 + own * .7) + own * 40.0);
                             half upright = saturate(1.0h - abs(n.y) * 2.4h);   // not the skylights, nor the glass on a roof slope (a glowing line along the ridge)
-                            burnGlow = lit * upright * (.4h + .6h * bb.upper) * beat * swell * (.6h + .5h * inner) * (.6h + .4h * smoothstep(.2h, .8h, pocket)) * 1.7h;
+                            // (held well under the clip: a bright one read as a flat pale-peach rectangle; each window its own
+                            // strength, some only a dull red behind the smoke; up close the room behind it, BurnWindow, covers it)
+                            half winK = .3h + .7h * own * own;
+                            burnGlow = lit * upright * (.4h + .6h * bb.upper) * beat * swell * winK * (.6h + .5h * inner) * (.6h + .4h * smoothstep(.2h, .8h, pocket)) * 1.05h;
                             burnTint = half3(1.0h, .2h, .025h);   // deeper than the embers: a room on fire seen through smoke
                         }
                     }

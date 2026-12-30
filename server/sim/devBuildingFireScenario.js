@@ -44,8 +44,10 @@ export function stageBuildingFire(game) {
   take('band1', .7);
   take('band2', .45);
   take('band3', .2);
-  take('doomed', (t) => t < doomAfter ? .15 : null);
-  // the next collapse: raised doomGap after the last fell, held at 15 % for doomHold, then left to burn down
+  // held at 15 %, then brought down over 14 s (left to the fire alone it sometimes stood for minutes) and let fall
+  const doomRamp = (from) => (t) => t < from ? .15 : t < from + 14 ? Math.max(.005, .15 - (t - from) * (.145 / 14)) : null;
+  take('doomed', doomRamp(doomAfter));
+  // the next collapse: raised doomGap after the last fell, held at 15 % for doomHold, then brought down the same way
   const doomGap = 90, doomHold = 25, doomType = roles.doomed?.type || 'barracks';
   let doomId = roles.doomed?.id ?? null, doomAt = doomAfter, fellAt = null;
   // open dry ground about five units out from the headquarters for the vehicles
@@ -106,8 +108,7 @@ export function stageBuildingFire(game) {
         hold.delete(doomId);
         doomId = nb.id; doomAt = t + doomHold; fellAt = null;
         nb.fire = 1e5; nb.hp = nb.maxHp * .15;
-        const at0 = doomAt;
-        hold.set(nb.id, (tt) => tt < at0 ? .15 : null);
+        hold.set(nb.id, doomRamp(doomAt));
       }
     }
   } });
