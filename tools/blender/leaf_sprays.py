@@ -45,6 +45,7 @@ class Spray:
         self.nrm = np.zeros((n, n, 3), np.float32); self.nrm[..., 2] = 1
         self.col = np.zeros((n, n, 3), np.float32)
         self.hit = np.zeros((n, n), bool)
+        self.key = np.zeros((n, n), np.float32)       # the leaf's own alpha, .6-1: a rising cutoff takes whole leaves away one by one
         self.count = np.zeros((n, n), np.float32)     # leaves under each pixel (thickness)
         self.r = random.Random(seed)
         self.leaves = 0
@@ -88,7 +89,7 @@ class Spray:
                 P[i, j] = base + d * u * length + side * v * width + up * (fold * abs(v) * width - arch * u * u * length)
                 nn = up - side * (fold * np.sign(v)) * min(1, abs(v) * 3) + d * (2 * arch * u)
                 N[i, j] = nn / np.linalg.norm(nn)
-        lt = np.array(tint, np.float32)
+        lt = np.array(tint, np.float32); key = .60 + .40 * self.r.random()
 
         def sh(sy, sx, m, u, v, z, nn):
             h = outline(kind, u)
@@ -97,7 +98,7 @@ class Spray:
             self.count[sy, sx] += ins * thick
             nearer = ins & (z > self.z[sy, sx])
             if not nearer.any(): return
-            self.z[sy, sx] = np.where(nearer, z, self.z[sy, sx]); self.hit[sy, sx] |= nearer
+            self.z[sy, sx] = np.where(nearer, z, self.z[sy, sx]); self.hit[sy, sx] |= nearer; self.key[sy, sx] = np.where(nearer, key, self.key[sy, sx])
             # veins: a pale midrib and paired side veins running up and out; the blade a little darker toward the stalk
             rel = np.abs(v) / np.maximum(h, .05)
             mid = np.clip(1 - np.abs(v) / .055, 0, 1) * (u < .96)
@@ -134,7 +135,7 @@ class Spray:
         z = az + (bz - az) * t + h * r
         near = ins & (z > self.z[y0:y1 + 1, x0:x1 + 1])
         sy, sx = slice(y0, y1 + 1), slice(x0, x1 + 1)
-        self.z[sy, sx] = np.where(near, z, self.z[sy, sx]); self.hit[sy, sx] |= near
+        self.z[sy, sx] = np.where(near, z, self.z[sy, sx]); self.hit[sy, sx] |= near; self.key[sy, sx] = np.where(near, .75, self.key[sy, sx])
         self.count[sy, sx] += ins * 3.
         self.col[sy, sx] = np.where(near[..., None], np.array(col, np.float32) * (.75 + .25 * h)[..., None], self.col[sy, sx])
         nn = np.stack([dx / np.maximum(r, 1e-6), dy / np.maximum(r, 1e-6), np.maximum(h, .1)], -1)
@@ -190,7 +191,7 @@ class Spray:
             ww = np.where(f, 1., ww)
         mean = c2[m].mean(0) if m.any() else np.ones(3)
         c2 = np.where((ww > .5)[..., None], c2, mean); l2 = np.where(ww > .5, l2, .5)
-        return np.clip(c2, 0, 1), alpha, n2, l2
+        return np.clip(c2, 0, 1), down(w * self.key), n2, l2
 
 
 def branchlet(size, seed, kind, leaf, width_ratio, n_side, tilt=.55, droop=0., spread=1., fill=1., twig_col=(.42, .34, .27), ss=3, shape='fan', depth=.10):

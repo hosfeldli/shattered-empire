@@ -51,7 +51,7 @@ Shader "SE/Foliage"
         // fb/treepass (FoliageSprays.cs): the leaf sprays of the F4 trees and bushes
         _TreePass ("Leaf sprays (FoliageAtlas3 top left: small leaves with their own normals)", Float) = 0
         _LeafNTex ("Leaf spray normal xy, thinness (FoliageLeafN)", 2D) = "bump" {}
-        _TPLeaf ("Sprays: crown normal, leaf normal, leaf detail, edge-on erosion", Vector) = (1, .85, .80, .30)
+        _TPLeaf ("Sprays: crown normal, leaf normal, leaf detail, edge-on erosion", Vector) = (1, .85, .80, .72)
         _TPLight ("Sprays: wrap, sun left in the heart, shadow lift (tree heights), scatter", Vector) = (.45, .55, .22, .085)
         _TPAmbLow ("Sprays: sky light in the heart", Vector) = (.60, .68, .50, 0)
         _TPAmbHigh ("Sprays: sky light on the shell", Vector) = (1.15, 1.20, 1.04, 0)
@@ -110,7 +110,8 @@ Shader "SE/Foliage"
         //   - every leaf has its own tilt (FoliageLeafN), laid on the crown's normal along the card's uv axes;
         //   - the shade is one term, the crown occlusion in the vertex alpha; leaves in the shade are lit by the sky, by the sun
         //     the ground throws back and by the sun scattered through the crown, so a shaded side is green, not black;
-        //   - a card seen edge-on loses its leaves from the thin ones inward (a rising cutoff) instead of dissolving into dots.
+        //   - a card seen edge-on loses its leaves one after another (every leaf has its own alpha, .6-1, and the cutoff rises)
+        //     instead of dissolving into dots.
         float _TreePass;
         float4 _TPLeaf, _TPLight, _TPAmbLow, _TPAmbHigh, _TPThru, _TPMisc;
         TEXTURE2D(_LeafNTex); SAMPLER(sampler_LeafNTex);
@@ -122,7 +123,7 @@ Shader "SE/Foliage"
             float l2 = dot(cardPlane, cardPlane);
             if (l2 < 1e-20) return 0;
             half facing = (half)abs(dot(cardPlane * rsqrt(l2), normalize(_WorldSpaceCameraPos - positionWS)));
-            return (half)_TPLeaf.w * (1.0h - smoothstep(.05h, .32h, facing));
+            return (half)_TPLeaf.w * (1.0h - smoothstep(.10h, .46h, facing));
         }
         bool SE_SpraySet(float set) { return abs(set - 2.0) < .5; }   // the impostor sets baked from F4 models (TreeImpostors: 2 oak)
         half SE_SprayDiffuse(half nl, half ao) { return saturate((nl + (half)_TPLight.x) / (1.0h + (half)_TPLight.x)) * lerp((half)_TPLight.y, 1.0h, ao); }

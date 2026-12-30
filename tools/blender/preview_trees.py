@@ -73,7 +73,7 @@ def sample(mp, u, v, lod):
 SUN = {'day': dict(col=lin(np.array([1., .968, .914])) * 1.58, el=48, amb=np.array([[.48, .55, .66], [.36, .41, .47], [.23, .25, .25]]) * .88, ev=.63),
        'night': dict(col=lin(np.array([.65, .74, .99])) * 1.58 * .34, el=40, amb=np.array([[.48, .55, .66], [.36, .41, .47], [.23, .25, .25]]) * .88 * np.array([.44, .52, .80]), ev=.89)}
 
-TUNE = dict(crown=1.0, bump=.85, detail=.80, wrap=.45, sunao=.55, ambLow=(.60, .68, .50), ambHigh=(1.15, 1.20, 1.04), trans=(1.12, 1.20, .40), transK=.55, transBack=.60, scatter=.085, bounce=.35, rim=.25, sheen=.02, edge=.30, lift=.22)
+TUNE = dict(crown=1.0, bump=.85, detail=.80, wrap=.45, sunao=.55, ambLow=(.60, .68, .50), ambHigh=(1.15, 1.20, 1.04), trans=(1.12, 1.20, .40), transK=.55, transBack=.60, scatter=.085, bounce=.35, rim=.25, sheen=.02, edge=.72, lift=.22)
 
 
 def ambient(n, amb):
@@ -152,7 +152,7 @@ def render(cell, mesh, atl, leafn, ground=np.array([.44, .49, .28]), tune=TUNE, 
         if leaf:
             tx = sample(atl, q[:, 0], q[:, 1], lod); fn = np.cross(P[tri[1]] - P[tri[0]], P[tri[2]] - P[tri[0]]); fn = fn / max(np.linalg.norm(fn), 1e-12); facing = abs(fn @ vd)
             cut = .35
-            if new: cut = .35 + T['edge'] * (1 - smooth(.05, .32, facing))
+            if new: cut = .35 + T['edge'] * (1 - smooth(.10, .46, facing))
             ok = tx[:, 3] > cut
             if not new:
                 keep = smooth(.07, .27, facing); ii = np.nonzero(m); py, pxx = (ii[0] + sy_.start) // ss, (ii[1] + sx_.start) // ss
