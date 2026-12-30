@@ -480,7 +480,7 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
         float seasonK = _Look.x > 1.5 && _Look.x < 2.5 ? 0.0 : _Look.x > .5 && _Look.x < 1.5 ? .35 : _Look.y == 2 ? .45 : 1.0;
         float chance = lush * (1.0 - dry * .7) * (1.0 - wood) * (1.0 - sparse) * (.03 + .22 * smoothstep(.55, .85, meadow)) * seasonK * (1.0 - snowW) * (1.0 - fringe) * (1.0 - rotK);
         // fewer of them stand for the drift further out, and none where a blade is a single triangle (it has no room for a head)
-        chance *= lerp(1.0, .40, saturate(lam)) * (1.0 - smoothstep(_LodSplit.y - .6, _LodSplit.y - .05, lam));
+        chance *= lerp(1.0, .28, saturate(lam)) * (1.0 - smoothstep(_LodSplit.y - .6, _LodSplit.y - .05, lam));
         if (SE_U01(h5 ^ 0xC2B2AE35u) < chance)
         {
             kind = 1u;

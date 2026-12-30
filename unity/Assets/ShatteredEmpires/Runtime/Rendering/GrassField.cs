@@ -85,7 +85,7 @@ namespace SE.Runtime.Rendering
         public bool Hidden;
         /// <summary>Blade spacing in pixels at density 1.</summary>
         public float PixelSpacing = 2.4f;
-        public float BladeHeight = .020f, WidthPerSpacing = .70f, MinWidth = .0018f, Lean = .16f;
+        public float BladeHeight = .020f, WidthPerSpacing = .80f, MinWidth = .0018f, Lean = .16f;
         public float Translucency = .55f, RootShade = .32f, FaceCamera = .25f, NormalBlend = .22f;
         public float SpringBack = 5f;   // seconds per e-fold of the trample's recovery
         /// <summary>Toward the sun (Unity space): the tussocks are lit on their sunward flank.</summary>
@@ -164,7 +164,7 @@ namespace SE.Runtime.Rendering
         static readonly int SETerritoryParamsId = Shader.PropertyToID("_SE_TerritoryParams"), SEBlightParamsId = Shader.PropertyToID("_SE_BlightParams"), SEReliefParamsId = Shader.PropertyToID("_SE_ReliefParams");
         static readonly int MapRectId = Shader.PropertyToID("_SE_GrassMapRect"), MapDepthId = Shader.PropertyToID("_SE_GrassMapDepth"), MaskValueId = Shader.PropertyToID("_SE_GrassMaskValue"), LanesId = Shader.PropertyToID("_SE_GrassLanes");
         static readonly int SEBladesId = Shader.PropertyToID("_SE_Blades"), BladeListId = Shader.PropertyToID("_SE_BladeList"), BladeLookId = Shader.PropertyToID("_SE_BladeLook");
-        static readonly int GrassGlobalId = Shader.PropertyToID("_SE_GrassField"), GrassRectId = Shader.PropertyToID("_SE_GrassRect");
+        static readonly int GrassGlobalId = Shader.PropertyToID("_SE_GrassField"), GrassRectId = Shader.PropertyToID("_SE_GrassRect"), GrassHeightId = Shader.PropertyToID("_SE_GrassHeight");
 
         bool Ensure()
         {
@@ -494,6 +494,7 @@ namespace SE.Runtime.Rendering
             // the terrain's ground under the blades (Terrain.shader): the same fade, the same square
             Shader.SetGlobalVector(GrassGlobalId, new Vector4(1, lodK, FadeStart, FadeEnd));
             Shader.SetGlobalVector(GrassRectId, new Vector4(mapMin.x, mapMin.y, 1f / mapSize, 3.4f));
+            Shader.SetGlobalTexture(GrassHeightId, mapA);   // the ground under the blades, for the ambient occlusion (GroundedAO.shader)
         }
 
         void OnCounts(AsyncGPUReadbackRequest r)
