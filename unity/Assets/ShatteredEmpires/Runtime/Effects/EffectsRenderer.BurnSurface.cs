@@ -340,7 +340,9 @@ namespace SE.Runtime.Effects
                 if (dx * dx + dz * dz > (r * 1.6f + .1f) * (r * 1.6f + .1f)) continue;
                 b.Collapsed = true; b.CollapsedAt = markClock; b.CollapseTop = b.Top;
                 float top = math.max(b.Top, .15f);
-                FlashLight(g + new float3(0, top * .6f, 0), 2.4f + r * 2f, .9f + r * 1.6f, .1f, .9f);
+                // a warm flare out of the fall, soft by day (rework13: by day it washed the whole yard pale yellow), fuller at night
+                float gl = math.saturate(Shader.GetGlobalVector(BurnFrontLightId).w);
+                FlashLight(g + new float3(0, top * .6f, 0), (1.2f + r) * (.45f + .75f * gl), .9f + r * 1.6f, .1f, .9f);
                 int sparks = ViewDistance < 40f ? 46 : 18;
                 for (int k = 0; k < sparks; k++)
                 {
@@ -409,7 +411,7 @@ namespace SE.Runtime.Effects
         /// three dull smouldering flames and grey threads until 150 s. Keys: the building's tag + 220 on.</summary>
         void CollapseFire(in BldBurn r, float age, float dt)
         {
-            if (age > 150f) return;
+            if (age > 210f) return;
             int tag = 0x30000000 ^ (r.Id * 256), lod = FireLod(r.P);
             float top = math.max(r.CollapseTop, .15f), tick = math.saturate(dt * 7f);
             var g = new float3(r.P.x, r.Ground, r.P.z);
@@ -442,22 +444,29 @@ namespace SE.Runtime.Effects
                     at.y = GroundOr(at) - .02f;
                     float w = math.clamp(r.Radius * .5f / math.sqrt(nf), .05f, .14f) * (.75f + .5f * Hash01(r.Id, 1150 + j)) * (lod == 2 ? 1.5f : 1f);
                     float sg = Surge(r.Id, 1170 + j);
-                    float h = (.1f + .12f * k) * Uneven(r.Id, 1160 + j) * (.8f + .35f * sg);
+                    float h = (.11f + .15f * k) * Uneven(r.Id, 1160 + j) * (.8f + .35f * sg);
                     PutFlame(tag + 232 + j, ElFlamelet, BodySeat, at, up, w, h + .02f, k * (.8f + .2f * sg));
                 }
-                if (k > .2f && R() < tick) Plume(g + new float3(0, .05f, 0), .38f, PlumeOil, k);
+                // (rework13: the column stopped with the flames at ~66 s and the heap lay clean for minutes) the smoke outlasts the
+                // fire: dark and oily while it burns hard, then grey-brown billows off the heap, leaning downwind
+                if (R() < tick)
+                {
+                    float a = R() * 6.283f, d = r.Radius * .45f * R();
+                    Plume(g + new float3(math.cos(a) * d, .05f, math.sin(a) * d), .3f + .12f * k, k > .4f ? PlumeOil : PlumeAsh, math.max(k, .55f));
+                }
             }
             if (age > 85f)
             {
-                float k = 1f - (age - 85f) / 65f;
+                float k = math.saturate(1f - (age - 85f) / 65f), thin = math.saturate(1f - (age - 85f) / 125f);
                 for (int s = 0; s < 3; s++)
                 {
                     float a = Hash01(r.Id, 500 + s) * 6.283f, d = r.Radius * (.15f + .45f * Hash01(r.Id, 510 + s));
                     var at = new float3(g.x + math.cos(a) * d, 0, g.z + math.sin(a) * d);
                     at.y = GroundOr(at) + .005f;
-                    KeepFlame(tag + 244 + s, BodySmoulder, at, .06f + .05f * Hash01(r.Id, 520 + s), .08f + .07f * k, math.saturate(.2f + .45f * k * (.6f + .4f * Surge(r.Id, 530 + s))));
+                    if (age < 150f) KeepFlame(tag + 244 + s, BodySmoulder, at, .06f + .05f * Hash01(r.Id, 520 + s), .08f + .07f * k, math.saturate(.2f + .45f * k * (.6f + .4f * Surge(r.Id, 530 + s))));
+                    // a grey thread off each smouldering spot, thinning out by 210 s
+                    if (R() < tick * .5f) Plume(at, .22f, PlumeThread, .45f + .45f * thin);
                 }
-                if (R() < tick * .4f) Plume(g, .2f, PlumeThread, .7f);
             }
         }
 

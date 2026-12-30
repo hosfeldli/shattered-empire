@@ -1810,7 +1810,7 @@ namespace SE.Runtime.App
                     }
                     Time.captureFramerate = 0;
                     Debug.Log("FB-SHOTS bldfire collapse " + tod + " " + f + " frames, fell at " + fell + " (" + (Time.realtimeSinceStartup - w0).ToString("0") + " s)");
-                    yield return Clip("bf_orbit_collapse_" + tod + "_", dp, 2.5f, 200f, 30f, 120, 30, .75f);
+                    yield return Clip("bf_orbit_collapse_" + tod + "_", dp, 2.5f, 200f, 30f, 120, 30, -.75f);   // (away from the cycling building's column, which hid half the orbit)
                     if (fellT < 0f) yield break;
                     foreach (int age in new[] { 30, 70, 120 })
                     {

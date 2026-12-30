@@ -61,7 +61,7 @@ namespace SE.Runtime.Effects
             float floor = GroundOr(point);
             var g = new float3(point.x, floor, point.z);
             Blast?.Invoke(g, r * 2f);
-            FlashLight(g + new float3(0, .08f, 0), .4f + r);
+            if (collapseOnly < 0) FlashLight(g + new float3(0, .08f, 0), .4f + r);   // (fb/buildingfire: a building burned down falls without the white flash; BurnCollapse flares it warm)
             ShakeAt(g, .1f + r * .25f);
             BurnCollapse(g, r);   // fb/buildingfire: a burning building comes down in sparks, flame and smoke (EffectsRenderer.BurnSurface.cs)
             // the structure gives way: a dense dust wave bursts out along the ground from its base
