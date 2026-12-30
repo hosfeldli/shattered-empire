@@ -35,6 +35,7 @@ namespace SE.Runtime.Military
             AirDefenseTurret, AirDefenseGuns, AirDefenseRadar,   // aamodel 2026-12-20: the AA gun's turret, twin guns and search radar (UnitRenderer.AirDefense.cs)
             RepairDrone, RepairRotor, DroneCase,   // 2026-12-23: the repair drone team's quadcopter, its propeller and the launch case (UnitRenderer.RepairDrone.cs)
             FieldGunCarriage, FieldGunTube,   // fb/polishmove 2026-12-28: the towed gun's carriage and its elevating tube (UnitRenderer.GunLay.cs)
+            ArmoredCarMountDown, TechnicalMountDown, ScoutDown,   // fb/gunner 2026-12-30: the open mounts with nobody at the gun (UnitRenderer.GunnerDown.cs)
             Count
         }
 
@@ -243,6 +244,7 @@ namespace SE.Runtime.Military
                 MilitaryMeshes.AirDefenseTurret, MilitaryMeshes.AirDefenseGuns, MilitaryMeshes.AirDefenseRadar,
                 MilitaryMeshes.RepairDrone, MilitaryMeshes.RepairRotor, MilitaryMeshes.DroneCase,
                 MilitaryMeshes.FieldGunCarriage ?? MilitaryMeshes.FieldGun, MilitaryMeshes.FieldGunTube ?? MilitaryMeshes.FieldGun,
+                GunnerDownMesh("ArmoredCarMount", MilitaryMeshes.ArmoredCarMount), GunnerDownMesh("TechnicalMount", MilitaryMeshes.TechnicalMount), GunnerDownMesh("Scout", MilitaryMeshes.Scout),
             };
             for (int i = 0; i < detailed.Length; i++)
                 details[i] = new InstanceBatch(detailed[i], RenderResources.UnitInstanced, 64)
@@ -389,7 +391,7 @@ namespace SE.Runtime.Military
             int s = Math.Max(n, yaw.Length * 2);
             Array.Resize(ref yaw, s); Array.Resize(ref turret, s); Array.Resize(ref px, s); Array.Resize(ref pz, s);
             Array.Resize(ref seen, s); Array.Resize(ref kindOf, s);
-            Array.Resize(ref torsoOf, s); Array.Resize(ref strikeDrone, s); Array.Resize(ref droneTeam, s);
+            Array.Resize(ref torsoOf, s); Array.Resize(ref strikeDrone, s); Array.Resize(ref gunnerDown, s); Array.Resize(ref droneTeam, s);
             Array.Resize(ref speed, s); Array.Resize(ref wheelPhase, s); Array.Resize(ref spread, s);
             Array.Resize(ref gaitPhase, s); Array.Resize(ref turnRate, s);
             Array.Resize(ref suspensionPitch, s); Array.Resize(ref suspensionRoll, s);
@@ -722,6 +724,7 @@ namespace SE.Runtime.Military
                 if (kind == Kind.AirDefense) AirDefenseStep(s, aimSlot, aimRange);   // gun elevation (UnitRenderer.AirDefense.cs)
                 float4 team = civColor(u.Owner);
                 float hp = Mathf.Clamp01(u.Hp / 100f);
+                StepGunner(s, u.Hp);   // fb/gunner: off the open mount while the vehicle burns
                 float4 body = new float4(Paint(u.Owner, kind, team.xyz) * (0.84f + 0.16f * hp), 0);
                 var p = new float3(x, ground, z);
                 drawn++;
@@ -1747,7 +1750,7 @@ namespace SE.Runtime.Military
             Detail model = kind switch
             {
                 Kind.Tank => Detail.Tank, Kind.AutoTank => Detail.Autonomous, Kind.SpGun => Detail.Howitzer, Kind.Ifv => Detail.Ifv,
-                Kind.Apc => Detail.Carrier, Kind.ArmoredCar => Detail.ArmoredCar, Kind.Buggy => Detail.Scout, Kind.Truck => Detail.Truck,
+                Kind.Apc => Detail.Carrier, Kind.ArmoredCar => Detail.ArmoredCar, Kind.Buggy => gunnerDown[slot] ? Detail.ScoutDown : Detail.Scout, Kind.Truck => Detail.Truck,
                 Kind.Launcher => Detail.RocketTruck, Kind.AirDefense => Detail.AirDefense, Kind.Technical => Detail.Technical, _ => Detail.FieldGun
             };
             if (kind == Kind.AutoTank) scale *= 1.12f;
@@ -1839,13 +1842,13 @@ namespace SE.Runtime.Military
                 // roof-ring weapon station (gunner's shield, pintle HMG and gunner) turning on the cab roof
                 var swivel = math.mul(rot, quaternion.RotateY(facing - turret[slot]));
                 var ring = at + math.rotate(rot, CarRing * scale);
-                details[(int)Detail.ArmoredCarMount].Add(InstanceData.TRS(ring, swivel, new float3(scale), paint));
+                details[(int)(gunnerDown[slot] ? Detail.ArmoredCarMountDown : Detail.ArmoredCarMount)].Add(InstanceData.TRS(ring, swivel, new float3(scale), paint));
             }
             else if (pickup)
             {
                 // technical (2026-12-19): the pintle HMG and its standing gunner turn on a post in the pickup bed
                 var swivel = math.mul(rot, quaternion.RotateY(facing - turret[slot]));
-                details[(int)Detail.TechnicalMount].Add(InstanceData.TRS(at + math.rotate(rot, TechMount * scale), swivel, new float3(scale), paint));
+                details[(int)(gunnerDown[slot] ? Detail.TechnicalMountDown : Detail.TechnicalMount)].Add(InstanceData.TRS(at + math.rotate(rot, TechMount * scale), swivel, new float3(scale), paint));
             }
             else if (airDefense) AirDefenseRig(slot, at, rot, scale, paint, shotAge, false);   // turret, guns, radar (UnitRenderer.AirDefense.cs)
             else if (kind == Kind.Ifv)

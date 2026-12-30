@@ -167,6 +167,23 @@
    ]
   },
   {
+   "heading": "Fire",
+   "category": "visuals",
+   "blocks": [
+    {
+     "type": "bullets",
+     "items": [
+      "Forest fires creep forward as one smooth, ragged line of flame instead of jumping from hex to hex. The fire fingers ahead, leaves unburnt pockets, and the black ground, glowing edge and singed grass follow the same line.",
+      "Flames are real tongues that lick, surge and die back with their fuel at a real fire's pace, in place of swarms of quick flat sprites. They differ in height and width along the line, with quiet stretches of low flame.",
+      "As the line passes, some trees torch: flame climbs into the crown for about ten seconds, the leaves brown and blacken, and a black snag is left standing on charcoal ground with ash streaks.",
+      "Fire colour matches real fire: pale yellow only low in the flame, orange through it, dark red at the tips, then smoke. At night it stays deep orange, and fires light their surroundings with a slow, warm flicker.",
+      "Burning woods send up a dark column of smoke, so from far out a forest fire reads as a ragged front of flame under smoke.",
+      "Infantry killed by flamethrowers, flame turrets, napalm or wildfire die burning: some stagger a few steps, some beat at the flames, some drop at once, and the body chars."
+     ]
+    }
+   ]
+  },
+  {
    "heading": "Forests and grass",
    "category": "visuals",
    "blocks": [
@@ -267,6 +284,7 @@
   "The map Mirefen Gap is now Tarfen Gap.",
   "Screenshots show leaf edges smoothed as the game draws them, not hard-edged.",
   "The download no longer carries leftovers of the old browser and Electron clients: the game is the Unity client and the Node server only.",
-  "Infantry and the Repair Drone Team no longer leave tyre-like marks on the ground; infantry fighting vehicles now leave tracks, and the Black Tide's creatures no longer leave tank ruts and exhaust."
+  "Infantry and the Repair Drone Team no longer leave tyre-like marks on the ground; infantry fighting vehicles now leave tracks, and the Black Tide's creatures no longer leave tank ruts and exhaust.",
+  "A burning Humvee, technical or scout buggy no longer keeps its gunner standing at the gun: he is gone as soon as it catches fire, and back once it is repaired."
  ]
 }
