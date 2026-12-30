@@ -9,8 +9,8 @@ namespace SE.Runtime.Military
     ///   - heavy vehicles push the trees they drive through aside (TreeInteraction.Push, visual only: the slowdown and the dirt
     ///     tracks are the gameplay lane's, forestdrive);
     ///   - the crowns between a selected unit and the camera dissolve (TreeInteraction.Cut);
-    ///   - an own ground unit hidden by trees (or anything else) shows as a team-colour silhouette (SE/XRay: a box round a
-    ///     vehicle; a squad man by man close in, one ellipsoid from further out; three instanced draws a frame).
+    ///   - an own ground unit hidden by trees (or anything else) shows as a team-colour silhouette (SE/XRay: a
+    ///     vehicle's coarse distance model, hull and turret; a squad man by man close in, one ellipsoid from further out).
     /// </summary>
     public sealed partial class UnitRenderer
     {
@@ -19,6 +19,11 @@ namespace SE.Runtime.Military
         struct XraySquad { public int Slot; public float X, Z, Ground, SlopeX, SlopeZ, Scale; public float4 Color; }
         readonly System.Collections.Generic.List<XraySquad> xrayFoot = new System.Collections.Generic.List<XraySquad>();
         const int XrayMenMax = 2048;
+        // ... and the own vehicles: their coarse distance models (UnitRenderer.MergedLods.cs) in the hull's pose this frame
+        struct XrayHull { public Kind Kind; public int Slot; public float X, Z, Ground, Scale, Size; public float4 Color; }
+        readonly System.Collections.Generic.List<XrayHull> xrayHulls = new System.Collections.Generic.List<XrayHull>();
+        readonly InstanceBatch[] xrayLods = new InstanceBatch[VLodCount];
+        Material xrayFlat;
         Material xrayMaterial;
         bool xrayTried;
 
@@ -28,6 +33,8 @@ namespace SE.Runtime.Military
             xraySquads?.Clear();
             xrayMen?.Clear();
             xrayFoot.Clear();
+            xrayHulls.Clear();
+            foreach (var b in xrayLods) b?.Clear();
         }
 
         bool EnsureXray()
@@ -37,6 +44,9 @@ namespace SE.Runtime.Military
             var shader = Resources.Load<Shader>("Shaders/SEXRay");
             if (shader == null || !shader.isSupported) return false;
             xrayMaterial = new Material(shader) { name = "SE unit x-ray", enableInstancing = true };
+            // vehicles: one flat tint however many of its parts overlap on screen (stencil bit 8), the volume standing on its origin
+            xrayFlat = new Material(xrayMaterial) { name = "SE vehicle x-ray" };
+            xrayFlat.SetFloat("_Flat", 1f); xrayFlat.SetFloat("_Foot", 0f); xrayFlat.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.NotEqual);
             xrayBoxes = new InstanceBatch(XrayBox(), xrayMaterial, 64) { Shadows = UnityEngine.Rendering.ShadowCastingMode.Off, ReceiveShadows = false, AutoBounds = true, Buffering = 3 };
             xraySquads = new InstanceBatch(XraySphere(), xrayMaterial, 64) { Shadows = UnityEngine.Rendering.ShadowCastingMode.Off, ReceiveShadows = false, AutoBounds = true, Buffering = 3 };
             xrayMen = new InstanceBatch(XrayMan(), xrayMaterial, 256) { Shadows = UnityEngine.Rendering.ShadowCastingMode.Off, ReceiveShadows = false, AutoBounds = true, Buffering = 3 };
@@ -44,7 +54,7 @@ namespace SE.Runtime.Military
         }
 
         /// <summary>One ground unit at level > 0 (map space x, ground, z).</summary>
-        void TreeLookUnit(Kind kind, int slot, float x, float ground, float z, float4 team, bool selected, bool own, float mapYaw, int level, in SE.Core.World.TerrainView view)
+        void TreeLookUnit(Kind kind, int slot, float x, float ground, float z, float4 team, bool selected, bool own, float mapYaw, int level, float vehicleScale, in SE.Core.World.TerrainView view)
         {
             float d = slot < ringSize.Length && ringSize[slot] > 0 ? ringSize[slot] : .30f;
             bool foot = IsFoot(kind);
@@ -76,17 +86,59 @@ namespace SE.Runtime.Military
                     Scale = WorldScale.Soldier * (kind == Kind.Exo ? 1.2f : 1f), Color = c });
             }
             else if (foot) xraySquads.Add(InstanceData.TRS(MapSpace.W(new float3(x, ground + d * .17f, z)), 0f, new float3(d * .72f, d * .36f, d * .72f), c));
-            else xrayBoxes.Add(InstanceData.TRS(MapSpace.W(new float3(x, ground + d * .22f, z)), MapSpace.Yaw(mapYaw), new float3(d * .70f, d * .46f, d * 1.10f), c));
+            else xrayHulls.Add(new XrayHull { Kind = kind, Slot = slot, X = x, Z = z, Ground = ground, Size = d, Color = c,
+                Scale = vehicleScale * (kind == Kind.Tank || kind == Kind.AutoTank ? TankVisualScale : 1f) });
         }
 
         void DrawTreeLook()
         {
             if (xrayBoxes == null) return;
+            AddXrayHulls();
             AddXrayMen();
+            foreach (var b in xrayLods) b?.Draw();
             xrayBoxes.Draw();
             xraySquads.Draw();
             xrayMen.Draw();
         }
+
+        /// <summary>fb/xraymen: each own vehicle as its coarse distance model in the pose it is drawn in (the hull's tilt and heave,
+        /// HullAttitude; the turret on its swivel), sized as MergedVehicle; a kind without one keeps the box.</summary>
+        void AddXrayHulls()
+        {
+            foreach (var q in xrayHulls)
+            {
+                int s = q.Slot;
+                VLod whole = q.Kind switch
+                {
+                    Kind.Tank => VLod.Tank, Kind.AutoTank => VLod.Autonomous, Kind.SpGun => VLod.Howitzer, Kind.Ifv => VLod.Ifv, Kind.Apc => VLod.Carrier,
+                    Kind.ArmoredCar => VLod.ArmoredCar, Kind.Buggy => VLod.Scout, Kind.Technical => VLod.Technical, Kind.Truck => VLod.CargoTruck,
+                    Kind.Launcher => VLod.RocketTruck, Kind.AirDefense => VLod.AirDefense, Kind.FieldGun => VLod.FieldGun, _ => VLod.Count
+                };
+                if (whole == VLod.Count || merged[(int)whole] == null)
+                {
+                    float d = q.Size;
+                    xrayBoxes.Add(InstanceData.TRS(MapSpace.W(new float3(q.X, q.Ground + d * .22f, q.Z)), MapSpace.Yaw(yaw[s]), new float3(d * .70f, d * .46f, d * 1.10f), q.Color));
+                    continue;
+                }
+                bool posed = s < attitudeFrame.Length && attitudeFrame[s] >= frameNo - 4;   // a sliced hull is rebuilt every few frames
+                var rot = posed ? attitudeRot[s] : quaternion.RotateY(MapSpace.Yaw(yaw[s]));
+                var at = MapSpace.W(new float3(q.X, q.Ground + (posed ? attitudeHeave[s] : 0f), q.Z));
+                float scale = q.Scale * (q.Kind == Kind.AutoTank ? 1.12f : q.Kind == Kind.AirDefense ? AirDefenseScale : q.Kind == Kind.Buggy || q.Kind == Kind.FieldGun ? .84f : 1f);
+                bool tracked = q.Kind == Kind.Tank || q.Kind == Kind.AutoTank || q.Kind == Kind.SpGun || q.Kind == Kind.Ifv;
+                var size = (tracked ? new float3(.64f, 1f, 1.12f) : new float3(1f)) * scale;
+                if (SplitTurret(q.Kind, out var hull, out var top, out _, out _))
+                {
+                    XrayLod(hull).Add(InstanceData.TRS(at, rot, size, q.Color));
+                    XrayLod(top).Add(InstanceData.TRS(at, math.mul(rot, quaternion.RotateY(yaw[s] - turret[s])), new float3(scale), q.Color));
+                }
+                else XrayLod(whole).Add(InstanceData.TRS(at, rot, size, q.Color));
+            }
+            xrayHulls.Clear();
+        }
+
+        InstanceBatch XrayLod(VLod m)
+            => xrayLods[(int)m] ??= new InstanceBatch(mergedFar[(int)m] ?? merged[(int)m].Mesh, xrayFlat, 32)
+                { Shadows = UnityEngine.Rendering.ShadowCastingMode.Off, ReceiveShadows = false, AutoBounds = true, Buffering = 3 };
 
         /// <summary>fb/xraymen: each man of the close own squads where he is drawn (figPx/figPz, written by the figure jobs), upright,
         /// kneeling or lying as his stance is.</summary>
@@ -120,6 +172,8 @@ namespace SE.Runtime.Military
         void DisposeTreeLook()
         {
             xrayBoxes?.Dispose(); xraySquads?.Dispose(); xrayMen?.Dispose();
+            foreach (var b in xrayLods) b?.Dispose();
+            if (xrayFlat != null) Object.Destroy(xrayFlat);
             if (xrayMaterial != null) Object.Destroy(xrayMaterial);
         }
 

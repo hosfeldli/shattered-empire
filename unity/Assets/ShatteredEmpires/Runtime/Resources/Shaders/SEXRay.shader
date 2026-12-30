@@ -5,7 +5,12 @@
 // Off with -perf-off xray.
 Shader "SE/XRay"
 {
-    Properties { }
+    Properties
+    {
+        [HideInInspector] _Flat ("One flat tint (vehicles)", Float) = 0
+        [HideInInspector] _Foot ("Volume's foot below its origin (share of its height)", Float) = 0.5
+        [HideInInspector] _StencilComp ("Stencil compare (6 not equal: each pixel once)", Float) = 8
+    }
     SubShader
     {
         Tags { "RenderType" = "Transparent" "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent-20" }
@@ -14,6 +19,7 @@ Shader "SE/XRay"
             Name "XRay"
             Tags { "LightMode" = "UniversalForward" }
             ZTest Greater ZWrite Off Cull Back
+            Stencil { Ref 8 ReadMask 8 WriteMask 8 Comp [_StencilComp] Pass Replace }
             Blend SrcAlpha OneMinusSrcAlpha
             HLSLPROGRAM
             #pragma target 4.5
@@ -24,6 +30,9 @@ Shader "SE/XRay"
             struct SEInstance { float4 row0, row1, row2, color; };
             StructuredBuffer<SEInstance> _Instances;
             float4 _SE_ImageOffset;
+            CBUFFER_START(UnityPerMaterial)
+                float _Flat, _Foot, _StencilComp;
+            CBUFFER_END
             float _SE_SoftParticles;   // 1 when the camera depth texture is there (as Billboard.shader)
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; };
             struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float3 positionWS : TEXCOORD1; nointerpolation float4 color : TEXCOORD2; nointerpolation float ground : TEXCOORD3; };
@@ -36,7 +45,7 @@ Shader "SE/XRay"
                 o.normalWS = normalize(mul((float3x3)m, v.normalOS));
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.color = inst.color;
-                o.ground = inst.row1.w - .5 * abs(inst.row1.y);   // the volume's foot
+                o.ground = inst.row1.w - _Foot * abs(inst.row1.y);   // the volume's foot
                 return o;
             }
             half4 frag(Varyings i) : SV_Target
@@ -44,6 +53,7 @@ Shader "SE/XRay"
                 float3 view = normalize(_WorldSpaceCameraPos - i.positionWS);
                 half rim = (half)pow(1.0 - saturate(dot(normalize(i.normalWS), view)), 2.0);
                 half3 team = (half3)i.color.rgb;
+                rim = lerp(rim, .5h, (half)_Flat);   // a vehicle's parts overlap: one tint, whichever is drawn first
                 half a = (half)i.color.a * (.38h + .62h * rim);
                 // groundfix (2026-12-29, review: a blue wedge on the ground under a selected tank, its gun and flanks tinted): only
                 // what really stands in front of the unit shows it, a crown or a building well nearer the camera; not the unit's own
