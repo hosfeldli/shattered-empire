@@ -144,6 +144,7 @@ namespace SE.Runtime.UI
         readonly Func<string, int> have;
         readonly List<Level> levels = new List<Level>();
         readonly Slot[] slots = new Slot[Segments];
+        float turn;   // the current ring's turn in degrees (0, or half a segment: HalfTurned)
         readonly List<(RadialItem item, float angle)> arc = new List<(RadialItem, float)>();
         readonly IconElement[] icons = new IconElement[Segments], locks = new IconElement[Segments], statusIcons = new IconElement[Segments];
         readonly Label[] badges = new Label[Segments], captions = new Label[Segments], keycaps = new Label[Segments];   // keycaps: the wedge's digit (UI pass 2026-12-12)
@@ -366,6 +367,16 @@ namespace SE.Runtime.UI
         /// <summary>The centre angle of a segment (0..8).</summary>
         public static float SegmentAngle(int segment) => ((segment % Segments) + Segments) % Segments * SegmentSpan;
 
+        /// <summary>
+        /// 2026-12-30 (base wheel): a ring whose items all sit half a segment round (20°, 60°, 100° …) is drawn turned by
+        /// that half segment: the wedges stand in mirrored pairs left and right of the top with one wedge at 6 o'clock.
+        /// The digits still run clockwise, 1 being the first wedge right of the top.
+        /// </summary>
+        static bool HalfTurned(float degrees) => Mathf.Abs(Mathf.Repeat(degrees, SegmentSpan) - SegmentSpan * .5f) < 1f;
+
+        /// <summary>The digit (1..9) of the wedge an item at this angle takes, on a plain or a half-turned ring.</summary>
+        public static int DigitOf(float degrees) => SegmentOf(HalfTurned(degrees) ? degrees - SegmentSpan * .5f : degrees) + 1;
+
         // ------------------------------------------------------------------ opening and navigation
         public void Open(string subject, string hubIcon, IList<RadialItem> items, Func<Vector2?> anchor, RadialItem hub = null, IList<RadialItem> outerArc = null, bool keyboardOpened = false)
         {
@@ -500,7 +511,7 @@ namespace SE.Runtime.UI
             return false;
         }
 
-        /// <summary>Activate an item of the current ring by id (e.g. U upgrades from the base wheel's top segment). True when found.</summary>
+        /// <summary>Activate an item of the current ring by id (e.g. U upgrades from the base wheel). True when found.</summary>
         public bool PressItem(string itemId)
         {
             if (!IsOpen) return false;
@@ -718,17 +729,23 @@ namespace SE.Runtime.UI
                 float angle = 180f + 24f * (arcScratch.Count - 1) * .5f - 24f * i;
                 arc.Add((arcScratch[i], angle));
             }
-            for (int i = 0; i < Segments; i++) slots[i] = new Slot { Empty = true, Mid = SegmentAngle(i) };
+            turn = 0f;
+            if (fixedAngles)
+            {
+                turn = SegmentSpan * .5f;
+                foreach (var item in scratch) if (!HalfTurned(item.Angle.Value)) { turn = 0f; break; }
+            }
+            for (int i = 0; i < Segments; i++) slots[i] = new Slot { Empty = true, Mid = SegmentAngle(i) + turn };
             if (fixedAngles)
             {
                 pages = 1;
                 foreach (var item in scratch)
                 {
-                    int seg = SegmentOf(item.Angle.Value);
+                    int seg = SegmentOf(item.Angle.Value - turn);
                     // two items on one segment: the later one takes the next free segment clockwise
                     for (int k = 0; k < Segments && !slots[seg].Empty; k++) seg = (seg + 1) % Segments;
                     if (!slots[seg].Empty) continue;
-                    slots[seg] = new Slot { Item = item, Mid = SegmentAngle(seg) };
+                    slots[seg] = new Slot { Item = item, Mid = SegmentAngle(seg) + turn };
                 }
             }
             else
@@ -960,7 +977,7 @@ namespace SE.Runtime.UI
                 for (int k = 0; k < arc.Count; k++)
                     if ((local - At(ArcRadius, arc[k].angle)).sqrMagnitude <= (ArcButtonRadius + 2) * (ArcButtonRadius + 2)) return ArcHit + k;
             if (r > OuterRadius + 4) return NoHit;
-            int seg = SegmentOf(Mathf.Atan2(v.x, -v.y) * Mathf.Rad2Deg);
+            int seg = SegmentOf(Mathf.Atan2(v.x, -v.y) * Mathf.Rad2Deg - turn);
             return slots[seg].Empty ? NoHit : seg;
         }
 
@@ -1269,7 +1286,7 @@ namespace SE.Runtime.UI
             p.strokeColor = Line; p.lineWidth = 1f; p.lineCap = LineCap.Butt;
             for (int i = 0; i < Segments; i++)
             {
-                float a = SegmentAngle(i) - SegmentSpan * .5f;
+                float a = SegmentAngle(i) + turn - SegmentSpan * .5f;
                 p.BeginPath(); p.MoveTo(At(InnerRadius, a)); p.LineTo(At(OuterRadius, a)); p.Stroke();
             }
             p.strokeColor = Rim; p.lineWidth = 1.5f;

@@ -4,7 +4,7 @@
 // wave director sizes: Survival, Endless, Holdout, Purge) every living player is offered the same three rewards and
 // picks one before the next wave (command blightPick { i: 0-2 }):
 //   squad    Reinforcements: infantry squads at the headquarters, free (they still count against the army limit).
-//   armour   A vehicle group: technicals at Tier I, carriers, tanks and SP guns later.
+//   armour   A vehicle group: armoured cars and a scout buggy at Tier I, carriers, tanks and SP guns later.
 //   cache    A supply cache: materials and energy.
 //
 // fb/mire (2026-12-28; the user: "remove the rewards like turrets and artillery barrages that aren't very good"): the
@@ -31,7 +31,7 @@ export const REWARDS = {
   tier: { recruit: 1.15, veteran: 1, nightmare: .9, apocalypse: .85 },
   // by era (civ.age 0-2): what a reinforcement brings, in order, until its value is met (at least `min`, at most `max`)
   squad: { min: 2, max: 8, list: [['rifle_squad', 'rifle_squad', 'mortar_team'], ['rifle_squad', 'mortar_team', 'rifle_squad', 'anti_armor'], ['special_forces', 'rifle_squad', 'mortar_team', 'special_forces']] },
-  armour: { min: 1, max: 5, list: [['technical', 'technical', 'scout_buggy'], ['mech_infantry', 'tank', 'sp_artillery'], ['tank', 'autonomous_tank', 'sp_artillery']] },
+  armour: { min: 1, max: 5, list: [['armored_car', 'scout_buggy', 'armored_car'], ['mech_infantry', 'tank', 'sp_artillery'], ['tank', 'autonomous_tank', 'sp_artillery']] },
   cache: { materials: .8, energy: .3 },
 };
 

@@ -1108,8 +1108,8 @@ namespace SE.Runtime.App
                 AimAt(ugTarget, .1f, 3.6f, ugFront - 100f, 22f); yield return UgFrames("ug_target", 10, .6f);
                 AimAt(ugTarget, .4f, 6f, ugFront - 100f, 16f); yield return UgFrames("ug_star", 8, .8f);
                 AimAt((ugField + ugTarget) * .5f, .1f, 9f, ugFront - 70f, 40f); yield return Wait(.5f); yield return Shot("ug_tactical");
-                // the wheels: the headquarters (militia, scout buggy, technical and engineers, each upgrade beside its unit;
-                // the walls and the centre gun on the circle buttons) and the barracks (one upgrade done, one researching)
+                // the wheels: the headquarters (militia, scout buggy and engineers, each upgrade beside its unit;
+                // the centre gun, the tier upgrade and the walls along the bottom) and the barracks (one upgrade done, one researching)
                 if (hud != null && UgId("site") != 0)
                 {
                     Cam(ugHome, 7f, 35f, 45f); yield return Settle(1.5f);

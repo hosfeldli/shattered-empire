@@ -100,6 +100,7 @@
      "items": [
       "New upgrade effects you can see: reactive tiles blow off tanks, smoke screens bloom round armoured cars and over mortar targets, star shells drift down over the battlefield.",
       "The engineers' upgrade is Power Tools (they build and repair twice as fast), bought at the headquarters.",
+      "The technical is gone. The headquarters trains militia, scout buggies and engineers; raiding AIs use armored cars, and early vehicle rewards against the Black Tide bring armored cars and a scout buggy.",
       "Units you train now come out of their building's door: vehicles roll out of the bay under a rising shutter, squads file out of the barracks, aircraft taxi out of the hangar.",
       "Each further Materials Processor or Energy Generator you own yields less: 100 %, 85 %, 72 %, 61 % and so on, never under 40 %. Levels still add +40 %. The base wheel shows what the next one adds.",
       "Every infantry squad can now capture objectives, mortar crews and repair drone teams included. They still can't garrison buildings.",
@@ -238,7 +239,7 @@
      "type": "bullets",
      "items": [
       "The Build wheel is now the Defense wheel (B, or the Defense button at the bottom centre): trenches, watchtowers, bunkers, anti-armor, anti-air and artillery emplacements, Field Repair and sensor posts.",
-      "The base wheel: each unit's upgrade sits right beside it and one click starts it. The walls and centre gun moved to the circle buttons under the wheel. A new turret offers its three paths at once; an upgrade is one click.",
+      "The base wheel: units on the right, each one's upgrade opposite on the left, one click to buy. The centre gun, base tier and walls (a shield) sit along the bottom. A new turret offers its three paths at once; an upgrade is one click.",
       "Selecting your base shows a small card in the bottom-right corner (tier, production, research, walls and turrets, threats, yield) instead of the large panel. It no longer flickers or pushes the wheel around.",
       "Match recap: \"Watch the match recap\" on the result screen plays a 45–90 s film of the match's real fighting, in chapters with captions, the AI's plans and army and economy graphs. When a match ends the whole map is revealed.",
       "Fewer interruptions: no more pop-ups about what the AI is planning or which of your positions is under attack. The minimap still pings fights, and the alert key still jumps to the latest one.",
@@ -290,6 +291,6 @@
   "Screenshots show leaf edges smoothed as the game draws them, not hard-edged.",
   "The download no longer carries leftovers of the old browser and Electron clients: the game is the Unity client and the Node server only.",
   "Infantry and the Repair Drone Team no longer leave tyre-like marks on the ground; infantry fighting vehicles now leave tracks, and the Black Tide's creatures no longer leave tank ruts and exhaust.",
-  "A burning Humvee, technical or scout buggy no longer keeps its gunner standing at the gun: he is gone as soon as it catches fire, and back once it is repaired."
+  "A burning Humvee or scout buggy no longer keeps its gunner standing at the gun: he is gone as soon as it catches fire, and back once it is repaired."
  ]
 }

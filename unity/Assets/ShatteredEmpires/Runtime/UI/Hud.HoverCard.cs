@@ -257,7 +257,7 @@ namespace SE.Runtime.UI
         {
             switch (type)
             {
-                case "town": return "Headquarters · trains militia, scout buggies and technicals";
+                case "town": return "Headquarters · trains militia and scout buggies";
                 case "barracks": case "camp": return "Trains rifle, anti-armor, mortar and special forces squads";
                 case "motor_works": return "Builds armored cars, mechanized infantry, IFVs and tanks";
                 case "heavy_weapons": case "heavy_assembly": return "Builds field guns, self-propelled artillery, mobile AA and support trucks";

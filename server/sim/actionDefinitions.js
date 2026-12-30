@@ -184,7 +184,9 @@ export const ACTION_UNITS = {
   // 80/10, 14 s, 100 HP, soft skin (armour.js: rifles go through), speed 1.75, the armoured car's 'mg' (atk 8, reach 2.45)
   // with vsInfantry 1.3, so against infantry it fires nearly as hard as the armoured car (10.7 vs 12.4 DPS) and against
   // armour two thirds as hard. Short sight (6.2): it needs the buggy's eyes. Focused Fire for the hit-and-run burst.
-  technical: unit('technical', 'town', 1, 80, 10, 3, { name: 'Technical', glyph: 'Te', move: 'wheeled', cat: 'wheeled', ability: 'focused_fire', time: 14,
+  // 2026-12-30 (user: "Remove the technical"): retired. No building trains it, the AI and the Blight rewards no longer
+  // field it; the definition stays so saved matches and replays that hold one still run.
+  technical: unit('technical', 'town', 1, 80, 10, 3, { retired: true, name: 'Technical', glyph: 'Te', move: 'wheeled', cat: 'wheeled', ability: 'focused_fire', time: 14,
     hp: 100, atk: 8, def: 3, vision: 6.2, speed: 1.75, range: 2.45, radius: .18, weapon: 'mg', antiBuilding: .6, capture: false, vsInfantry: 1.3 }),
   // 2026-11-20 (BASE_MENU_REWORK.md): Heavy Weapons (was the Vehicle Works); its Field Repair is automatic (no button)
   // 2026-12-23 (user: "Remove supply trucks from the game, replace them with something else"): the Support Truck is
@@ -301,7 +303,7 @@ Object.assign(ACTION_BUILDINGS.motor_works, { trains: ['armored_car', 'mech_infa
 Object.assign(ACTION_BUILDINGS.heavy_weapons, { trains: ['field_gun', 'sp_artillery', 'air_defense', 'repair_drone_team'] });
 Object.assign(ACTION_BUILDINGS.airfield, { trains: ['helicopter', 'fighter', 'jet_fighter', 'bomber'] });
 Object.assign(ACTION_BUILDINGS.advanced_lab, { trains: ['oneway_drone', 'recon_drone', 'autonomous_tank', 'missile_battery'] });
-Object.assign(ACTION_BUILDINGS.town, { trains: ['militia', 'scout_buggy', 'technical'] });   // 2026-12-19: + the technical
+Object.assign(ACTION_BUILDINGS.town, { trains: ['militia', 'scout_buggy'] });   // 2026-12-30: the technical is retired
 /** True when building `b` (its type and, for an outpost, its tier) trains unit `type` (BASE_MENU_REWORK.md §2). */
 export function trainsAt(b, type) {
   const def = ACTION_BUILDINGS[b?.type];

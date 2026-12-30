@@ -91,7 +91,7 @@ namespace SE.Runtime.UI
             bool any = layout.Top != null || g.Trainers.Length > 0;
             foreach (var r in layout.Right) any |= r != null;
             foreach (var l in layout.Left) any |= l != null;
-            foreach (var a in layout.Arc) any |= a != null;
+            foreach (var b in layout.Bottom) any |= b != null;
             g.Root.style.display = any ? DisplayStyle.Flex : DisplayStyle.None;
             if (!any) return;
 
@@ -99,11 +99,16 @@ namespace SE.Runtime.UI
             UiKit.Text(layout.LeftLabel.ToUpperInvariant(), "se-grid-head", heads);
             UiKit.Text(layout.RightLabel.ToUpperInvariant(), "se-grid-head se-grid-head--right", heads);
 
-            // row 0: the structure's own upgrade · the production status
-            var top = UiKit.El("se-grid-row", g.Rows);
-            GridCell(g, top, layout.Top, true);
-            if (g.Trainers.Length > 0) ProductionCell(g, top);
-            else GridCell(g, top, null, false);
+            // row 0: the structure's own upgrade · the production status (a base has both in its last rows, below)
+            bool status = g.Trainers.Length > 0;
+            if (layout.Bottom.Count == 0)
+            {
+                var top = UiKit.El("se-grid-row", g.Rows);
+                GridCell(g, top, layout.Top, true);
+                if (status) ProductionCell(g, top);
+                else GridCell(g, top, null, false);
+                status = false;
+            }
             int rows = layout.Rows;
             while (rows > 0 && (rows > layout.Left.Count || layout.Left[rows - 1] == null) && (rows > layout.Right.Count || layout.Right[rows - 1] == null)) rows--;
             for (int i = 0; i < rows; i++)
@@ -112,14 +117,17 @@ namespace SE.Runtime.UI
                 GridCell(g, row, i < layout.Left.Count ? layout.Left[i] : null, true);   // fb/upgrade1: a unit's one upgrade
                 GridCell(g, row, i < layout.Right.Count ? layout.Right[i] : null, false);
             }
-            // fb/upgrade1: the wheel's outer-arc commands (a base's walls and centre gun), two to a row under the units
-            var arc = new List<RadialItem>();
-            foreach (var a in layout.Arc) if (a != null) arc.Add(a);
-            for (int i = 0; i < arc.Count; i += 2)
+            // the wheel's bottom wedges (a base's centre gun, tier upgrade and walls), two to a row under the units, then the
+            // production status in the free cell
+            var works = new List<RadialItem>();
+            foreach (var b in layout.Bottom) if (b != null) works.Add(b);
+            for (int i = 0; i < works.Count || status; i += 2)
             {
                 var row = UiKit.El("se-grid-row", g.Rows);
-                GridCell(g, row, arc[i], true);
-                GridCell(g, row, i + 1 < arc.Count ? arc[i + 1] : null, false);
+                GridCell(g, row, i < works.Count ? works[i] : null, true);
+                if (i + 1 < works.Count) GridCell(g, row, works[i + 1], false);
+                else if (status) { ProductionCell(g, row); status = false; }
+                else GridCell(g, row, null, false);
             }
             g.SampleAt = 0f;
         }
@@ -168,7 +176,7 @@ namespace SE.Runtime.UI
             t.Fill = UiKit.El("se-tile-bar-fill", t.Bar);
             t.Bar.style.display = DisplayStyle.None;
             // the key: a bound chord, the item's own key (U for the base tier), else its wheel digit
-            t.Digit = item.Angle.HasValue ? RadialMenu.SegmentOf(item.Angle.Value) + 1 : 0;
+            t.Digit = item.Angle.HasValue ? RadialMenu.DigitOf(item.Angle.Value) : 0;
             string wheelId = ButtonHotkeys.WheelId(item.Id);
             t.KeyText = wheelId != null && ButtonHotkeys.TryGet(wheelId, out var chord) ? ButtonHotkeys.ChordName(chord)
                 : !string.IsNullOrEmpty(item.Hotkey) ? item.Hotkey : t.Digit > 0 ? t.Digit.ToString() : "";

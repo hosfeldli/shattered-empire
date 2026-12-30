@@ -364,12 +364,13 @@ function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
     };
     airNext = { airfield: only.find((t) => ACTION_UNITS[t].air && ACTION_UNITS[t].tier <= highest && ACTION_BUILDINGS.airfield.trains.includes(t)) || null, advanced_lab: null };
   }
-  // 2026-12-19 (technical): the headquarters' raider, bought early for raids and harassment (the Adaptive AI's probes and
-  // raid forces take fast vehicles first). A Raider-style AI (STYLES.raider) fields two from minute 1.5 and one more per
-  // base after minute 10; Combined arms one from minute 4; a Turtler none. A lost one is replaced after 40 s.
+  // the raider's fast vehicle, for raids and harassment (the Adaptive AI's probes and raid forces take fast vehicles
+  // first): the armoured car since the technical was retired (2026-12-30), so from Tier II. A Raider-style AI
+  // (STYLES.raider) keeps two and one more per base after minute 10; Combined arms one; a Turtler none. A lost one is
+  // replaced after 40 s.
   const raidStyle = styleOf(civ).raid || 0;
-  const technicals = raidStyle > 0 ? (game.time < 90 ? 0 : game.time < 600 ? 2 : Math.min(5, 2 + bases.length)) : raidStyle === 0 && game.time > 240 ? 1 : 0;
-  if (count('technical') < technicals && game.time - (p.technicalAt ?? -1e9) > 40 && !p.script) preferred.push('technical');
+  const raidCars = raidStyle > 0 ? (game.time < 90 ? 0 : game.time < 600 ? 2 : Math.min(5, 2 + bases.length)) : raidStyle === 0 && game.time > 240 ? 1 : 0;
+  if (trainable.has('armored_car') && count('armored_car') < raidCars && game.time - (p.raidCarAt ?? -1e9) > 40 && !p.script) preferred.push('armored_car');
   // 2026-12-23 (repair drone team, which replaced the support truck): from Tier II, one team per ten ground vehicles (two
   // at most). Operations never draft it (ability 'repair', actionAIOps.poolOf), so it stays at home with the Heavy
   // Weapons Facility, where it patches up the base and the wounded that evacuateWounded sends back
@@ -448,7 +449,7 @@ function buildArmy(game, civ, bases, own, observed, p, proxyReserve = null) {
     if (type && !train(game, civ, [b.id], type, 1, false, type === 'scout_buggy' ? 0 : urgent.has(type) ? 2 : 1).error) {
       stock.materials -= ACTION_UNITS[type].cost.materials || 0; stock.energy -= ACTION_UNITS[type].cost.energy || 0;
       if (type === 'scout_buggy') p.scoutBuiltAt = game.time;
-      if (type === 'technical') p.technicalAt = game.time;
+      if (type === 'armored_car') p.raidCarAt = game.time;
       if (type === 'recon_drone') p.reconAt = game.time;
       if (b.type === 'airfield') airSave = null;   // fb/aiair: the airframe is bought   // behaviour pass: a lost recon drone is replaced after AIR_WING.recon s
     }

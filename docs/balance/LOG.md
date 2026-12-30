@@ -235,3 +235,10 @@ Coordinator follow-up on the round-1 open issues (docs/feedback/2026-12-18/progr
 - Howitzer vsInf 1.4 -> 1.6 so SP guns still beat AT squads (75%).
 - Infantry against aircraft: no infantry unit or upgrade engages aircraft (grenades and launchers are ground-only; the SAM
   line belongs to the AA vehicle). Special forces' assault rifles are the only foot answer to a helicopter (75% in duels).
+
+## 2026-12-30: the technical is retired
+The user: "Remove the technical". The headquarters trains militia and scout buggies (and has the engineers).
+- `ACTION_UNITS.technical` stays (`retired: true`) so saved matches and replays that hold one still run; nothing trains it.
+- AI: the raid vehicle is the armoured car, from Tier II (`raidCars` in actionAI.js, same numbers per style as before), so a
+  Raider-style AI no longer raids with vehicles in the first minutes.
+- Blight breather reward "armour" at Tier I: armoured car, scout buggy, armoured car (was technical, technical, buggy).

@@ -14,10 +14,9 @@ namespace SE.Runtime.UI
     /// Contextual command wheels (2026-11-16 rework, plan §2.G). Every wheel has nine segments with the enlarged
     /// centre circle describing the hovered item (see <see cref="RadialMenu"/>):
     /// <list type="bullet">
-    /// <item>Base wheel: the top segment is the HQ tier upgrade, the base's sites (3 / 5 / 7 by tier, the
-    /// rest shown locked) point toward their parcels, the perimeter sits near the bottom (build, rebuild,
-    /// upgrade); an empty site opens a sub-ring of the eight facilities. Outer arc: rally, this base's
-    /// production, all production, HQ repair.</item>
+    /// <item>Base wheel: the headquarters' units down the right with each one's upgrade opposite on the left; the
+    /// centre gun, the tier upgrade and the walls along the bottom (Hud.BaseMenu.cs). A click on an empty site opens
+    /// a sub-ring of the eight facilities. Outer arc: this base's production, rally, all production.</item>
     /// <item>Building wheel: the top segment is building upgrades (era level, any techs the server offers), then
     /// training (green progress ring and queued count per unit), missiles. Outer arc: rally, reinforce,
     /// repair, demolish. Several buildings (or bases) selected share one roster and batch-queue across them.</item>
@@ -1019,7 +1018,7 @@ namespace SE.Runtime.UI
             if (reach > 0f) wheel.Scale = Mathf.Clamp(1f + (reach - 170f) / 900f, 1f, 1.2f);
         }
 
-        /// <summary>Top segment of the base wheel: the headquarters tier upgrade (U).</summary>
+        /// <summary>The base wheel's 6 o'clock wedge: the headquarters tier upgrade (U).</summary>
         RadialItem BaseUpgrade(ObjectiveSite site)
         {
             int siteId = site.Id;
@@ -1087,7 +1086,7 @@ namespace SE.Runtime.UI
             // sandbag positions are gone, the other slots take a turret each (their blue outlines, SlotTurretItem)
             int pieces = Mathf.Max(1, ProtocolDecoder.Int(def?["pieces"], 2));
             int missing = GateTurretsMissing(siteId);
-            var item = new RadialItem { Id = "perimeter", Icon = "fortify", Angle = PerimeterAngle };
+            var item = new RadialItem { Id = "perimeter", Icon = "shield", Angle = PerimeterAngle };
             item.Progress = () => PerimeterProject(HqOf(siteId).Project) ? HqOf(siteId).WorksPct / 100f : -1f;
             if (PerimeterWorkDue(site))
             {
@@ -1126,7 +1125,6 @@ namespace SE.Runtime.UI
                 return item;
             }
             int next = level + 1;
-            item.Icon = "upgrade";
             item.Title = $"Upgrade perimeter to level {next}";
             item.Cost = (upgrade["cost"] as JArray)?.ElementAtOrDefault(level - 1);
             item.Seconds = ProtocolDecoder.Int((upgrade["time"] as JArray)?.ElementAtOrDefault(level - 1));
@@ -1152,7 +1150,7 @@ namespace SE.Runtime.UI
         {
             int siteId = site.Id, level = Mathf.Max(1, site.Wall);
             var levels = Defs?["WALLS"]?["levels"] as JArray;
-            var item = new RadialItem { Id = "walls", Icon = "upgrade", Angle = PerimeterAngle + 25f };
+            var item = new RadialItem { Id = "walls", Icon = "shield", Angle = PerimeterAngle + 25f };
             string Name(int l) => ProtocolDecoder.Str(levels?.ElementAtOrDefault(l - 1)?["name"], l == 1 ? "Concrete Wall" : l == 2 ? "Reinforced Walls" : "Fortress Walls");
             item.Caption = () => "Lv " + level;
             item.Progress = () => HqOf(siteId).Project == "walls" ? HqOf(siteId).WorksPct / 100f : -1f;
@@ -1205,8 +1203,6 @@ namespace SE.Runtime.UI
         {
             int siteId = site.Id;
             var list = new List<RadialItem>();
-            // fb/upgrade1: the walls (or the perimeter while it has work to do) and the centre gun, left of production
-            foreach (var a in BaseLayout(site).Arc) if (a != null) list.Add(a);
             list.AddRange(new List<RadialItem>
             {
                 // circle buttons at the bottom (Ticket 3): this base's production, the rally point, every base's production

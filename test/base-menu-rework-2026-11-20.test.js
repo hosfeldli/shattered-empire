@@ -27,13 +27,13 @@ test('four units per production building, militia and scout buggies at the headq
   // its Flamethrowers upgrade line), so the barracks is back to four; "no unit type deleted" now means every remaining
   // unit still has a building (below)
   assert.ok(!ACTION_UNITS.flame_squad, 'the Flame Squad is gone (R47)');
-  assert.deepEqual(B.town.trains, ['militia', 'scout_buggy', 'technical']);   // 2026-12-19: + the technical (four HQ rows with the engineers)
+  assert.deepEqual(B.town.trains, ['militia', 'scout_buggy']);   // 2026-12-30: the technical is retired (three HQ rows with the engineers)
   assert.deepEqual(B.barracks.trains, ['rifle_squad', 'anti_armor', 'mortar_team', 'special_forces']);   // R47: no Flame Squad
   // R49: four units per production building
   for (const k of ['barracks', 'motor_works', 'heavy_weapons', 'airfield', 'advanced_lab']) assert.equal(B[k].trains.length, 4, k);
   assert.ok(B.heavy_weapons.trains.includes('repair_drone_team') && B.advanced_lab.trains.includes('missile_battery'));
   const homed = new Set(Object.values(B).flatMap((d) => d.trains || []));
-  for (const [key, d] of Object.entries(ACTION_UNITS)) if (!d.auto) assert.ok(homed.has(key), `${key} has a building`);
+  for (const [key, d] of Object.entries(ACTION_UNITS)) if (!d.auto) assert.equal(homed.has(key), !d.retired, `${key} has a building unless it is retired`);
   // fb/upgrade1 (2026-12-28): every trainable unit (and the engineers) has exactly one upgrade with one level: a name, a
   // short description, a price above the unit's own, a research time and at least one mechanic
   for (const key of [...homed, 'engineer']) {
@@ -45,7 +45,7 @@ test('four units per production building, militia and scout buggies at the headq
   const g = create(); rich(g, 0);
   const hq = hqOf(g), barracks = addFacility(g, g.civs[0], g.sites[0], 'barracks', openSlots(g, g.sites[0])[0], { instant: true });
   assert.ok(!g.command(0, { c: 'train', id: hq.id, type: 'militia' }).error);
-  assert.ok(!g.command(0, { c: 'train', id: hq.id, type: 'technical' }).error, 'technicals at the headquarters');
+  assert.ok(g.command(0, { c: 'train', id: hq.id, type: 'technical' }).error, 'the technical is retired');
   assert.ok(g.command(0, { c: 'train', id: barracks.id, type: 'militia' }).error, 'militia left the barracks');
 });
 

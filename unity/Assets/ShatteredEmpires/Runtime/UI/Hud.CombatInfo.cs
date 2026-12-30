@@ -30,7 +30,7 @@ namespace SE.Runtime.UI
             ["sp_artillery"] = ("infantry and anti-armour squads at long range, light vehicles", "tanks, IFVs, field guns, aircraft"),
             ["missile_battery"] = ("buildings, defences and set-up guns at long range", "moving vehicles, anything within 3.5 hexes, aircraft"),
             ["scout_buggy"] = ("scouting: the longest sight on the ground", "almost everything armed; keep it out of fights"),
-            ["armored_car"] = ("infantry, technicals, buggies, mortars", "anti-armour squads, IFVs, carriers, tanks, field guns, helicopters"),
+            ["armored_car"] = ("infantry, buggies, mortars", "anti-armour squads, IFVs, carriers, tanks, field guns, helicopters"),
             ["technical"] = ("infantry in the open, mortars, raids on economy", "armoured cars, IFVs, tanks, anti-armour squads, helicopters"),
             ["mech_infantry"] = ("infantry, light vehicles, helicopters (autocannon)", "IFVs, tanks, anti-armour squads, field guns, artillery"),
             ["exo_infantry"] = ("infantry, light vehicles, carriers, artillery, helicopters (autocannon)", "tanks, anti-armour squads, field guns"),
