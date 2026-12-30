@@ -30,6 +30,11 @@ namespace SE.Runtime.Battlefields
         Material ribbonMat;
         Texture2D trailLoop, roadLoop;
         InstanceBatch ribbon;
+        /// <summary>A short piece of a drawn line (map space, B the near image of A): wear level and how far it has faded in (0-1).</summary>
+        public struct Lane { public float2 A, B; public float Level, Fade; }
+        /// <summary>fb/trackgrass (2026-12-30): the ribbons' own centre lines, for the grass (GameBootstrap.GrassLanes); renewed with the mesh.</summary>
+        public readonly List<Lane> Lanes = new List<Lane>();
+        public int LaneVersion { get; private set; }
         /// <summary>Diagnostics: polylines in the ribbon mesh.</summary>
         public int Lines { get; private set; }
 
@@ -163,6 +168,7 @@ namespace SE.Runtime.Battlefields
             if (!EnsureRibbon()) return;
             var grid = world.Grid;
             nodeOf.Clear(); nodePos.Clear(); nodeLvl.Clear(); nodeMerge.Clear(); gEdges.Clear();
+            Lanes.Clear(); LaneVersion++;
             foreach (var kv in masks)
             {
                 int t = kv.Key, mask = kv.Value, count = 0, d1 = -1, d2 = -1, best = 0;
@@ -289,6 +295,19 @@ namespace SE.Runtime.Battlefields
             }
             for (int k = 0; k < m; k++) smpDist.Add(k == 0 ? 0f : smpDist[k - 1] + math.distance(smp[k - 1], smp[k]));
             float total = smpDist[m - 1];
+            float FadeAt(float dist, float w)
+            {
+                float fade = 1f;
+                if (fade0) fade *= merge0 ? math.smoothstep(.06f, w * .5f + .14f, dist) : math.smoothstep(0f, FadeLen, dist);
+                if (fade1) fade *= merge1 ? math.smoothstep(.06f, w * .5f + .14f, total - dist) : math.smoothstep(0f, FadeLen, total - dist);
+                return fade;
+            }
+            for (int k = 0; k < m - 1; k += 2)
+            {
+                int j = math.min(k + 2, m - 1);
+                float l = (smpLvl[k] + smpLvl[j]) * .5f;
+                Lanes.Add(new Lane { A = smp[k], B = smp[j], Level = l, Fade = FadeAt((smpDist[k] + smpDist[j]) * .5f, WidthAt(l)) });
+            }
             int baseV = rv.Count;
             for (int k = 0; k < m; k++)
             {
@@ -309,10 +328,7 @@ namespace SE.Runtime.Battlefields
                     if (la > 1e-4f && lb > 1e-4f) bend = math.asin(math.clamp((ta.x * tb.y - ta.y * tb.x) / (la * lb), -1f, 1f)) * 2f / (la + lb);
                 }
                 float4 col = ColourAt(lvl);
-                float fade = 1f;
-                if (fade0) fade *= merge0 ? math.smoothstep(.06f, w * .5f + .14f, dist) : math.smoothstep(0f, FadeLen, dist);
-                if (fade1) fade *= merge1 ? math.smoothstep(.06f, w * .5f + .14f, total - dist) : math.smoothstep(0f, FadeLen, total - dist);
-                var c = new Color(col.x, col.y, col.z, col.w * fade);
+                var c = new Color(col.x, col.y, col.z, col.w * FadeAt(dist, w));
                 float road = math.saturate(lvl - 2f);
                 for (int j = 0; j < 3; j++)
                 {

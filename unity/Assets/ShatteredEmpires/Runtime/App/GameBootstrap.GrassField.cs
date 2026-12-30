@@ -51,7 +51,7 @@ namespace SE.Runtime.App
                 return;
             }
             // the chunks under the square (rebuilt for craters, worn tracks, felled woods) and the city's streets and yards
-            int version = terrain.GrassMapVersion(g, period, wrap) * 17 + (city != null ? city.GrassMaskVersion * 13 : 0) + (fx != null ? fx.FoxholeGrassVersion() * 7 : 0);
+            int version = terrain.GrassMapVersion(g, period, wrap) * 17 + (city != null ? city.GrassMaskVersion * 13 : 0) + (fx != null ? fx.FoxholeGrassVersion() * 7 : 0) + (warzone?.Worn != null ? warzone.Worn.LaneVersion * 19 : 0);
             if (g.MapNeeded(version, dt))
             {
                 long mapTick = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -75,7 +75,9 @@ namespace SE.Runtime.App
             g.Draw(rts.Cam);
         }
 
-        /// <summary>The server's worn hex edges (TerrainRenderer.Tracks) as lanes, as ChunkMeshJob.OnLane cuts them: a hex a
+        /// <summary>The worn tracks in the grass: along the ribbons as drawn (WornTracks.Lanes; fb/trackgrass 2026-12-30: the straight
+        /// per-hex band was wider than the ruts, and in the rain its bare ground showed as an angular mud slab). Without the ribbons
+        /// (-perf-off trackline) the server's worn hex edges (TerrainRenderer.Tracks) as ChunkMeshJob.OnLane cuts them: a hex a
         /// track passes through along the chord between its two worn edges, any other from its centre to each worn edge.</summary>
         void GrassLanes(GrassField g, HexGrid grid)
         {
@@ -84,6 +86,18 @@ namespace SE.Runtime.App
             float p = grid.Period;
             bool wrap = grid.Wrap;
             float midX = (g.MapMinX + g.MapMaxX) * .5f;
+            if (!SE.Runtime.PerfFlags.OffTrackLine && warzone?.Worn != null)
+            {
+                foreach (var lane in warzone.Worn.Lanes)
+                {
+                    float ax = HexMath.NearX(lane.A.x, midX, p, wrap), az = -lane.A.y;
+                    if (ax < g.MapMinX - 1f || ax > g.MapMaxX + 1f || az < g.MapMinZ - 1f || az > g.MapMaxZ + 1f) continue;
+                    float worn = Mathf.Clamp01(lane.Level - 1f);   // a trail only flattens, a track wears its ruts bare, a dirt road its whole width
+                    g.MapTrack(new Vector2(ax, az), new Vector2(ax + lane.B.x - lane.A.x, -lane.B.y), SE.Runtime.Battlefields.WornTracks.WidthAt(lane.Level),
+                        worn * lane.Fade, Mathf.Lerp(.6f, .9f, worn) * lane.Fade, lane.Level);
+                }
+                return;
+            }
             for (int t = 0; t < tracks.Length; t++)
             {
                 int mask = tracks[t];
