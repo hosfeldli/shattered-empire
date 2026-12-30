@@ -99,6 +99,8 @@ namespace SE.Runtime.App
                     if (GrassEdgeMid(grid, t, e1, hx, hz, out var m1) && GrassEdgeMid(grid, t, e2, hx, hz, out var m2)) GrassLane(g, m1, m2, l);
                     continue;
                 }
+                if (count == 2 && GrassEdgeMid(grid, t, e1, hx, hz, out var c1) && GrassEdgeMid(grid, t, e2, hx, hz, out var c2))
+                    c += (Vector2)SE.Runtime.Battlefields.WornTracks.Corner(c1 - c, c2 - c);   // side by side: round their corner
                 for (int d = 0; d < 6; d++)
                 {
                     int l = (mask >> (d * 2)) & 3;

@@ -15,8 +15,11 @@ namespace SE.Runtime.Battlefields
     ///   the woods are cut along, ChunkMeshJob.OnLane).
     /// - Its chains (between ends and junctions, or closed loops) become polylines, unwrapped across the world seam, smoothed
     ///   with a centripetal Catmull-Rom spline and swept into one draped ribbon mesh: the width, tint, opacity and trail-to-road
-    ///   blend ease along the line from node to node instead of stepping per hex; a free end fades out over half a unit; a
-    ///   junction (Y or X) ends its branches at the hex centre under one trodden patch.
+    ///   blend ease along the line from node to node instead of stepping per hex; a free end fades out over half a unit.
+    /// - Torn edges (2026-12-30: star-shaped shards and straight cuts where tracks turned sharply or met): a sharp corner
+    ///   (two worn edges side by side) runs round an arc (<see cref="Corner"/>) instead of through the hex centre, and the
+    ///   ribbon's inner edge never reaches past the turn's own centre, so it cannot fold over itself; where three or more
+    ///   meet, the straightest pairs run through as one line and only a branch left over ends there, fading out under them.
     /// - One mesh for the whole map, independent of the terrain chunks (no seams), rebuilt only when the rows change; drawn as
     ///   a single identity instance (SE/WornTrack) so it gets the world-wrap images. Off: <c>-perf-off trackline</c>.
     /// </summary>
@@ -34,6 +37,8 @@ namespace SE.Runtime.Battlefields
         readonly List<float2> nodePos = new List<float2>();
         readonly List<float> nodeLvl = new List<float>();
         readonly List<int2> gEdges = new List<int2>();
+        readonly List<bool> nodeMerge = new List<bool>();   // a branch's end under a through line: fades out short of its middle
+        readonly List<float2> smooth = new List<float2>();
         readonly List<int> pts = new List<int>();
         readonly List<float2> ctrl = new List<float2>();
         readonly List<float> ctrlLvl = new List<float>();
@@ -104,8 +109,52 @@ namespace SE.Runtime.Battlefields
         {
             if (nodeOf.TryGetValue(key, out int i)) { nodeLvl[i] = math.max(nodeLvl[i], lvl); return i; }
             i = nodePos.Count;
-            nodeOf[key] = i; nodePos.Add(p); nodeLvl.Add(lvl);
+            nodeOf[key] = i; nodePos.Add(p); nodeLvl.Add(lvl); nodeMerge.Add(false);
             return i;
+        }
+
+        /// <summary>A node of its own at a junction: a through line's middle, or a branch's end (merge).</summary>
+        int Free(float2 p, float lvl, bool merge) { nodePos.Add(p); nodeLvl.Add(lvl); nodeMerge.Add(merge); return nodePos.Count - 1; }
+
+        /// <summary>Where a track turning between two worn edges side by side runs inside its hex, from the centre: half way to
+        /// the corner the edges share, so it rounds that corner on an arc of half a unit (m1, m2: the edges' midpoints from the
+        /// centre). The trees (ChunkMeshJob.OnLane) and the grass (GameBootstrap.GrassLanes) are cut along the same bend.</summary>
+        public static float2 Corner(float2 m1, float2 m2) => (m1 + m2) / 3f;
+
+        readonly int[] jDir = new int[6], jLvl = new int[6];
+
+        /// <summary>Three or more worn edges meet in hex t: the straightest, most worn pairs run through its centre as one line
+        /// each; a branch left over ends there, fading out under them.</summary>
+        void Meet(int t, float2 c, int mask)
+        {
+            var grid = world.Grid;
+            int n = 0;
+            for (int d = 0; d < 6; d++)
+            {
+                int l = (mask >> (d * 2)) & 3;
+                if (l != 0 && grid.Neighbor(t, d) >= 0) { jDir[n] = d; jLvl[n++] = l; }
+            }
+            while (n > 0)
+            {
+                int a = -1, b = -1; float best = 0f;
+                for (int i = 0; i < n; i++)
+                    for (int j = i + 1; j < n; j++)
+                    {
+                        int k = math.abs(jDir[i] - jDir[j]); k = math.min(k, 6 - k);
+                        if (k < 2) continue;
+                        float score = k + .75f * math.min(jLvl[i], jLvl[j]);
+                        if (score > best) { best = score; a = i; b = j; }
+                    }
+                if (a < 0) break;
+                int mid = Free(c, (jLvl[a] + jLvl[b]) * .5f, false);
+                gEdges.Add(new int2(mid, Node(MidKey(t, grid.Neighbor(t, jDir[a])), Mid(t, c, jDir[a]), jLvl[a])));
+                gEdges.Add(new int2(mid, Node(MidKey(t, grid.Neighbor(t, jDir[b])), Mid(t, c, jDir[b]), jLvl[b])));
+                // b first: it sits after a
+                n--; jDir[b] = jDir[n]; jLvl[b] = jLvl[n];
+                n--; jDir[a] = jDir[n]; jLvl[a] = jLvl[n];
+            }
+            for (int i = 0; i < n; i++)
+                gEdges.Add(new int2(Free(c, jLvl[i], true), Node(MidKey(t, grid.Neighbor(t, jDir[i])), Mid(t, c, jDir[i]), jLvl[i])));
         }
 
         /// <summary>Rebuild the ribbon mesh and the junction patches from <see cref="masks"/>.</summary>
@@ -113,7 +162,7 @@ namespace SE.Runtime.Battlefields
         {
             if (!EnsureRibbon()) return;
             var grid = world.Grid;
-            nodeOf.Clear(); nodePos.Clear(); nodeLvl.Clear(); gEdges.Clear();
+            nodeOf.Clear(); nodePos.Clear(); nodeLvl.Clear(); nodeMerge.Clear(); gEdges.Clear();
             foreach (var kv in masks)
             {
                 int t = kv.Key, mask = kv.Value, count = 0, d1 = -1, d2 = -1, best = 0;
@@ -126,12 +175,15 @@ namespace SE.Runtime.Battlefields
                     if (d1 < 0) d1 = d; else d2 = d;
                 }
                 if (count == 0) continue;
-                if (count == 2 && Chord(d1, d2))
+                if (count >= 3) { Meet(t, c, mask); Junction(c.x, c.y, best); continue; }
+                if (count == 2)
                 {
                     int n1 = grid.Neighbor(t, d1), n2 = grid.Neighbor(t, d2);
                     int a = Node(MidKey(t, n1), Mid(t, c, d1), (mask >> (d1 * 2)) & 3);
                     int b = Node(MidKey(t, n2), Mid(t, c, d2), (mask >> (d2 * 2)) & 3);
-                    gEdges.Add(new int2(a, b));
+                    if (Chord(d1, d2)) { gEdges.Add(new int2(a, b)); continue; }
+                    int q = Node(CentreKey(t), c + Corner(Mid(t, c, d1) - c, Mid(t, c, d2) - c), best);
+                    gEdges.Add(new int2(a, q)); gEdges.Add(new int2(q, b));
                     continue;
                 }
                 int centre = Node(CentreKey(t), c, best);
@@ -165,7 +217,6 @@ namespace SE.Runtime.Battlefields
             {
                 if (deg[i] == 2) continue;
                 for (int k = adjStart[i]; k < adjStart[i + 1]; k++) if (!used[adj[k]]) Walk(i, adj[k]);
-                if (deg[i] >= 3) Junction(nodePos[i].x, nodePos[i].y, (int)math.round(nodeLvl[i]));
             }
             for (int e = 0; e < ne; e++) if (!used[e]) Walk(gEdges[e].x, e);   // closed loops
             ribbon.Clear();
@@ -210,6 +261,7 @@ namespace SE.Runtime.Battlefields
                 ctrl.Add(p); ctrlLvl.Add(nodeLvl[pts[i]]);
             }
             bool fade0 = !closed && deg[pts[0]] == 1, fade1 = !closed && deg[pts[n - 1]] == 1;
+            bool merge0 = fade0 && nodeMerge[pts[0]], merge1 = fade1 && nodeMerge[pts[n - 1]];
             smp.Clear(); smpLvl.Clear(); smpDist.Clear();
             for (int i = 0; i < n - 1; i++)
             {
@@ -222,13 +274,20 @@ namespace SE.Runtime.Battlefields
                 {
                     float t = s / (float)steps;
                     var q = CatmullRom(p0, p1, p2, p3, t);
-                    smpDist.Add(smp.Count == 0 ? 0f : smpDist[smpDist.Count - 1] + math.distance(smp[smp.Count - 1], q));
                     smp.Add(q);
                     smpLvl.Add(math.lerp(ctrlLvl[i], ctrlLvl[i + 1], math.smoothstep(0f, 1f, t)));
                 }
             }
             int m = smp.Count;
             if (m < 2) return;
+            // the last kinks out of the line (its ends stay put; a loop's seam moves as one)
+            for (int pass = 0; pass < 8; pass++)
+            {
+                smooth.Clear(); smooth.AddRange(smp);
+                for (int k = 1; k < m - 1; k++) smp[k] = smooth[k] * .5f + (smooth[k - 1] + smooth[k + 1]) * .25f;
+                if (closed) smp[0] = smp[m - 1] = smooth[0] * .5f + (smooth[1] + smooth[m - 2]) * .25f;
+            }
+            for (int k = 0; k < m; k++) smpDist.Add(k == 0 ? 0f : smpDist[k - 1] + math.distance(smp[k - 1], smp[k]));
             float total = smpDist[m - 1];
             int baseV = rv.Count;
             for (int k = 0; k < m; k++)
@@ -239,16 +298,28 @@ namespace SE.Runtime.Battlefields
                 tan = math.lengthsq(tan) > 1e-10f ? math.normalize(tan) : new float2(0, 1);
                 var nrm = new float2(-tan.y, tan.x);
                 float lvl = smpLvl[k], w = WidthAt(lvl), dist = smpDist[k];
+                // how tightly it turns here (+: toward nrm), over a fifth of a unit each way
+                float bend = 0f;
+                int k0 = k - 2, k1 = k + 2;
+                if (closed) { if (k0 < 0) k0 += m - 1; if (k1 > m - 1) k1 -= m - 1; }
+                if (k0 >= 0 && k1 <= m - 1)
+                {
+                    float2 ta = a - smp[k0], tb = smp[k1] - a;
+                    float la = math.length(ta), lb = math.length(tb);
+                    if (la > 1e-4f && lb > 1e-4f) bend = math.asin(math.clamp((ta.x * tb.y - ta.y * tb.x) / (la * lb), -1f, 1f)) * 2f / (la + lb);
+                }
                 float4 col = ColourAt(lvl);
                 float fade = 1f;
-                if (fade0) fade *= math.smoothstep(0f, FadeLen, dist);
-                if (fade1) fade *= math.smoothstep(0f, FadeLen, total - dist);
+                if (fade0) fade *= merge0 ? math.smoothstep(.06f, w * .5f + .14f, dist) : math.smoothstep(0f, FadeLen, dist);
+                if (fade1) fade *= merge1 ? math.smoothstep(.06f, w * .5f + .14f, total - dist) : math.smoothstep(0f, FadeLen, total - dist);
                 var c = new Color(col.x, col.y, col.z, col.w * fade);
                 float road = math.saturate(lvl - 2f);
                 for (int j = 0; j < 3; j++)
                 {
                     float u = j * .5f;
-                    var v = a + nrm * (w * (u - .5f));
+                    float across = w * (u - .5f);
+                    if (across * bend > .7f) across = .7f / bend;   // the inner edge stops short of the turn's centre: no fold
+                    var v = a + nrm * across;
                     float y = Ground(new float2(world.Grid.BaseX(v.x), v.y));
                     rv.Add(MapSpace.W(new float3(v.x, y + .006f, v.y)));
                     ruv.Add(new Vector2(u, dist / VRepeat));
