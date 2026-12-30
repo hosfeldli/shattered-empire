@@ -89,6 +89,15 @@ namespace SE.Runtime.App
             // the sun (the moon at night) from over the camera's shoulder, 40° to its right: the men lit from the front-side, never
             // against the light (the captures' own lighting; the cycle is off in captures)
             void Light(float camYaw) { if (atmosphere != null) atmosphere.SunAzimuth = camYaw + 40f; }
+            // for the log: how the sun falls against the view (1: from straight behind the camera, 0: from the side, -1: into it)
+            string LightNote()
+            {
+                var c = Camera.main;
+                if (c == null || atmosphere == null) return "light ?";
+                var sunF = Quaternion.Euler(Mathf.Max(0f, atmosphere.SunElevation), atmosphere.SunAzimuth, 0) * Vector3.forward;
+                var a = new Vector2(c.transform.forward.x, c.transform.forward.z).normalized; var b = new Vector2(sunF.x, sunF.z).normalized;
+                return $"sun azimuth {atmosphere.SunAzimuth:0} elevation {atmosphere.SunElevation:0}, behind-camera {Vector2.Dot(a, b):0.00}";
+            }
             // the shrubs near `at` (x, z, radius, height): the terrain's understory batches, read by reflection (captures only)
             int ShrubPoints(Vector3 at, float r)
             {
@@ -228,11 +237,15 @@ namespace SE.Runtime.App
             // close on one man of squad id (the one nearest the camera) for s seconds, his middle on the view's axis: the camera
             // follows him (eased) and his own moments are logged as events for the per-event clips and sheets: the squad's
             // posture changes, hits and dig level, his flinch starting (with the stance he is in), his setting off and pulling up
-            IEnumerator Man(string name, int id, float s, float want, float d = .2f, float pitch = 15f, float alt = float.NaN)
+            // side: the camera this many degrees off the squad's live front (either way, whichever is clearer), so he is seen
+            // from the side-front whichever way the squad has turned
+            IEnumerator Man(string name, int id, float s, float side, float d = .24f, float pitch = 15f)
             {
                 if (units == null || !units.TryGetPosition(session.Units, id, out var c2)) { Debug.Log("FB-SHOTS infantry: no squad " + id + " for " + name); yield break; }
                 var centre = new Vector3(c2.x, 0, c2.y);
-                float yaw = Clear(centre, want, d, pitch, alt);
+                float front = face;
+                if (units.TryGetFacing(session.Units, id, out float facing)) front = -facing * Mathf.Rad2Deg;
+                float yaw = Clear(centre, front + side, d, pitch, front - side);
                 float sx = Mathf.Sin(yaw * Mathf.Deg2Rad), sz = -Mathf.Cos(yaw * Mathf.Deg2Rad);   // the look direction on the map
                 cam(centre, d, yaw, pitch); Light(yaw);
                 yield return settle(.4f);   // in view, so its men are drawn (and placed) man for man
@@ -244,13 +257,20 @@ namespace SE.Runtime.App
                     if (toward > best) { best = toward; man = f; }
                 }
                 if (man < 0) { Debug.Log("FB-SHOTS infantry: no man drawn in " + id + " for " + name); yield break; }
-                float ahead = .035f / Mathf.Tan(pitch * Mathf.Deg2Rad);   // the focus beyond his feet that puts his middle mid-frame
-                Vector3 Aim(Vector2 m) => new Vector3(m.x + sx * ahead, 0, m.y + sz * ahead);
+                // the focus on the ground beyond his feet where the view ray passes his middle (.03 up), so his middle is mid-frame:
+                // on a slope rising away the focus comes in closer (the camera is set on the ground height at the focus)
+                float tanP = Mathf.Tan(pitch * Mathf.Deg2Rad);
+                Vector3 Aim(Vector2 m)
+                {
+                    float aimA0 = .03f / tanP, aimRise = (session.World.GroundHeight(m.x + sx * aimA0, m.y + sz * aimA0) - session.World.GroundHeight(m.x, m.y)) / aimA0;
+                    float aimA = Mathf.Clamp(.03f / Mathf.Max(.05f, tanP + aimRise), 0f, .3f);   // the ground taken as a plane rising `rise` along the view
+                    return new Vector3(m.x + sx * aimA, 0, m.y + sz * aimA);
+                }
                 units.TryGetMan(session.Units, id, man, out var m0, out _);
                 Vector3 focus = Aim(m0);
                 cam(focus, d, yaw, pitch); Light(yaw);
                 yield return settle(.3f);
-                Debug.Log($"FB-SHOTS infantry {Full(name)}: man {man} of squad {id}, yaw {yaw:0}");
+                Debug.Log($"FB-SHOTS infantry {Full(name)}: man {man} of squad {id}, yaw {yaw:0} (front {front:0}, side {side:0}), {LightNote()}");
                 Mark(name, true);
                 float until = Time.realtimeSinceStartup + s, lastAge = 1e6f, still = 0f, moved = 0f;
                 int lastPosture = -1, lastHp = -1, lastDug = -1;
@@ -355,7 +375,7 @@ namespace SE.Runtime.App
                 }
                 foreach (float dd in new[] { .3f, .2f, .14f })
                 {
-                    yield return Man("lt_man_" + (int)(dd * 100), stance, 1f, face + 60f, dd);
+                    yield return Man("lt_man_" + (int)(dd * 100), stance, 1f, 60f, dd);
                     var c = Camera.main;
                     if (c != null && units.TryGetMan(session.Units, stance, 0, out var m0, out _))
                         Debug.Log($"FB-SHOTS infantry light test d {dd}: rts {rts.Distance:0.000} fov {c.fieldOfView:0.0} near {c.nearClipPlane:0.000} eye {c.transform.position} man0 map {m0} ground {session.World.GroundHeight(m0.x, m0.y):0.000}");
@@ -374,16 +394,16 @@ namespace SE.Runtime.App
                     View(at, 1.2f, y, 34f); yield return settle(.3f); yield return Still(n + "_combat");
                 }
                 if (sand != null) { var sa = P(sand); View(sa, 1.2f, face + 25f, 34f); yield return settle(2f); yield return Still("q_sand_combat"); }
-                yield return Man("q_man_stance", stance, 2f, face + 60f); yield return Still("q_man_stance");
-                yield return Man("q_man_walk", walkSquad, 2f, face + 20f); yield return Still("q_man_walk");
+                yield return Man("q_man_stance", stance, 2f, 60f); yield return Still("q_man_stance");
+                yield return Man("q_man_walk", walkSquad, 2f, 75f); yield return Still("q_man_walk");
                 HideHud(false);
                 yield break;
             }
 
             // one man close (the staging's clock: the dig squad's first holes about 18.5 s in, deeper about 48.5 s in; the walk
             // squad sets off every 8 s; the stance round every 24 s): digging in, setting off and pulling up
-            yield return Man("man_dig", digSquad, Mathf.Max(20f, 31f - Since()), face + 30f);
-            yield return Man("man_walk", walkSquad, 15f, face + 20f);
+            yield return Man("man_dig", digSquad, Mathf.Max(20f, 31f - Since()), 60f);
+            yield return Man("man_walk", walkSquad, 15f, 75f);
             // the dig squad's holes deepening (about 48.5 s), the squad at close zoom
             View(digAt, .55f, face + 25f, 24f); yield return settle(.3f);
             yield return Hold("dig_deepen", Mathf.Max(8f, 57f - Since()), digSquad);
@@ -392,7 +412,7 @@ namespace SE.Runtime.App
             yield return Hold("walk_halt", Mathf.Max(9f, Mathf.Ceil(Since() / 24f) * 24f - .6f - Since()));
             // one man of the stance squad through two rounds (stand, kneel, prone, kneel, stand, a dive; two hits in each stance,
             // about half the men flinching at each), front-side; then the whole squad, front-quarter and side
-            yield return Man("man_stance", stance, 48.5f, face + 60f);
+            yield return Man("man_stance", stance, 48.5f, 65f);
             View(stanceAt, .45f, face + 35f, 18f); yield return settle(.3f);
             yield return Hold("stance_front", 25f, stance);
             View(stanceAt, .3f, face + 65f, 8f, face - 65f); yield return settle(.3f);
@@ -401,7 +421,7 @@ namespace SE.Runtime.App
             if (slope != null)
             {
                 Debug.Log($"FB-SHOTS infantry slope rise {(float)slope["rise"]:0.000} a hex");
-                yield return Man("man_slope", slopeSquad, 25f, sface + 70f, .2f, 12f, sface - 70f);
+                yield return Man("man_slope", slopeSquad, 25f, 70f, .24f, 12f);
                 View(sp, .3f, sface + 65f, 8f, sface - 65f); yield return settle(.3f);
                 yield return Hold("slope_side", 25f, slopeSquad);
                 View(sp, .45f, sface + 35f, 18f); yield return settle(.3f);
@@ -446,7 +466,7 @@ namespace SE.Runtime.App
                 }
                 if (ground == "snow")
                 {
-                    yield return Man("man_stance_snow", stance, 25f, face + 75f, .2f, 12f, face - 75f);
+                    yield return Man("man_stance_snow", stance, 25f, 75f, .24f, 12f);
                     View(stanceAt, .3f, face + 65f, 8f, face - 65f); yield return settle(.3f);
                     yield return Hold("stance_side_snow", 25f, stance);
                     if (slope != null) { View(sp, .3f, sface + 65f, 8f, sface - 65f); yield return settle(.3f); yield return Hold("slope_side_snow", 25f, slopeSquad); }
@@ -465,7 +485,7 @@ namespace SE.Runtime.App
             yield return Hold("stance_night", 25f, stance);
             yield return WhenPosture(stance, UnitFlags.Posture.Cover, 1.4f, 30f);
             yield return Still("flat_kneel_front_night");
-            yield return Man("man_stance_night", stance, 25f, face + 60f);
+            yield return Man("man_stance_night", stance, 25f, 60f);
             yield return Zooms("dig_grass_night", digAt, face + 25f, false);
             View(laneAt, .8f, across + 25f, 34f); yield return settle(.5f); yield return Still("lane_grass_close_night");
             atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();

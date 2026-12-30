@@ -1060,6 +1060,7 @@ namespace SE.Runtime.Military
             float scale = kind == Kind.Exo ? WorldScale.Soldier * 1.20f : WorldScale.Soldier;
             spread[slot] = Mathf.Lerp(spread[slot], fighting ? 1f : 0f, 1f - Mathf.Exp(-dt * 3.5f));
             int known = BeginFigures(slot, figures);   // per-soldier motion state (UnitRenderer.Infantry.cs)
+            if (level == 2 && !moving && slot < digW.Length && digW[slot] >= 1f && known < figures) known = 0;   // fb/infantryanim: closing in on a dug-in squad, its men start in their holes
             if (posture != postureSeen[slot]) { postureSeen[slot] = posture; postureAt[slot] = time; }
             float rigCycle = RigCycleUnit * scale;   // ground per turn of a man's rig phase (AddRigged locks each gait clip to it)
             math.sincos(facing, out float sn, out float cs);

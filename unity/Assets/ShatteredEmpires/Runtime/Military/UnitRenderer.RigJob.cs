@@ -714,6 +714,7 @@ namespace SE.Runtime.Military
                 // BeginFigures (figGap: the slice's)
                 int known = figFrame[slot] <= frameNo && frameNo - figFrame[slot] <= r.Gap ? figKnown[slot] : 0;
                 figFrame[slot] = frameNo; figKnown[slot] = figures;
+                if (r.DigW >= 1f && known < figures) known = 0;   // fb/infantryanim: closing in on a dug-in squad, its men start in their holes
                 if (posture != postureSeen[slot]) { postureSeen[slot] = posture; postureAt[slot] = time; }
                 float rigCycle = RigCycleUnit * scale;
                 // TryTrenchFrame

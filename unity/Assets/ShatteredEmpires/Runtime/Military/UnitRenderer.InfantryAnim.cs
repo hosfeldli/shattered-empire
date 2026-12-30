@@ -237,5 +237,15 @@ namespace SE.Runtime.Military
             if (i < figFlinchAt.Length) flinchAge = frameTime - figFlinchAt[i];
             return true;
         }
+
+        /// <summary>Captures: the drawn facing of squad <paramref name="id"/> (map radians, atan2(dx, dz)), which its men kneel,
+        /// lie and dig in toward.</summary>
+        public bool TryGetFacing(UnitStore store, int id, out float facing)
+        {
+            facing = 0f;
+            if (!store.SlotOf.TryGetValue(id, out int s) || s >= ids.Length || ids[s] != id || s >= yaw.Length) return false;
+            facing = yaw[s];
+            return true;
+        }
     }
 }
