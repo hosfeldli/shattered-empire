@@ -82,6 +82,7 @@ namespace SE.Runtime.App
             // blades: the old cards are the -perf-off grassgpu run. Then a second with the candidate counters on.
             IEnumerator Perf(string zoom)
             {
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-grass-noperf") >= 0) yield break;
                 float[] sum = new float[2], gpu = new float[2], cpu = new float[2]; int[] n = new int[2];
                 for (int k = 0; k < 6; k++)
                 {
