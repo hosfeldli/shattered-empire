@@ -1527,6 +1527,7 @@ namespace SE.Runtime.Landscape
                             if (treeB < TreesB.Length) TreesB[treeB++] = snag;
                             continue;
                         }
+                        bool topple = false;   // fb/treepass: a charred trunk coming down in its own time as the ash turns to scrub
                         if (gStand && gStage == 2)
                         {
                             // fb/treepass: scrub: a third of the burnt trunks still stand, new growth comes up between them
@@ -1535,7 +1536,8 @@ namespace SE.Runtime.Landscape
                             {
                                 if (gh < .62f && fdCut == 0 && understory < Understory.Length)
                                     Understory[understory++] = InstanceData.TRS(MapSpace.W(x, y - .004f, z), MapSpace.Yaw(gh * 6.283f), new float3(s * .45f, s * .36f, s * .45f), new float4(.34f + gh * .06f, .42f + gh * .05f, .24f, 0));
-                                continue;
+                                topple = fdCut == 0 && TrackFresh.IsCreated && (TrackFresh[lr * Cs + lq] & 2) != 0;
+                                if (!topple) continue;
                             }
                         }
                         if (gStage == 3) s *= .5f + Hash(i * 41 + t, Seed + 13) * .15f;   // young forest
@@ -1550,11 +1552,12 @@ namespace SE.Runtime.Landscape
                         if (Foliage2 != 0) tw *= .88f + Hash(i * 53 + t, Seed + 17) * .26f;   // foliage round 2: crowns of different widths, so a stand's outline varies
                         var inst = InstanceData.TRS(MapSpace.W(x, y - 0.01f, z), MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f), new float3(s * tw, s * (0.9f + g * 0.4f) * th, s * tw), col);
                         int noShrub = int.MaxValue;   // a tree that goes over leaves no new bush
-                        if (TreeLook != 0) { if (fdCut != 0) TreeVariety(v, i, t, tb, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref noShrub); else TreeVariety(v, i, t, tb, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref understory); }   // fb/treelook
+                        if (TreeLook != 0) { if (fdCut != 0 || topple) TreeVariety(v, i, t, tb, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref noShrub); else TreeVariety(v, i, t, tb, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref understory); }   // fb/treelook
                         if (!conifer && plantSnow > 0f) inst.Color = WithSnow(inst.Color);   // fb/treepass
                         if (gStand) inst.Color.w = Burnt(inst.Color.w);   // fb/treepass
                         int species = conifer ? 1 : BroadleafSpecies(i, t, tb, dense, lined);
                         if (fdCut != 0) { if (fdFall) EmitFall(inst, species, x, y, z, fdAngle); continue; }   // fb/forestdrive; fb/treepass: the very tree that stood there goes over
+                        if (topple) { EmitFall(inst, species, x, y, z, 100f + Hash(i * 61 + t, Seed + 23) * 6.283f); continue; }
                         if (species == 1) { if (treeB < TreesB.Length) TreesB[treeB++] = inst; }
                         else if (species == 2) { if (treeC < TreesC.Length) TreesC[treeC++] = inst; }
                         else if (species == 3) { if (treeD < TreesD.Length) TreesD[treeD++] = inst; }

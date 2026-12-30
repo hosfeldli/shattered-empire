@@ -74,7 +74,12 @@ namespace SE.Runtime.App
         {
             var world = session.World;
             if (!world.Ready || terrain == null) return;
-            if (terrain.OnFall == null && fx != null) terrain.OnFall = (inst, species, p, angle) => fx.FallTree(inst, species, p, angle, 0f, 22f);
+            if (terrain.OnFall == null && fx != null) terrain.OnFall = (inst, species, p, angle) =>
+            {
+                // fb/treepass: a hull's or a lane's tree at once; a charred trunk (ash turning to scrub) one after another over half a minute, near the view only
+                if (angle < 50f) fx.FallTree(inst, species, p, angle, 0f, 22f);
+                else if (Near(p, FellReach)) fx.FallTree(inst, species, p, angle - 100f, 1f + UnityEngine.Random.value * 28f, 22f);
+            };
             if (fx != null && fx.TreeModel == null) fx.TreeModel = terrain.TreeModel;   // fb/treepass: the falling trees are the models that stood there
             if (tracksRev != session.BattlefieldRevision) { tracksRev = session.BattlefieldRevision; terrain.SetTracks(session.Battlefield?.Tracks); }
             var store = session.Units;

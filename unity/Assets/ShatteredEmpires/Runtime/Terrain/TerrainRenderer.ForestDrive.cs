@@ -39,7 +39,7 @@ namespace SE.Runtime.Landscape
         readonly List<float4> fellDiscs = new List<float4>();
         readonly List<int> fellTiles = new List<int>();
         readonly List<float4> fellScratch = new List<float4>();
-        /// <summary>A tree fell: the instance that stood there, its batch (0 broadleaf or birch, 1 conifer, 2 oak, 3 poplar), the map point at its foot, the fall angle from +x toward +z.</summary>
+        /// <summary>A tree fell: the instance that stood there, its batch (0 broadleaf or birch, 1 conifer, 2 oak, 3 poplar), the map point at its foot, the fall angle from +x toward +z (past 100, less 100: a charred trunk that comes down in its own time).</summary>
         public System.Action<InstanceData, int, float3, float> OnFall;
         /// <summary>Diagnostics: lanes worn on the map (tiles), trees toppled so far.</summary>
         public int TrackTiles, TreesFelled;
@@ -74,7 +74,7 @@ namespace SE.Runtime.Landscape
                 // a lane gained (a level up on any edge): its trees topple as the chunk rebuilds (not on the first rows: a join)
                 bool gained = false;
                 for (int d = 0; d < 6; d++) if (((now >> (d * 2)) & 3) > ((was >> (d * 2)) & 3)) gained = true;
-                if (gained && tracksSeeded) trackFresh[t] = 1;
+                if (gained && tracksSeeded) trackFresh[t] |= 1;
                 // worn away: the lane grows back over, the trees a hull felled there too
                 if (now == 0 && t < TreeScars.Length) TreeScars[t] = 0;
                 if (now == 0) crushed[t] = 0;   // fb/treepass: and the bushes

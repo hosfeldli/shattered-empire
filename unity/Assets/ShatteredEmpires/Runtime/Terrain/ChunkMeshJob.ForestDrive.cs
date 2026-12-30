@@ -18,7 +18,7 @@ namespace SE.Runtime.Landscape
     public unsafe partial struct ChunkMeshJob
     {
         [ReadOnly] public NativeArray<ushort> Tracks;      // chunk-local worn-edge levels
-        [ReadOnly] public NativeArray<byte> TrackFresh;    // chunk-local: 1 where a lane was just worn (its trees fall, not vanish)
+        [ReadOnly] public NativeArray<byte> TrackFresh;    // chunk-local: 1 where a lane was just worn (its trees fall, not vanish), 2 where ash just turned to scrub (fb/treepass: most charred trunks come down)
         [ReadOnly] public NativeArray<float4> Fells;       // discs: map x, z, radius, fall angle (map radians, +x toward +z)
         public int FellCount, LaneTrees;
         public NativeArray<float4> FallA;                  // out: x, y, z, fall angle (fb/treepass: the tree itself in FallInst)
@@ -102,7 +102,7 @@ namespace SE.Runtime.Landscape
                 return 2;
             }
             if (!OnLane(i, local, x, z, cx, cz, 1f, 1, out var side)) return 0;   // only the trees in the lane itself
-            fall = TrackFresh.IsCreated && TrackFresh[local] != 0;
+            fall = TrackFresh.IsCreated && (TrackFresh[local] & 1) != 0;
             angle = math.atan2(side.y, side.x);
             return 1;
         }

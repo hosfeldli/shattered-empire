@@ -252,7 +252,7 @@ namespace SE.Runtime.App
         /// --only=treeburn (reference staging, the fire staged on the client): seven hexes of wood round a tree of every kind burn at once
         /// and burn out. tb_&lt;kind&gt;_&lt;t&gt;: close, seconds after the start; then burnt out at close, combat, far (18) and high (45), by day and one night.
         /// </summary>
-        IEnumerator TreeBurnShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle)
+        IEnumerator TreeBurnShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle, string dir)
         {
             var home = fbStage?["home"] is Newtonsoft.Json.Linq.JObject o ? new Vector3((float)o["x"], 0, (float)o["z"]) : Vector3.zero;
             var g = session.World.Grid; var w = session.World;
@@ -309,6 +309,12 @@ namespace SE.Runtime.App
                     atmosphere.TimeOfDay = 3; atmosphere.GameplayMood(); yield return Hold(1.5f);
                     foreach (var (zoom, d, pitch) in new[] { ("close", 1.9f, 22f), ("combat", 5.5f, -1f), ("far", 18f, -1f) }) { cam(spots[0].at, d, 150f, pitch); yield return Hold(1f); yield return shot($"tb_{spots[0].name}_burnt_{zoom}_night"); }
                     atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
+                    // minutes later the ash turns to scrub: most trunks come down one after another
+                    for (int k = 0; k < burnt.Count; k++) { var b = burnt[k]; b.Stage = 2; burnt[k] = b; }
+                    cam(spots[0].at, 3.2f, 150f, 24f); yield return Hold(1.5f);
+                    Stage(new SE.Core.Protocol.BattlefieldState { Burnt = burnt.ToArray() });
+                    yield return TreeClip(dir, "scrub", 12f, true, age => { Keep(); cam(spots[0].at, 3.2f, 150f, 24f); });
+                    yield return Hold(22f); yield return shot("tb_scrub");
                 }
                 Stage(kept); now = null; yield return settle(1f);
             }

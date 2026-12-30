@@ -329,6 +329,7 @@ namespace SE.Runtime.Landscape
                 ushort was = Growth[t], now = growthNext[t];
                 if (was == now) continue;
                 Growth[t] = now;
+                if ((was & 7) == 5 && (now & 7) == 6 && t < trackFresh.Length) trackFresh[t] |= 2;   // fb/treepass: ash to scrub, most charred trunks topple
                 // the forest coming back: slots a shell or blast destroyed grow again
                 if ((now & 3) == 3 && (was & 3) != 3 && t < TreeScars.Length) { TreeScars[t] = 0; if (t < crushed.Length) crushed[t] = 0; }
                 chunks[world.ChunkOf(t)].Dirty = true;
@@ -675,17 +676,20 @@ namespace SE.Runtime.Landscape
         static int Crowns(InstanceBatch batch, float x, float z, float r2, Unity.Mathematics.float4[] dst, int n, HexGrid g)
         {
             if (batch == null || batch.Count == 0) return n;
+            // fb/treepass: the kind's own height and crown (an oak spreads, a poplar is a column), so a torching crown's flames sit in it
+            float tall = 1.1f, wide = .33f;
+            if (FoliageSprays.On && batch.Mesh != null) { var mb = batch.Mesh.bounds; tall = mb.max.y; wide = (mb.extents.x + mb.extents.z) * .5f * .82f; }
             var data = batch.Data;
             for (int i = 0; i < batch.Count && n < dst.Length; i++)
             {
                 var d = data[i];
                 float tx = d.Row0.w, tz = -d.Row2.w;
                 float dx = g.DxWrap(x, tx), dz = tz - z;
-                if (dx * dx + dz * dz > r2) continue;
+                if (dx * dx + dz * dz > r2 || Mathf.Abs(d.Color.w) > 50f) continue;   // fb/treepass: burnt out, nothing left to burn
                 float width = Mathf.Sqrt(d.Row0.x * d.Row0.x + d.Row2.x * d.Row2.x);
                 float height = Mathf.Sqrt(d.Row0.y * d.Row0.y + d.Row1.y * d.Row1.y + d.Row2.y * d.Row2.y);
                 // the tree meshes stand about 1.1 tall with a crown about .35 across (VegetationMeshes, the Fir/Broadleaf models)
-                dst[n++] = new Unity.Mathematics.float4(tx, tz, 1.1f * height, .33f * width);
+                dst[n++] = new Unity.Mathematics.float4(tx, tz, tall * height, .33f * width >= .1f ? Mathf.Max(.1f, wide * width) : wide * width);
             }
             return n;
         }
