@@ -1328,7 +1328,7 @@ export class ActionGame extends Game {
     if (key === 'fbupgrades') return stageUpgrades(this);   // fb/upgrade1 2026-12-28: upgraded units under fire, the base and barracks wheels
     if (key === 'fbqa') return stageQa(this);   // fb/qamove 2026-12-28: an idle army of 120 and two targets for the UI round (tools/qa-ui-round.ps1)
     if (key === 'fbcrater') return stageCrater(this);   // fb/groundfix 2026-12-29: tanks parked in craters by the base walls
-    if (key === 'fbinfantry') return stageInfantry(this);   // fb/infantryanim 2026-12-29: flinching, kneeling, digging-in squads and the foot-marks lane
+    if (key === 'fbinfantry' || typeof key === 'string' && key.startsWith('fbinfantry@')) return stageInfantry(this, key);   // fb/infantryanim 2026-12-29: flinching, kneeling, digging-in squads and the foot-marks lane
     if (key === 'fbforest' || key === 'fbforestworn') return stageForestDrive(this, key);   // fb/forestdrive 2026-12-29: a tank column in a wood, a worn track network
     if (key === 'fbaircombat') return stageAirCombat(this);   // aircombat 2026-12-28: a bomber on a column, AA missiles against flares and chaff
     if (key === 'fbairflight') return stageAirFlight(this);   // airflight 2026-12-29: dogfights, jets on helicopters, the Warthog's gun run, SAM detonations
