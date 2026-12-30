@@ -31,7 +31,7 @@ namespace SE.Runtime.Effects
 
         /// <summary>A sheet or front: Axis the unit direction it runs along (map xz), Length its half-length along it; Radius
         /// is then its half-depth across. Plain bodies have Length 0 (round).</summary>
-        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; public float3 EndA, EndB; public bool Ends; public float Fade, Eh, Er; public float3 Ep; public bool Evict; public float Phase, Fps, CardH; public float3 GA, GB, GR; public float4 SortD; public float K; public bool StripOn; }   // fb/buildingfire anti-flash: Fade 0..1 its fade-in, Eh/Er/Ep its height, radius and root eased toward Height/Radius/Pos (buildings and hulls), Evict given way to the budget (fades out fast); GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs); EndA/EndB (map) a front marker's strip ends on the fire's contour (FireFront.cs); Phase..StripOn: its strip's state, glided and integrated a frame at a time (FireStrips.cs TickStrip; GA/GB/GR its ends and root, map; SortD its pieces' draw depths; K how end-on it is seen, eased)
+        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; public float3 EndA, EndB; public bool Ends; public float Fade, Eh, Er; public float3 Ep; public bool Evict; public float Phase, Fps, CardH; public float3 GA, GB, GR; public float4 SortR; public float K, Vis; public bool StripOn; }   // fb/buildingfire anti-flash: Fade 0..1 its fade-in, Eh/Er/Ep its height, radius and root eased toward Height/Radius/Pos (buildings and hulls), Evict given way to the budget (fades out fast); GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs); EndA/EndB (map) a front marker's strip ends on the fire's contour (FireFront.cs); Phase..StripOn: its strip's state, glided and integrated a frame at a time (FireStrips.cs TickStrip; GA/GB/GR its ends and root, map; SortR its pieces' places in the last frame's draw order, from 1; K how end-on it is seen, eased; Vis 0..1 how far it has flared up)
 
         [StructLayout(LayoutKind.Sequential)]
         struct FireBodyGpu
@@ -354,7 +354,7 @@ namespace SE.Runtime.Effects
                 if (cx * cx + cz * cz > cullR2) continue;
                 var root = MapSpace.W(b.Pos);
                 if (wrapNow && periodNow > 0f) root.x += periodNow * math.round((camXNow - root.x) / periodNow);
-                if (b.Kind == BodyFront && stripMix > 0f) { AddStrip(ref bodies[i], root); if (stripMix >= 1f) continue; }
+                if (b.Kind == BodyFront && stripMix > 0f) { AddStrip(i, root); if (stripMix >= 1f) continue; }
                 // fb/buildingfire anti-flash (begin): drawn at its eased size and root (buildings, hulls), grown in and shrunk away
                 float show = BodyShow(b);
                 if (show < .02f) continue;

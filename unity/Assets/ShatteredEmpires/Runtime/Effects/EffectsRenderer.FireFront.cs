@@ -148,6 +148,18 @@ namespace SE.Runtime.Effects
             }
         }
 
+        /// <summary>The burning front's points near the view, for the captures (GameBootstrap.FireFrontShots.cs): map x, z, heat and the
+        /// angle its line runs at (radians, map xz).</summary>
+        public void FrontPoints(System.Collections.Generic.List<float4> into)
+        {
+            into.Clear();
+            for (int m = 0; m < fronts.Count; m++)
+            {
+                ref var mk = ref fronts.M[m];
+                if (!mk.Dying && mk.Seen) into.Add(new float4(mk.P, mk.Heat * mk.Fade, math.atan2(mk.Grad.x, -mk.Grad.y)));
+            }
+        }
+
         static int MarkerKey(int id) => unchecked((int)0x60000000 + (id & 0x0FFFFFFF));
 
         /// <summary>The field's age at a map point (seconds since the front passed; negative ahead of it; NaN where the field
@@ -221,11 +233,14 @@ namespace SE.Runtime.Effects
             float cx = field.CellX * st, cz = field.CellZ * st;
             float ox = field.OriginX + (i0 + .5f) * field.CellX, oz = field.OriginZ + (jTop + .5f) * field.CellZ;   // texel (0, 0) in map
             float r = math.max(.12f, cx * .75f);
-            for (int m = 0; m < fronts.Count; m++)
+            // every marker's body, also those still dying after their marker has gone (their glow went out in a frame), as far as each
+            // has flared up (Vis: with the heat alone the glow came up within a refill or two)
+            for (int bi = 0; bi < bodyCount; bi++)
             {
-                if (!bodyIndex.TryGetValue(MarkerKey(fronts.M[m].Id), out int bi)) continue;
                 ref var b = ref bodies[bi];
-                float v = math.saturate(b.Heat * 1.4f) * math.smoothstep(.05f, .25f, b.Height);
+                if ((uint)b.Key < 0x60000000u || (uint)b.Key >= 0x70000000u) continue;
+                float hB = b.StripOn ? b.CardH / (StripAspect * StripFrameM / StripFlameM) : b.Height;   // the flames' eased height
+                float v = math.saturate(b.Heat * 1.4f) * (b.StripOn ? b.Vis : 1f) * math.smoothstep(.05f, .25f, hB);
                 if (v < .02f) continue;
                 float3 ea = b.StripOn ? b.GA : b.EndA, eb = b.StripOn ? b.GB : b.EndB;
                 if (!b.StripOn && !b.Ends) { var ax = new float3(b.Axis.x, 0, b.Axis.y) * b.Length; ea = b.Pos - ax; eb = b.Pos + ax; }

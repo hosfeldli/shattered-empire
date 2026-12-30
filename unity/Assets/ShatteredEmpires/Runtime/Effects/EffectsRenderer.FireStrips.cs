@@ -155,7 +155,10 @@ namespace SE.Runtime.Effects
             if (dt <= 0f) return;
             if (math.length(MapDelta(b.GA, tb)) + math.length(MapDelta(b.GB, ta)) < math.length(MapDelta(b.GA, ta)) + math.length(MapDelta(b.GB, tb))) { var sw = ta; ta = tb; tb = sw; }
             b.GR = Glide(b.GR, b.Pos, dt); b.GA = Glide(b.GA, ta, dt); b.GB = Glide(b.GB, tb, dt);
-            b.CardH += (cardH - b.CardH) * (1f - math.exp(-dt / .3f));
+            b.CardH += math.clamp((cardH - b.CardH) * (1f - math.exp(-dt / .3f)), -.6f * dt, .6f * dt);
+            // a front catching, or dying where nothing is left to burn, takes about a second: from its heat alone (.02 to .3) a new
+            // strip stood at full height within ten frames, a flash beside a line that had been dark
+            b.Vis += math.clamp(math.smoothstep(.02f, .3f, b.Heat) - b.Vis, -1.4f * dt, .9f * dt);
             b.Fps += (fps - b.Fps) * (1f - math.exp(-dt));
             if (running) { b.Phase += dt * b.Fps; if (b.Phase >= 64f) b.Phase -= 64f * math.floor(b.Phase / 64f); }
         }
@@ -178,25 +181,17 @@ namespace SE.Runtime.Effects
             return cur + (l > cap ? d * (cap / l) : d);
         }
 
-        /// <summary>A strip's draw depth (from the camera along its view, negated: back to front sorts it first), held until it
-        /// moves .1 unit, so two at about one depth do not trade places a frame at a time.</summary>
-        float HeldDepth(ref FireBody b, int sub, float3 m)
-        {
-            float d = -math.dot(m - stripCam, stripFwd), h = b.SortD[sub];
-            if (math.abs(d - h) > .1f) { b.SortD[sub] = d; return d; }
-            return h;
-        }
-
         /// <summary>One front body as a strip (root its middle foot in Unity world, wrapped as the body's).</summary>
-        void AddStrip(ref FireBody b, float3 root)
+        void AddStrip(int body, float3 root)
         {
-            if (stripCount >= MaxStrips || b.Heat < .02f || !b.StripOn) return;
+            ref var b = ref bodies[body];
+            if (stripCount >= MaxStrips || b.Vis < .005f || !b.StripOn) return;
             // its glided root and ends, from the body's (the wrap the body's)
             float3 rt = root + MapSpace.W(MapDelta(b.Pos, b.GR));
             float3 a = root + MapSpace.W(MapDelta(b.Pos, b.GA)), c = root + MapSpace.W(MapDelta(b.Pos, b.GB));
-            float cardH = b.CardH, fps = b.Fps;
+            float cardH = b.CardH * (.4f + .6f * b.Vis), fps = b.Fps;   // it rises from the ground as it catches, and sinks as it dies
             float len = math.max(math.length(c.xz - a.xz), .05f);
-            float fade = math.smoothstep(.02f, .3f, b.Heat);   // checkpoint 2b: a dying front fades, it does not pop
+            float fade = math.smoothstep(0f, 1f, b.Vis);   // checkpoint 2b: a dying front fades, it does not pop
             // how end-on the strip is seen (its line against the horizontal view at its middle): the whole strip as it lies fades
             // out as three pieces standing on the line fade in
             float2 ah = c.xz - a.xz, vh = math.normalizesafe(stripCam.xz - rt.xz, new float2(0f, 1f));
@@ -205,7 +200,7 @@ namespace SE.Runtime.Effects
             float k = b.K;
             if (k < .98f)
             {
-                stripKey[stripCount] = b.Key; stripSub[stripCount] = 0; stripFps[stripCount] = fps; stripSortD[stripCount] = HeldDepth(ref b, 0, rt);
+                stripKey[stripCount] = b.Key; stripSub[stripCount] = 0; stripFps[stripCount] = fps; stripBody[stripCount] = body; stripDepth[stripCount] = math.dot(rt - stripCam, stripFwd);
                 stripGpu[stripCount++] = new StripGpu
                 {
                     A = new float4(a, b.Seed), B = new float4(c, b.Heat), M = new float4(rt, cardH),
@@ -224,7 +219,7 @@ namespace SE.Runtime.Effects
                     float3 pa = p, pb = p;
                     pa.xz -= right; pb.xz += right;
                     float ph = b.Phase + math.frac(sd * .6180339f) * 64f;
-                    stripKey[stripCount] = b.Key; stripSub[stripCount] = (byte)(q + 1); stripFps[stripCount] = fps; stripSortD[stripCount] = HeldDepth(ref b, q + 1, p);
+                    stripKey[stripCount] = b.Key; stripSub[stripCount] = (byte)(q + 1); stripFps[stripCount] = fps; stripBody[stripCount] = body; stripDepth[stripCount] = math.dot(p - stripCam, stripFwd);
                     stripGpu[stripCount++] = new StripGpu
                     {
                         A = new float4(pa, sd), B = new float4(pb, b.Heat), M = new float4(p, cardH * (.75f + .45f * math.frac(sd * 2.7183f))),
@@ -238,8 +233,8 @@ namespace SE.Runtime.Effects
         readonly int[] stripKey = new int[MaxStrips], stripOrder = new int[MaxStrips];
         readonly byte[] stripSub = new byte[MaxStrips];
         readonly float[] stripFps = new float[MaxStrips];
-        readonly float[] stripSortD = new float[MaxStrips];
-        readonly double[] stripDepth = new double[MaxStrips];
+        readonly int[] stripBody = new int[MaxStrips];
+        readonly float[] stripDepth = new float[MaxStrips], stripRank = new float[MaxStrips];
         readonly StripGpu[] stripSorted = new StripGpu[MaxStrips];
         float stripDt; bool stripRunning;
 
@@ -260,19 +255,41 @@ namespace SE.Runtime.Effects
         struct StripPrev { public float3 A, B, M; public float H, Ph, W; public int Rank, Frame; }
         readonly System.Collections.Generic.Dictionary<long, StripPrev> stripPrev = new System.Collections.Generic.Dictionary<long, StripPrev>(1024);
 
+        /// <summary>The strips' draw order, back to front, carried over from the last frame: two trade places only once the one drawn
+        /// first is nearer the camera by SortMargin. (Premultiplied over: overlapping strips that swapped their order flashed, as
+        /// bodies were removed by moving the last into the gap, or as two at about one depth wobbled past each other; a depth held
+        /// per strip still swapped two that moved together, one a frame before the other.)</summary>
+        void OrderStrips()
+        {
+            const float SortMargin = .15f;
+            for (int i = 0; i < stripCount; i++)
+            {
+                float r = bodies[stripBody[i]].SortR[stripSub[i]];
+                stripRank[i] = r > 0f ? r : MaxStrips + 1 + i;   // a new one last, then in by its depth
+                stripOrder[i] = i;
+            }
+            System.Array.Sort(stripRank, stripOrder, 0, stripCount);
+            int moves = 0;
+            for (int i = 1; i < stripCount && moves < 40000; i++)
+            {
+                int s = stripOrder[i], j = i - 1; float d = stripDepth[s];
+                while (j >= 0 && stripDepth[stripOrder[j]] < d - SortMargin) { stripOrder[j + 1] = stripOrder[j]; j--; moves++; }
+                stripOrder[j + 1] = s;
+            }
+            if (moves >= 40000)
+            {
+                // the view turned right round: from scratch
+                for (int i = 0; i < stripCount; i++) { stripOrder[i] = i; stripRank[i] = -stripDepth[i]; }
+                System.Array.Sort(stripRank, stripOrder, 0, stripCount);
+            }
+            for (int r = 0; r < stripCount; r++) { int i = stripOrder[r]; bodies[stripBody[i]].SortR[stripSub[i]] = r + 1; }
+        }
+
         void DrawStrips(Bounds bounds, float mix)
         {
             if (stripCount == 0 || mix <= 0f || stripMaterial == null) return;
             if (mix < 1f) for (int i = 0; i < stripCount; i++) stripGpu[i].P.w *= mix;
-            // back to front (each piece's depth held until it moves .1 unit: AddStrip), ties by identity (premultiplied over:
-            // strips that overlap and swapped their order from one frame to the next, as bodies and markers were removed by moving
-            // the last into the gap, or as two at about one depth wobbled past each other, flashed)
-            for (int i = 0; i < stripCount; i++)
-            {
-                stripOrder[i] = i;
-                stripDepth[i] = stripSortD[i] - ((uint)stripKey[i] * 4.0 + stripSub[i]) * 1e-15;
-            }
-            System.Array.Sort(stripDepth, stripOrder, 0, stripCount);
+            OrderStrips();
             for (int i = 0; i < stripCount; i++) stripSorted[i] = stripGpu[stripOrder[i]];
             if (StripStats) CountStripStats();
             stripBuffer.SetData(stripSorted, 0, 0, stripCount);

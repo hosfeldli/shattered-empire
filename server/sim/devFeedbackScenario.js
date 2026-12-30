@@ -1189,7 +1189,9 @@ export function stageTurrets(game, key) {
 // each burning two made-to-last hostile rifle squads that hold fire; two of your rifle squads with Flamethrowers III burning a
 // made-to-last enemy pair off the far side of the base; two of your facilities burning (one at the damage band); three
 // burning tank wrecks by the troopers; and the nearest forest set alight. Ordinary gameplay data, sandbox only.
-export function stageFlames(game) {
+// 'fbfirelate' (fb/firelook, 2026-12-30; client group 'firelate'): the same staging with the forest fires lit only SE_FB_FIRELATE seconds
+// into the match (default 430), so the client can film a front that has run for three minutes in a match over ten minutes old.
+export function stageFlames(game, key = 'fbflames') {
   const staged = stageTurrets(game, 'fbflames');
   if (staged.error) return staged;
   const me = game.civs[0], foe = game.civs.find((c) => c.id !== me.id && !c.eliminated);
@@ -1256,8 +1258,8 @@ export function stageFlames(game) {
     const d = distance(centerOf(t), home);
     if (d > 3 && d < best) { best = d; fire = t; }
   }
-  const lit = [];
-  if (fire >= 0) {
+  const lit = [], late = key === 'fbfirelate' ? Math.max(0, +(process.env.SE_FB_FIRELATE ?? 430) || 0) : -1;
+  if (fire >= 0 && late < 0) {
     const queue = [fire], seen = new Set(queue);
     while (queue.length && lit.length < 8) {
       const t = queue.shift();
@@ -1276,11 +1278,26 @@ export function stageFlames(game) {
     for (const n of disk(t, 3)) if (fuelOf(game, n) > 0) k++;
     if (k > deep) { deep = k; fire2 = t; }
   }
-  if (fire2 >= 0) { igniteTile(game, fire2); for (let d = 0; d < 2; d++) { const n = NB[fire2 * 6 + d]; if (n >= 0 && fuelOf(game, n) > 0) igniteTile(game, n); } }
+  const light2 = () => { igniteTile(game, fire2); for (let d = 0; d < 2; d++) { const n = NB[fire2 * 6 + d]; if (n >= 0 && fuelOf(game, n) > 0) igniteTile(game, n); } };
+  if (fire2 >= 0 && late < 0) light2();
+  // late: lit then, and again in the deepest stand left within 10 units whenever fewer than eight hexes burn (the proof takes minutes)
+  if (fire2 >= 0 && late >= 0) {
+    let litAt = -1;
+    addDevTask(game, { name: 'fbfirelate', every: 1, phase: 0, budget: 4, deferrable: false, fn: () => {
+      if (game.time < late || (litAt >= 0 && (game.time - litAt < 25 || game.wildfire.burn.size >= 8))) return;
+      if (litAt < 0) light2();
+      else {
+        let at = -1, most = 6;
+        for (const t of disk(fire2, 6)) { if (fuelOf(game, t) <= 0 || game.wildfire.burn.has(t)) continue; let k = 0; for (const n of disk(t, 2)) if (fuelOf(game, n) > 0) k++; if (k > most) { most = k; at = t; } }
+        if (at >= 0) igniteTile(game, at);
+      }
+      litAt = game.time;
+    } });
+  }
   game.world.touch?.(home.tile);
   game.refreshVisibility();
-  Object.assign(fb, { victims: victims.map((u) => u.id), burners: burners.map((u) => u.id), troopers: troopers.map((u) => u.id), targets: targets.map((u) => u.id), wrecks, burning, fire: fire >= 0 ? centerOf(fire) : null, lit: lit.length, flameField: field, fire2: fire2 >= 0 ? centerOf(fire2) : null });
-  staged.reply.scenario.name = 'fbflames';
+  Object.assign(fb, { victims: victims.map((u) => u.id), burners: burners.map((u) => u.id), troopers: troopers.map((u) => u.id), targets: targets.map((u) => u.id), wrecks, burning, fire: fire >= 0 ? centerOf(fire) : null, lit: lit.length, flameField: field, fire2: fire2 >= 0 ? centerOf(fire2) : null, fireLate: late });
+  staged.reply.scenario.name = key;
   return staged;
 }
 
