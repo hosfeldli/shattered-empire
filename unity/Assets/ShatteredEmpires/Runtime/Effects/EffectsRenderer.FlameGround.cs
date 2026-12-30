@@ -111,7 +111,7 @@ namespace SE.Runtime.Effects
             var root = g.P; root.y = GroundOr(root) - .012f;
             // the splash line: a low curtain of flame across the jet, leaning on the way the fuel was going, its top ragged (a
             // row of round flames read as a stack of eggs from above, one long body as a sausage)
-            FlameLine(g.Key, root, g.Dir, len, (.11f + .06f * Hash01(g.Key, 1)) * (.6f + .4f * k) * (.9f + .2f * Surge(g.Key, 2)), .85f * k, lod);
+            FlameLine(g.Key, root, g.Dir, len, (.08f + .05f * Hash01(g.Key, 1)) * (.6f + .4f * k) * (.9f + .2f * Surge(g.Key, 2)), .85f * k, lod);
             // 2-4 narrow tongues round it, each burning 2-6 s (again while volleys keep landing)
             int subs = lod == 0 ? 4 : lod == 1 ? 2 : 0;
             for (int j = 0; j < subs; j++)
@@ -159,7 +159,9 @@ namespace SE.Runtime.Effects
                     var outw = new float3(math.cos(a), 0, math.sin(a));
                     var at = g.P + outw * rad * (.62f + .12f * Hash01(g.Key, 104 + j));
                     float len = rad * (j == 0 ? 1.1f : .55f + .3f * Hash01(g.Key, 108 + j));
-                    float h = (j == 0 ? .14f + .08f * k : .08f + .06f * Hash01(g.Key, 112 + j) * k) * (.85f + .3f * Surge(g.Key, 116 + j));
+                    // (rework9 review: the pool's flames stood 4-5 times a man's height, tall tongues rather than a low pool; burning
+                    // fuel on the ground flames 1-3 m high, a man is drawn ~.05 tall)
+                    float h = (j == 0 ? .085f + .05f * k : .05f + .04f * Hash01(g.Key, 112 + j) * k) * (.85f + .3f * Surge(g.Key, 116 + j));
                     FlameLine(g.Key + 5 + j * 3, at, -outw, j == 0 ? len : math.min(len, .44f), h, k * (j == 0 ? 1f : .8f + .2f * Hash01(g.Key, 120 + j)), lod);
                 }
                 int nf = lod == 0 ? 5 : lod == 1 ? 3 : 1;
@@ -169,7 +171,7 @@ namespace SE.Runtime.Effects
                     var at = new float3(g.P.x + math.cos(a) * rr, 0, g.P.z + math.sin(a) * rr);
                     at.y = GroundOr(at) - .01f;
                     float w = (lod == 2 ? math.clamp(rad * .6f, .1f, .25f) : .04f + .03f * Hash01(g.Key, 132 + j));
-                    float h = (.1f + .09f * Uneven(g.Key, 136 + j)) * (.6f + .4f * k) * (.8f + .35f * Surge(g.Key, 140 + j)) * (lod == 2 ? 1.3f : 1f);
+                    float h = (.055f + .05f * Uneven(g.Key, 136 + j)) * (.6f + .4f * k) * (.8f + .35f * Surge(g.Key, 140 + j)) * (lod == 2 ? 1.3f : 1f);
                     PutFlame(g.Key + j, ElFlamelet, BodySeat, at, up, w, h, k * (.8f + .2f * Surge(g.Key, 144 + j)));
                 }
                 // one or two black columns
