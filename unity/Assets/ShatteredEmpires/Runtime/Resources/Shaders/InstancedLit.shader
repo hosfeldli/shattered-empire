@@ -534,28 +534,28 @@ Shader "SE/InstancedLit"
                     {
                         float3 mp = i.materialPos;
                         half bn = (half)SE_CloudNoise(mp.xz * 3.2 + mp.y * float2(1.3, -.9)) * .65h + (half)SE_CloudNoise(mp.zy * 7.5 + mp.x * float2(.6, 1.1) + 4.1) * .35h;
-                        half burn = bb.charField + (bn - .5h) * .55h;
-                        half charK = smoothstep(.0h, .22h, burn);
-                        half stain = smoothstep(-.28h, .02h, burn) * (1.0h - charK);
-                        albedo = lerp(albedo, albedo * half3(.52h, .45h, .38h), stain * .7h);
-                        half3 charCol = lerp(half3(.05h, .045h, .04h), half3(.16h, .15h, .14h), saturate(n.y) * bn);   // ash grey on the roofs
-                        // fb/buildingfire rework (a gutted building must not be evenly black): patches of pale grey ash and
-                        // blistered char through it, and where it is still hot a network of fine cracks glowing deep red
-                        // (alligatored char), breathing slowly (.1-.3 Hz) and dying as the building cools. -perf-off bldinterior
-                        half ashN = 0, crackGlow = 0;
-                        if (_SE_BldInteriorOff < .5)
-                        {
-                            ashN = (half)SE_CloudNoise(mp.xz * 11.0 + mp.y * float2(2.3, -1.9) + 7.7);
-                            charCol = lerp(charCol, half3(.2h, .19h, .18h) * (.85h + .3h * bn), smoothstep(.58h, .82h, ashN) * .7h);
-                            half cA = (half)SE_CloudNoise(float2(mp.x + mp.z, mp.y) * 44.0 + 3.1), cB = (half)SE_CloudNoise(float2(mp.x - mp.z, mp.y) * 31.0 - 1.7);
-                            half ridge = max(1.0h - abs(cA * 2.0h - 1.0h), 1.0h - abs(cB * 2.0h - 1.0h));
-                            half fine = (half)saturate(1.0 - (distance(i.positionWS, _WorldSpaceCameraPos) - 6.0) / 12.0);   // gone where the cracks would alias (far out)
-                            half breath = .55h + .45h * (half)sin(_Time.y * (.7 + .9 * frac(cA * 7.0)) + bn * 11.0);
-                            crackGlow = smoothstep(.9h, .975h, ridge) * charK * smoothstep(.12h, .5h, bb.charField) * bb.heat * breath * fine * (1.0h - smoothstep(.55h, .8h, ashN));
-                        }
-                        albedo = lerp(albedo, charCol, charK * .92h);
+                        // fb/buildingfire rework (the review: a gutted block read evenly black, then glowing vein lines): the char
+                        // never covers a whole building. Broad patches by a low-frequency noise (the fire's reach only biases
+                        // them, capped, so unburnt facade stays between them, more of it low down and far from the origin); the
+                        // char darkens the building's own surface (its panels, bricks and frames still read through it) toward a
+                        // sooty brown-black, pale grey ash on the roofs; a scorched-brown margin round each patch. No cracks or
+                        // lines: the only glow on the walls is a few small ember spots in the deepest char while it burns.
+                        half reachK = (half)min(saturate(bb.charField), .62h);
+                        half climb = (bb.upper - .4h) * .22h;   // the fire climbs: the upper floors char first
+                        half burn = reachK * .55h + (bn - .5h) * .95h + climb;
+                        half charK = smoothstep(.1h, .36h, burn);
+                        half stain = smoothstep(-.12h, .12h, burn) * (1.0h - charK);
+                        albedo = lerp(albedo, albedo * half3(.55h, .47h, .4h), stain * .75h);
+                        half roof = saturate(n.y * 1.4h - .3h);
+                        half ashN = (half)SE_CloudNoise(mp.xz * 6.0 + mp.y * float2(2.3, -1.9) + 7.7);
+                        half3 sooty = albedo * half3(.2h, .18h, .16h) + half3(.018h, .015h, .013h);
+                        half3 ash = half3(.24h, .23h, .22h) * (.8h + .4h * bn);
+                        half3 charCol = lerp(sooty, ash, roof * smoothstep(.45h, .75h, ashN) * (_SE_BldInteriorOff < .5 ? .8h : 0));
+                        albedo = lerp(albedo, charCol, charK);
                         smoothness *= 1.0h - charK;
-                        burnGlow += crackGlow * .55h;
+                        half emberN = (half)SE_CloudNoise(mp.xz * 19.0 + mp.y * float2(-3.1, 2.7) + 1.3);
+                        half slowE = .6h + .4h * (half)sin(_Time.y * (.9 + 1.3 * frac(emberN * 13.0)) + bn * 9.0);
+                        burnGlow += (_SE_BldInteriorOff < .5 ? 1.0h : 0) * smoothstep(.45h, .65h, burn) * smoothstep(.83h, .93h, emberN) * bb.heat * slowE * .45h;
                         // slow: ~.3 Hz and ~.13 Hz swells (a room fire's beat behind a window, not a flicker)
                         half beat = .78h + .14h * (half)sin(_Time.y * 1.9 + mp.x * 5.0 + mp.z * 3.0) + .08h * (half)sin(_Time.y * .83 + mp.y * 7.0);
                         half lit = bb.glow;

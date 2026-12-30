@@ -16,6 +16,7 @@ import { tileAt, wrapX } from './actionNavigation.js';
 import { addFacility, openSlots } from './actionBases.js';
 import { addWreck } from './battlefield.js';
 import { addDevTask, stageTurrets } from './devFeedbackScenario.js';
+import { stopUnit } from './actionOrders.js';
 
 export function stageBuildingFire(game) {
   const staged = stageTurrets(game, 'fbbldfire');
@@ -69,13 +70,13 @@ export function stageBuildingFire(game) {
     return null;
   };
   // the flamethrower's targets: two hostile squads in its reach, made to last (as 'fbflames' does)
-  const foe = game.civs.find((c) => c.id !== me.id && !c.eliminated), flamer = fb.ai3, hostile = [];
+  const foe = game.civs.find((c) => c.id !== me.id && !c.eliminated), flamer = fb.ai3, hostile = [], pinned = [];
   if (foe && flamer) {
     const ox = flamer.x - home.x, oz = flamer.z - home.z, ol = Math.hypot(ox, oz) || 1;
     for (const [along, side] of [[1.6, -.45], [1.9, .45]]) {
       const p = { x: wrapX(flamer.x + ox / ol * along - oz / ol * side), z: flamer.z + oz / ol * along + ox / ol * side };
       const u = game.spawn(foe, 'rifle_squad', p, .3) || game.spawn(foe, 'rifle_squad', p, .8);
-      if (u) { u.mode = 'guard'; u.stance = 'holdFire'; u.maxHp *= 40; u.hp = u.maxHp; hostile.push(u.id); }
+      if (u) { u.mode = 'guard'; u.stance = 'holdFire'; u.maxHp *= 40; u.hp = u.maxHp; hostile.push(u.id); pinned.push(u); }
     }
   }
   const smoulder = place('tank', at(0, -.5), .55), burning = place('tank', at(0, .5), .22), car = place('armored_car', at(.9, 0), .22);
@@ -95,6 +96,8 @@ export function stageBuildingFire(game) {
       b.hp = b.maxHp * f; b.fire = Math.max(b.fire, 100);
     }
     for (const [u, frac] of keep) if (game.units.get(u.id) === u) { u.hp = u.maxHp * frac; u.attack = null; }
+    // the flamethrower's targets stay where they were put (a burning squad would run off out of its reach) and live
+    for (const u of pinned) if (game.units.get(u.id) === u) { u.hp = u.maxHp; u.attack = null; u.pursuit = null; if (u.goal) stopUnit(game, u); }
     if (doomId !== null && !game.buildings.has(doomId)) {
       if (fellAt === null) fellAt = t;
       const tile = t - fellAt >= doomGap ? openSlots(game, home)[0] : undefined;

@@ -1696,9 +1696,16 @@ namespace SE.Runtime.App
                     Time.captureFramerate = 0;
                 }
                 // a subject: 32 shots at 8 fps (4 s) from a still camera, then a 5 s orbit through 90 degrees at 30 fps
+                int flamerId = fbStage?["flamer"] is JObject fo && fo["id"] != null ? (int)fo["id"] : -1;
                 IEnumerator Subject(string name, string tod, Vector3 at, float dist, float yaw, float pitch)
                 {
                     Cam(at, dist, yaw, pitch); yield return Settle(1.2f);
+                    // the flamethrower's subjects start on a fresh volley (it fires in bursts)
+                    if (name == "flamer" || name == "napalm")
+                    {
+                        float s0 = Time.realtimeSinceStartup;
+                        while ((!turretFlameAt.TryGetValue(flamerId, out var ft) || time - ft > .12f) && Time.realtimeSinceStartup - s0 < 8f) { Cam(at, dist, yaw, pitch); yield return null; }
+                    }
                     yield return Clip("bf_sheet_" + name + "_" + tod + "_", at, dist, yaw, pitch, 32, 8);
                     yield return Clip("bf_orbit_" + name + "_" + tod + "_", at, dist, yaw, pitch, 150, 30, .6f);
                 }

@@ -122,9 +122,9 @@ Shader "SE/BurnWindow"
                     float seatN = BWNoise(float2(h.x * s * 3 + seed, (h.y - time * rise) * s * 2.5));
                     float seat = prog * saturate(1 - abs(h.x - x0) / (W * .35)) * saturate(seatN * 1.4 - yy * 1.6 - .05) * (onFloor ? .4 : 1);
                     float3 room = float3(.03, .025, .02) * (1 - .5 * deep);
-                    col = lerp(room, float3(.09, .075, .065), smoke);
-                    col += BWRamp(.35 + .3 * hot) * hot * .9 * (1 - .4 * smoke);
-                    col += BWRamp(.5 + seat) * seat * 1.2 * (1 - .6 * smoke);
+                    col = lerp(room, float3(.07, .06, .052), smoke);
+                    col += BWRamp(.35 + .3 * hot) * hot * .65 * (1 - .5 * smoke);
+                    col += BWRamp(.5 + seat) * seat * 1.0 * (1 - .6 * smoke);
                     col *= lerp(.3, 1, alive);
                 }
                 else if (stage < 1.5)
@@ -136,9 +136,14 @@ Shader "SE/BurnWindow"
                     float f = a1 * .62 + a2 * .38;
                     float tongue = saturate((f * 1.35 - yy * .9 + .12) * 2.6);
                     float roll = smoothstep(.55, .95, yy) * (.55 + .45 * BWNoise(float2(h.x * s * 2.5 + time * .15, h.z * s * 6 - time * rise * s)));
-                    float bed = onFloor ? .55 + .45 * BWNoise(float2(h.x * s * 4 + seed, h.z * s * 7 + time * .3)) : 0;
+                    // the floor a patchy bed of burning debris, not a lit plane (from above the camera sees mostly floor)
+                    float bedN = BWNoise(float2(h.x * s * 4 + seed, h.z * s * 7 + time * .3));
+                    float bed = onFloor ? smoothstep(.35, .85, bedN) * .7 : 0;
                     float heat = max(max(tongue * (1.05 - .55 * yy), roll * .75), bed) * (.55 + .45 * prog);
-                    col = (BWRamp(heat) * (.25 + 1.15 * heat) + float3(.06, .015, .003) * (1 - deep)) * lerp(.12, 1, alive);
+                    // smoke rolling through the room: dark pockets drifting up and out, so no window is one even glow
+                    float smk = BWNoise(float2(uu * s * 1.3 + seed * 2.1, (h.y - time * .1) * s * 1.2)) * .65 + BWNoise(float2(uu * s * 3.1 - seed, (h.y - time * .1) * s * 2.6)) * .35;
+                    float clear = .3 + .7 * smoothstep(.3, .7, smk);
+                    col = (BWRamp(heat) * (.2 + .95 * heat) * clear + float3(.035, .01, .002) * (1 - deep)) * lerp(.12, 1, alive);
                 }
                 else
                 {
@@ -159,7 +164,7 @@ Shader "SE/BurnWindow"
                 }
                 // the reveal: darker toward the room's edges and depth (the window frame's shade on the room)
                 float edge = saturate(min(W - abs(h.x), min(ceilY - h.y, h.y - floorY)) / (halfW * .35));
-                col *= .65 + .35 * edge;
+                col *= .3 + .7 * edge;
                 col *= _SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1;
                 col = MixFog(col, i.fogCoord);
                 float alpha = i.more.y;
