@@ -102,9 +102,9 @@ Shader "SE/Foliage"
             if (_SE_BurnFront.z < .5 || charA <= .02h) return -1;
             half n = (half)(SE_FireLookNoise(wp * 38.0) * .65 + SE_FireLookNoise(wp * 97.0 + 5.3) * .35);
             half field = n * .7h + saturate(h) * .3h;   // the lower crown goes first
-            // fb/firelook step 4: the crown keeps its leaves while its flame burns (EffectsRenderer.FrontBodies: char .1-.8);
+            // fb/firelook step 4: the crown keeps its leaves while its flame burns (EffectsRenderer.FrontBodies: char 0-.65);
             // they fall away only as the flame dies, and a burnt-out crown keeps a ragged black third (no bare poles)
-            half progress = saturate((charA - .62h) * 2.7h) * .74h;
+            half progress = saturate((charA - .66h) * 3.0h) * .74h;
             half d = progress - field;
             rim = 1.0h - smoothstep(0.0h, .045h, -d);
             return d;

@@ -108,6 +108,7 @@ Shader "SE/FireBody"
             else lean = (wind * (min(wl, 1.5) / max(wl, 1e-4)) * .22 + roll * .35) * H;
             // a facade sheet's top leans out from the wall (its outward normal is the axis turned left)
             if (flags & 2u) lean += N * (.18 * H);
+            else if (flags & 1u) lean += N * (.12 * H);   // fb/firelook: a front leans out over the ground it is taking
             // the bound is sheared linearly a little past the curved spine, so it holds the flame and its clump
             wp.xz += lean.xz * (shaped ? 1.1 : 1) * (v * Hb / H);
             o.positionWS = wp;
@@ -230,6 +231,13 @@ Shader "SE/FireBody"
                     // high contrast, then the erosion threshold against an envelope round the curved spine
                     n = saturate((n - .5) * lerp(1.6, 2.4, far) + .5);
                     float hvk = hh / topK;
+                    // fb/firelook step 4: a front's line rises and falls along its length in tongues of their own heights (in the
+                    // world, so neighbouring segments continue them), each licking up and dying back over several seconds
+                    if (worldField)
+                    {
+                        float tq = FBT(float3(p.x * 2.3, phi * .1, p.z * 2.3)) * .65 + FBT(float3(p.x * 5.9 + 3.1, phi * .17 + 5.3, p.z * 5.9)) * .35;
+                        hvk /= .22 + 1.2 * smoothstep(.22, .82, tq);
+                    }
                     float hk = saturate(hvk);
                     // the puffing wave: necks and bulges (and a sideways kink) carried up with the field, one bulge a puff,
                     // so the body never stands as a column

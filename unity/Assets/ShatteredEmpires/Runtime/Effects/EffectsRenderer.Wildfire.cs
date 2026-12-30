@@ -109,9 +109,10 @@ namespace SE.Runtime.Effects
                     if (n < 0 || fireIndex.ContainsKey(n)) continue;
                     // ground that burnt a moment ago is behind the fire, not ahead of it
                     if (smoulderLevel != null && n < smoulderLevel.Length && smoulderLevel[n] > 0f) continue;
+                    if (HexAsh != null && HexAsh(n) >= .3f) continue;   // fb/firelook: nor is ground that burnt out (its smoulder over)
                     edges |= 1 << d;
                     // fb/firelook: does the fire have trees to take there?
-                    if (TreesNear == null || TreesNear(grid.CenterX(n), grid.CenterZ(n), .7f, treeBuf) > 0) fuel |= 1 << d;
+                    if (TreesNear == null || TreesNear(grid.CenterX(n), grid.CenterZ(n), .9f, treeBuf) > 0) fuel |= 1 << d;
                     ox += grid.DxWrap(grid.CenterX(t), grid.CenterX(n)); oz += grid.CenterZ(n) - grid.CenterZ(t);
                 }
                 fireEdges[i] = (byte)edges; fireFuel[i] = (byte)fuel;

@@ -77,7 +77,7 @@ namespace SE.Runtime.Landscape
                 urbanRev = bfRev = wxRev = -1;
                 resized = true;
             }
-            TickChar(Time.deltaTime);
+            TickChar(Time.deltaTime * SimRate);
             if (urbanRev == urbanRevision && bfRev == bfRevision && wxRev == wxRevision) return false;
             bool bfChanged = bfRev != bfRevision;
             urbanRev = urbanRevision; bfRev = bfRevision; wxRev = wxRevision;
@@ -169,6 +169,10 @@ namespace SE.Runtime.Landscape
         /// <summary>fb/firelook: how charred the hex's standing trees are, 0..1 (a of the fire texture): the crown fires burn
         /// through its window and die as it fills.</summary>
         public float CharAt(int tile) => tile >= 0 && tile < charT.Length ? charT[tile] : 0f;
+        /// <summary>fb/firelook: the game's rate (0 paused, 2 at 2x): the trees char on the game's clock, as their flames burn.</summary>
+        public float SimRate = 1f;
+        /// <summary>fb/firelook: a hex's ash 0..1 (1 burnt out, .55 / .2 later stages, .35+ burning; 0 unburnt).</summary>
+        public float AshAt(int tile) => tile >= 0 && tile < ash.Length ? ash[tile] : 0f;
 
         /// <summary>Is the hex burning (as last drawn)? For effects that react to the fire.</summary>
         public float BlazeAt(int tile) => tile >= 0 && tile < blaze.Length ? blaze[tile] : 0f;

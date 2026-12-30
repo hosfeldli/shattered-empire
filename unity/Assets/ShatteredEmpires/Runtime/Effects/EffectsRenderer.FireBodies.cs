@@ -443,6 +443,9 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < bodyCount; i++)
             {
                 var b = bodies[i];
+                // fb/firelook step 4: the front's flame line lights the ground and trunks it is reaching (the hex's own light
+                // sits at its middle); short-ranged, so the line reads as lit ground, not an orange wash
+                if (b.Kind == BodyFront && b.Heat >= .05f) { SplatFire(b.Pos + new float3(0, b.Height * .5f, 0), .12f + b.Height * .5f, .5f * b.Heat, .9f + b.Height * 1.5f, minX, minZ, texel); continue; }
                 if (b.Heat < .05f || (b.Kind != BodySeat && b.Kind != BodyHull && b.Kind != BodyCrown && b.Kind != BodySheet)) continue;
                 float s = math.max(b.Radius, b.Length) * 2f;
                 // a burning tree lights the trunks and the ash round it (the lead: "fire lights its surroundings ... strong at
@@ -493,6 +496,8 @@ namespace SE.Runtime.Effects
         /// <summary>fb/firelook: how charred a hex's standing trees are (GroundField.CharAt): its crowns burn through a window
         /// of it and die as it fills.</summary>
         public System.Func<int, float> HexChar;
+        /// <summary>fb/firelook: a hex's ash (GroundField.AshAt): burnt ground is behind the front, never ahead of it.</summary>
+        public System.Func<int, float> HexAsh;
 
         static float Hash01(int k) => math.frac(math.sin(k * 12.9898f + 4.1414f) * 43758.5453f);
 
@@ -539,8 +544,9 @@ namespace SE.Runtime.Effects
                         // a slow surge (10-25 s) of its own, and a few flare-ups
                         float surge = .5f + .5f * math.sin(markClock * (.25f + .35f * h1) + h0 * 40f);
                         float flare = h0 > .88f ? 1.9f : 1f;
-                        float h = (ahead ? .16f + .2f * h2 : .06f + .05f * h2) * (.65f + .7f * surge) * flare * (.6f + .4f * level);
-                        float lv = math.saturate((ahead ? .3f + .7f * level : .2f + .25f * level) * (.75f + .25f * surge));
+                        // a fresh hex (blaze 1) already carries a proper flame line; one facing ground it cannot take dies down
+                        float h = (ahead ? .22f + .28f * h2 : .09f + .07f * h2) * (.6f + .8f * surge) * flare * (.7f + .3f * level);
+                        float lv = math.saturate((ahead ? .6f + .4f * level : .3f + .25f * level) * (.8f + .2f * surge));
                         KeepFront(key, at, new float3(tan.x, 0, tan.y), .27f + .05f * h1, h, lv);
                     }
                     spent++;
@@ -556,9 +562,11 @@ namespace SE.Runtime.Effects
                 int tk = (int)(t.x * 73.1f) * 7919 + (int)(t.y * 91.7f);
                 float ht = Hash01(tk);
                 float proj = math.dot(new float2(t.x - p.x, t.y - p.z), back);   // +: nearer where it came from, caught earlier
-                float ct = c + .32f * math.clamp(proj, -1f, 1f) + (ht - .5f) * .2f;
-                float win = math.smoothstep(0f, .1f, ct) * (1f - math.smoothstep(.55f, .8f, ct));
-                if (ct < .85f) any = true;
+                // its crown catches at char s (the side the fire came in by first, ~0-14 s after the hex) and burns ~10 s; every
+                // crown is out by char .65, before its leaves start to fall (Foliage.shader SE_CrownBurn, from .66)
+                float s0 = math.clamp(.17f - .19f * math.clamp(proj, -1f, 1f) + (ht - .5f) * .1f, 0f, .36f);
+                float win = math.smoothstep(s0, s0 + .05f, c) * (1f - math.smoothstep(s0 + .18f, s0 + .29f, c));
+                if (c < s0 + .29f) any = true;
                 if (win < .04f) continue;
                 float h = math.clamp(t.z, .15f, 1.6f), cr = math.clamp(t.w, .06f, .5f);
                 float gy = GroundAt != null ? GroundAt(t.x, t.y) : p.y;

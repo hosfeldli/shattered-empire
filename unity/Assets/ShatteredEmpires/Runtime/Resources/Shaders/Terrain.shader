@@ -719,7 +719,9 @@ Shader "SE/Terrain"
                         // across slowly varying blaze), faded out with distance where it can only alias
                         half bw = max((half)fwidth(bn) * 1.3h, .004h);
                         half band = 1.0h - smoothstep(bw * .35h, bw, abs(bn - .115h));
-                        band *= 1.0h - smoothstep(30.0h, 70.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp));
+                        // fb/firelook step 4: close in only; from the operational zoom the front's flames carry the line (the
+                        // coordinator: "thin orange squiggles on the ground at operational zoom")
+                        band *= 1.0h - smoothstep(6.0h, 11.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp));
                         // only beside live flames (the fire light map), and broken into short drifting runs of embers: a whole
                         // contour round a burnt-out patch read as a glowing map border
                         half nearFire = saturate(dot(SE_FireLight(wp, half3(0, 1, 0)), half3(1, 1, 1)) * 3.0h);
