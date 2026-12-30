@@ -745,7 +745,7 @@ namespace SE.Runtime.Military
                 {
                     ContactShadow(kind, s, x, ground, z, yaw[s], close);   // grounding blob (UnitRenderer.ContactShadows.cs)
                     TeamPool(kind, s, x, ground, z, team, foe ? 3 : IsOwn == null || IsOwn(u.Owner) ? 1 : 2, camDist);   // fb/readable: the team ring on the ground at mid zoom
-                    TreeLookUnit(kind, s, x, ground, z, team, selectedUnit, !foe && (IsOwn == null || IsOwn(u.Owner)), yaw[s]);   // fb/treelook: pushes trees, canopy cutout, x-ray
+                    TreeLookUnit(kind, s, x, ground, z, team, selectedUnit, !foe && (IsOwn == null || IsOwn(u.Owner)), yaw[s], level, vehicleScale, view);   // fb/treelook: pushes trees, canopy cutout, x-ray
                     GrassTrampleUnit(kind, s, x, z, yaw[s]);   // fb/grassgpu: presses the blade field flat (UnitRenderer.GrassTrample.cs)
                 }
                 if (level == 0)
