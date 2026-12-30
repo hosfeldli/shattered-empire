@@ -1,11 +1,13 @@
 // fb/firelook (2026-12-29): the persistent flame bodies (EffectsRenderer.FireBodies). Matched to real fire footage (the
 // lead's comparison: crown fires, a burning convent, a car fire): fire is a sheet of flame, not a shape. Each instance is a
-// soft column (an open lathe, wide at its root on the fuel line, narrowing a little upward) that only bounds the flame; the
+// soft column (a lathe closed at its root, wide at the fuel line, narrowing a little upward) that only bounds the flame; the
 // flame inside it is cut from a noise field fixed in the WORLD, so neighbouring columns (the trees of a stand, the cells of
 // a front, the seats of a building) read one ragged mass and the front one continuous band:
-//   * the tempo is the fire-puffing law (f ~ 1.68 / sqrt(D) Hz, D the flame's width in metres at the game's scale, ~12 m a
-//     unit): a building seat pulses at about 1 Hz, a burning tree at ~.6 Hz, a front cell at ~.45 Hz; the field rises
-//     through the flame at that rate (a lick climbs it in about a second) and the flame's height and light swell with it;
+//   * the tempo is the fire-puffing law (f = 1.5 / sqrt(D) Hz, D the flame's drawn width in metres at the game's scale,
+//     ~12 m a unit): a building seat pulses at about 1 Hz, a burning tree at ~.55 Hz, a front cell at ~.45 Hz. What the eye
+//     sees of a real flame rises at a third of its gas speed, .6 x its height a puff (McCaffrey), every octave at that one
+//     speed; the field is two layers half a puff apart, each re-seeded unseen, so the outline re-forms once a puff (a tree's
+//     every ~1.8 s) while its licks are carried up. Phase and rise are integrated on the CPU (AdvanceBodies);
 //   * one large, slow octave rolls the shape, a mid octave cuts the licks; fine detail only at the edges and near the camera;
 //   * erosion grows with height: the root is a solid bed on the fuel line, the body tears upward into vertical streaks and
 //     the tops break into detached pockets, which cool through dark red straight into dark smoke (crowns and buildings);
@@ -21,10 +23,18 @@ Shader "SE/FireBody"
         Tags { "RenderType" = "Transparent" "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent" }
         HLSLINCLUDE
         #pragma target 4.5
+        #define FB_DEBUG_ENV 0
+        #define FB_REGEN .5
+        #define FB_DBG_NOFINE 0
+        #define FB_DBG_NOADV 0
+        #define FB_DBG_NOPHASE 0
         #include "SECommon.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
-        struct SEFireTongue { float4 baseH; float4 params; };
-        StructuredBuffer<SEFireTongue> _SE_FireTongues;
+        // baseH: xyz root (world), w height at full heat; params: x radius, y heat, z seed, w kind; anim: x how far the field
+        // has risen (in its own cells, .6 of the flame's height each), y the phase in puffs, z the puff rate (Hz) - integrated
+        // on the CPU (AdvanceBodies), so a flame that grows or dies back never jumps its field
+        struct SEFireBody { float4 baseH; float4 params; float4 anim; };
+        StructuredBuffer<SEFireBody> _SE_FireBodies;
         float _SE_FxTime;
         float4 _SE_FxWind;
         float _SE_SoftParticles;
@@ -45,9 +55,9 @@ Shader "SE/FireBody"
             float3 positionWS : TEXCOORD0;
             float3 normalWS : TEXCOORD1;
             float4 data : TEXCOORD2;    // x height fraction, y heat (with the pulse), z the pulse rate (Hz), w kind
-            float4 data2 : TEXCOORD3;   // x root height (world y), y flame height, z rise (world units per second), w fog
-            float4 data3 : TEXCOORD4;   // x, y root xz, z the flame's radius, w unused
-            float4 data4 : TEXCOORD5;   // xy the lean (world units of shift at the full height), zw unused
+            float4 data2 : TEXCOORD3;   // x root height (world y), y flame height, z how far the field has risen (its cells), w fog
+            float4 data3 : TEXCOORD4;   // x, y root xz, z the flame's radius, w the phase (puffs)
+            float4 data4 : TEXCOORD5;   // xy the lean (world units of shift at the full height), z seed, w the radius at full heat
         };
 
         // The flame is a VOLUME, not a shell: an ellipsoid (centre a third up the flame, so it is widest low and narrows to
@@ -61,22 +71,22 @@ Shader "SE/FireBody"
 
         Varyings vertBody(Attributes a, uint id : SV_InstanceID)
         {
-            SEFireTongue ft = _SE_FireTongues[id];
+            SEFireBody ft = _SE_FireBodies[id];
             Varyings o = (Varyings)0;
             float seed = ft.params.z, heat = ft.params.y, kind = ft.params.w;
             float R = max(ft.params.x, .01), Hfull = max(ft.baseH.w, .02);
-            // the puffing law: D in metres at ~12 m a unit
-            float D = max(2 * R * 12.0, .3);
-            float f = 1.68 / sqrt(D);
-            float t = _SE_FxTime;
-            float ph = 6.2832 * f * t + seed;
+            // the puffing law (f = 1.5 / sqrt(D), D the drawn width in metres at ~12 m a unit), integrated on the CPU
+            float phi = ft.anim.y;
+            float ph = 6.2832 * phi;
             // the flame swells with each puff and surges on a slower swell of a few puffs
             float pulse = 1 + .09 * sin(ph) + .07 * sin(ph * .37 + seed * 1.7);
             float H = Hfull * (.35 + .65 * heat) * pulse;
-            float r = R * FBProfile(a.uv.y) * (.75 + .25 * heat);
+            // the root cap's centre (uv.y -1) closes the hull
+            bool cap = a.uv.y < 0;
+            float v = cap ? 0 : a.uv.y;
+            float r = cap ? 0 : R * FBProfile(v) * (.75 + .25 * heat);
             float th = a.uv.x * 6.2832 + frac(seed * .293) * 6.2832;
             float c = cos(th), s = sin(th);
-            float v = a.uv.y;
             float3 wp = ft.baseH.xyz + float3(c * r, v * H, s * r);
             // the wind leans the column's upper part; a slow roll of the large octave bends it
             float3 wind = float3(_SE_FxWind.x, 0, _SE_FxWind.z);
@@ -84,17 +94,17 @@ Shader "SE/FireBody"
             wind *= min(wl, 1.5) / max(wl, 1e-4);
             // one lean for the whole flame (linear in height, so the volume stays an exact sheared ellipsoid): the wind and
             // a slow roll of the large octave
-            float3 q = ft.baseH.xyz * 1.1 + float3(0, -t * f * 1.2, 0);
+            float3 q = ft.baseH.xyz * 1.1 + float3(0, -phi * .3, 0);
             float3 roll = float3(FBN(q) - .5, 0, FBN(q + 19.3) - .5);
             float3 lean = (wind * .22 + roll * .35) * H;
             wp += lean * v;
             o.positionWS = wp;
             o.normalWS = float3(c, .2 * v, s);
             o.positionCS = TransformWorldToHClip(wp);
-            o.data = float4(v, heat * (.85 + .15 * pulse), f, kind);
-            o.data2 = float4(ft.baseH.y, H, H * f * 1.1, ComputeFogFactor(o.positionCS.z));
-            o.data3 = float4(ft.baseH.x, ft.baseH.z, R * (.75 + .25 * heat), 0);
-            o.data4 = float4(lean.x, lean.z, 0, 0);
+            o.data = float4(v, heat * (.85 + .15 * pulse), ft.anim.z, kind);
+            o.data2 = float4(ft.baseH.y, H, ft.anim.x, ComputeFogFactor(o.positionCS.z));
+            o.data3 = float4(ft.baseH.x, ft.baseH.z, R * (.75 + .25 * heat), phi);
+            o.data4 = float4(lean.x, lean.z, seed, R);
             return o;
         }
 
@@ -116,6 +126,17 @@ Shader "SE/FireBody"
             return float2((-b - sq) / a, (-b + sq) / a);
         }
 
+        // one layer of the flame field at an advected point (all its octaves ride the same advection, as small eddies ride on
+        // the large ones): a slow horizontal warp, the large rolling octave, the octave that cuts the licks, and fine detail
+        // near the camera only
+        float FBField(float3 pa, float near)
+        {
+            pa.xz += (FBN(pa * .45 + 3.7) - .5) * 1.6;
+            float nk = FBN(pa) * .6 + FBN(pa * float3(2.3, 2.0, 2.3) + 7.7) * .4;
+            if (near > .01) nk += (FBN(pa * 5.3 + 2.1) - .5) * .12 * near;
+            return nk;
+        }
+
         half4 fragBody(Varyings i, float sideK)
         {
             float3 ro = _WorldSpaceCameraPos;
@@ -123,6 +144,14 @@ Shader "SE/FireBody"
             float2 ch = FBChord(ro, rd, i);
             float H = max(i.data2.y, .02), R = max(i.data3.z, .005);
             float tIn = max(ch.x, 0), tOut = ch.y;
+            // the flame stands on its root: the chord ends at the root plane, so the volume thins to nothing at its foot rather
+            // than ending in a flat-cut bright base (the "cups" over raised seats)
+            float root = i.data2.x;
+            if (abs(rd.y) > 1e-5)
+            {
+                float tr = (root - ro.y) / rd.y;
+                if (rd.y < 0) tOut = min(tOut, tr); else tIn = max(tIn, tr);
+            }
             // the ground and whatever stands in the fire end the ray
             float sceneT = 1e6;
             if (_SE_SoftParticles > .5)
@@ -136,43 +165,63 @@ Shader "SE/FireBody"
             if (tOut <= tIn) return 0;
             // thickness: the chord through the volume against the flame's own width (1 through its axis, 0 at the outline)
             float thick = saturate((tOut - tIn) / (2 * R));
-            float t = _SE_FxTime;
-            float rise = i.data2.z;
+            #if FB_DEBUG_ENV
+            return half4(thick * float3(.6, .3, .1) + frac(i.data4.z * 7.31) * float3(0, .3, .5) * thick, thick * .8);
+            #endif
+            float off = i.data2.z, phi = i.data3.w, seed = i.data4.z;
             float kind = i.data.w;
             float dist = tIn + (tOut - tIn) * .5;
             float near = 1 - saturate((dist - 3) / 12);
-            // the world-fixed field, streaked upward (vertical striations) and rising through the flame, taken at two depths
-            // along the chord (the near third and the far third), so the flame has depth and its licks parallax
-            // two samples near the camera, one (mid-chord) further out where the flame is small on screen
+            #if FB_DBG_NOFINE
+            near = 0;
+            #endif
+            #if FB_DBG_NOADV
+            off = 0;
+            #endif
+            #if FB_DBG_NOPHASE
+            phi = .25;
+            #endif
+            // the field: world-anchored, streaked upward, and carried up through the flame at what the eye sees of a real flame
+            // (.6 x its height a puff, every octave at that one speed). It is two layers of the same field half a puff apart,
+            // each re-seeded while its weight is nothing (Neyret's regenerated advection): the large outline re-forms once a
+            // puff while the licks in it are carried up, never re-forming between frames
+            float phr = phi * FB_REGEN;
+            float fa = frac(phr), wA = 1 - abs(2 * fa - 1), wB = 1 - wA;
+            float sA = FBH(float3(floor(phr), seed, 1.7)) * 17, sB = FBH(float3(floor(phr + .5), seed, 4.1)) * 17 + 9;
+            float wn = rsqrt(wA * wA + wB * wB);
+            // two depths along the chord very near the camera (the licks parallax), one further out
             float n = 0, hgt = 0;
-            int ns = near > .01 ? 2 : 1;
+            int ns = near > .6 ? 2 : 1;
             [loop] for (int k = 0; k < ns; k++)
             {
                 float3 p = ro + rd * lerp(tIn, tOut, ns == 1 ? .5 : (k == 0 ? .3 : .7));
-                // the field's scale follows the flame's size (a big flame has big licks), anchored in the world
-                float sc = 1.6 / max(R, .06);
-                float3 pa = float3(p.x * sc, (p.y - t * rise) * sc * .42, p.z * sc);
-                pa.xz += (FBN(pa * .45 + 3.7) - .5) * 1.6;
-                float nk = FBN(pa) * .6 + FBN(float3(pa.x * 2.3, pa.y * 2.0 - t * rise * sc * .3, pa.z * 2.3) + 7.7) * .4;
-                // fine detail only near the camera
-                nk += (FBN(pa * 5.3 + 2.1) - .5) * .2 * near;
-                n += nk / ns;
-                hgt += saturate((p.y - i.data2.x) / H) / ns;
+                // the field's scale follows the flame's size, anchored on its root: across, about three of the large cells to its
+                // width at full heat; up, one large cell to .6 of its height (the distance it rises in a puff), so a lick (the
+                // second octave, ~.3 of the height) moves about a fifth of its own length between 8 fps frames and stays the same
+                // lick. The rise (off) is counted in those cells, integrated on the CPU
+                float sc = 1.6 / max(i.data4.w, .06);
+                float3 pa = float3((p.x - i.data3.x) * sc, (p.y - root) / (.6 * H) - off, (p.z - i.data3.y) * sc);
+                float nA = FBField(pa + float3(sA, sA * .73, sA * 1.31), near);
+                float nB = FBField(pa + float3(sB, sB * .73, sB * 1.31), near);
+                // the two layers' blend renormalised, so the contrast holds through the cross-fade
+                n += ((wA * nA + wB * nB) - .5) * wn / ns;
+                hgt += saturate((p.y - root) / H) / ns;
             }
-            n = .5 + (n - .5) * 2.0;
+            n = .5 + n * 2.0;
             float3 p = ro + rd * dist;
-            // the density: a solid bed at the root, eroded harder the higher it goes; the tops tear into pockets
-            // erosion grows with height: a solid bed at the root, tongues through the body, detached pockets at the top
+            // erosion grows with height: a solid bed low down, tongues through the body, detached pockets at the top
             float d = thick * .75 + (n - .5) * (1.2 + hgt * 1.2) + (1 - hgt) * .4 - hgt * hgt * 1.1 - .45;
             float cov = smoothstep(0, .22, d) * smoothstep(0, .3, thick);
-            // no hard line where the flame meets the ground
+            // no hard line where the flame meets the ground, nor at its root plane
             cov *= saturate((sceneT - tIn) / max(H * .1, .02));
-            // heat: hottest in the dense core near the root
-            float heat = saturate(d * .8 + (1 - hgt) * (1 - hgt) * .3 * thick) * (.55 + .45 * i.data.y);
-            // deep red edges, saturated orange body, yellow-white only in the dense core low down
+            cov *= smoothstep(0, .08, (p.y - root) / H);
+            // heat: hottest in the dense bed a little above the root (.1-.25 of the height), not at its foot
+            float bed = exp2(-((hgt - .18) / .2) * ((hgt - .18) / .2));
+            float heat = saturate(d * .8 + bed * .3 * thick) * (.55 + .45 * i.data.y);
+            // deep red edges, saturated orange body, yellow-white only in the dense bed low down
             float3 col = lerp(float3(.36, .035, .004), float3(1.0, .25, .018), saturate(heat * 1.8));
             col = lerp(col, float3(1.0, .45, .07), saturate(heat * 2.2 - 1.45));
-            col = lerp(col, float3(1.0, .76, .38), saturate(heat * 4 - 3.5) * saturate(1 - hgt * 2.5));
+            col = lerp(col, float3(1.0, .76, .38), saturate(heat * 4 - 3.5) * saturate(1 - abs(hgt - .18) * 3.5));
             float emis = (.55 + 1.6 * saturate(heat * 1.6 - .3)) * (_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
             // pockets cooling at the top run straight into dark smoke (a crown or a building; a smoulder hardly smokes)
             float smoky = kind > .5 && kind < 2.5 ? 1 : .25;
