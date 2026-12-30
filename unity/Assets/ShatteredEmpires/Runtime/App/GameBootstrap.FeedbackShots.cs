@@ -1552,6 +1552,15 @@ namespace SE.Runtime.App
                     var fp = P(flFire);
                     Cam(fp, 2.2f, 20f, 30f); yield return Settle(2f); Cam(fp, 2.2f, 20f, 30f); yield return Shot("flames_wildfire_close");
                     yield return FireVideo("flames_vidfire_", fp, 2.6f, 20f, 26f);
+                    // fb/firelook: the forest fire by night while it still burns (taken with the other night shots it had burnt out)
+                    {
+                        int fireTod = atmosphere.TimeOfDay;
+                        atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                        Cam(fp, 2.2f, 20f, 30f); yield return Settle(2f); yield return Shot("flames_wildfire_close_night");
+                        yield return FireVideo("flames_vidfirenight_", fp, 2.6f, 20f, 26f);
+                        Cam(fp, 12f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_operational_night");
+                        atmosphere.TimeOfDay = fireTod; atmosphere.GameplayMood();
+                    }
                     Cam(fp, 4.5f, -20f); yield return Settle(1.5f); yield return Shot("flames_wildfire_battle");
                     // fixall: the front and its smoke column from the wider zooms
                     Cam(fp, 12f, -20f, -1f); yield return Settle(3f); yield return Shot("flames_wildfire_operational");
@@ -1647,7 +1656,7 @@ namespace SE.Runtime.App
                     atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
                     Cam(flHome, 9f, 30f, -1f); yield return Settle(3f); yield return Shot("flames_base_night");
                     // fb/firelook: the forest fire, a burning building and a burning tank by night
-                    if (fbStage?["fire"] is JObject nf) { Cam(P(nf), 2.2f, 20f, 30f); yield return Settle(2f); yield return Shot("flames_wildfire_close_night"); Cam(P(nf), 12f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_operational_night"); }
+
                     if (fbStage?["burning"] is JArray nb && nb.Count > 0) { Cam(P(nb[0]), 2.2f, 200f, 30f); yield return Settle(1.5f); yield return Shot("flames_building_close_night"); }
                     if (fbStage?["wrecks"] is JArray nw && nw.Count > 0) { Cam(P(nw[0]), 1.5f, 140f, 32f); yield return Settle(1.5f); yield return Shot("flames_wreck_close_night"); }
                     if (fbStage?["ai3"] is JObject n3)

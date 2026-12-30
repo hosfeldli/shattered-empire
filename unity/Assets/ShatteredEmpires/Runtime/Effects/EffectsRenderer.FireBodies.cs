@@ -34,17 +34,25 @@ namespace SE.Runtime.Effects
         {
             public float4 BaseH;    // xyz root (Unity world), w height at full heat
             public float4 Params;   // x radius, y heat 0..1, z seed, w kind
+            public float4 Anim;     // x the field's rise so far (its cells, .6 of the flame's height each), y its phase (puffs so far), z the puff rate (Hz), w spare
         }
+
+        /// <summary>The most flames one body is drawn as (its sub-flames, <see cref="SubFlame"/>).</summary>
+        const int SubMax = 5;
 
         readonly FireBody[] bodies = new FireBody[MaxBodies];
         int bodyCount;
         readonly System.Collections.Generic.Dictionary<int, int> bodyIndex = new System.Collections.Generic.Dictionary<int, int>(512);
         readonly FireBodyGpu[] bodyGpu = new FireBodyGpu[MaxBodyShells];
+        // per sub-flame (body i's k-th at i * SubMax + k): x how far its field has risen (in its cells), y its phase in puffs, integrated
+        // a frame at a time (EffectsRenderer.Update), so a flame that grows or shrinks never jumps its field
+        readonly float2[] bodyAnim = new float2[MaxBodies * SubMax];
         GraphicsBuffer bodyBuffer;
         Material bodyMaterial;
+        Mesh bodyMesh;
         bool bodyTried;
         readonly MaterialPropertyBlock bodyBlock = new MaterialPropertyBlock();
-        static readonly int FireTonguesId = Shader.PropertyToID("_SE_FireTongues");
+        static readonly int FireBodiesId = Shader.PropertyToID("_SE_FireBodies");
 
         /// <summary>Persistent flame bodies replace the forest, building and hull particle flames.</summary>
         bool BodiesOn => !PerfFlags.OffFireBody && !PerfFlags.OffFlameTongue && EnsureTongues();
@@ -71,6 +79,8 @@ namespace SE.Runtime.Effects
                 i = bodyCount++;
                 bodies[i] = new FireBody { Key = key, Heat = 0f, Seed = math.frac(math.sin(key * 12.9898f) * 43758.5453f) * 97f };
                 bodyIndex[key] = i;
+                // every sub-flame starts at its own phase, so no two puff together
+                for (int k = 0; k < SubMax; k++) bodyAnim[i * SubMax + k] = new float2(0f, math.frac(bodies[i].Seed * (.371f + .113f * k)));
             }
             ref var b = ref bodies[i];
             b.Kind = kind; b.Pos = mapRoot; b.Radius = radius; b.Height = height; b.Target = level; b.Seen = markClock;
@@ -80,7 +90,70 @@ namespace SE.Runtime.Effects
         {
             bodyIndex.Remove(bodies[i].Key);
             int last = --bodyCount;
-            if (i != last) { bodies[i] = bodies[last]; bodyIndex[bodies[i].Key] = i; }
+            if (i != last)
+            {
+                bodies[i] = bodies[last]; bodyIndex[bodies[i].Key] = i;
+                for (int k = 0; k < SubMax; k++) bodyAnim[i * SubMax + k] = bodyAnim[last * SubMax + k];
+            }
+        }
+
+        /// <summary>Sub-flame k of a body (of <see cref="SubFlames"/>): its root's offset from the body's (world units), its
+        /// radius, its height at full heat and its seed.</summary>
+        static void SubFlame(in FireBody b, int k, out float3 off, out float r, out float h, out float seed)
+        {
+            off = default; r = b.Radius; h = b.Height; seed = b.Seed;
+            if ((b.Kind == BodyGround || b.Kind == BodySmoulder) && b.Radius > b.Height * .8f)
+            {
+                // a wide low body (burning grass and litter, a smoulder bed): three narrower, taller tongues spread across it, so
+                // it reads as a ragged band of flames rather than one flat blob
+                int j = k - 1;
+                float a0 = b.Seed * 2.3f;
+                off = new float3(math.cos(a0), 0, math.sin(a0)) * (j * b.Radius * .62f);
+                h = math.max(b.Height * 1.5f, b.Radius * .9f) * (.75f + .5f * math.frac(b.Seed * (3.1f + j)));
+                r = b.Radius * .42f; seed = b.Seed + j * 13.1f;
+                return;
+            }
+            if (k == 1)
+            {
+                // a crown or a big seat: a second, narrower and taller column off its axis, so no two outlines match
+                float a = b.Seed * 2.1f;
+                off = new float3(math.cos(a), 0, math.sin(a)) * (b.Radius * .35f);
+                h = b.Height * 1.2f; r = b.Radius * .55f; seed = b.Seed + 31.7f;
+            }
+        }
+
+        /// <summary>How many flames a body is drawn as.</summary>
+        static int SubFlames(in FireBody b)
+        {
+            if ((b.Kind == BodyGround || b.Kind == BodySmoulder) && b.Radius > b.Height * .8f) return 3;
+            return b.Kind == BodyCrown || b.Kind == BodySeat && b.Radius > .12f ? 2 : 1;
+        }
+
+        /// <summary>The fire-puffing law at the game's scale: a flame drawn r units in radius is 2r x 12 m wide and puffs at
+        /// 1.5 / sqrt(D) Hz (Xia et al.; a burning tree ~.55 Hz, a building seat ~1 Hz).</summary>
+        static float PuffRate(float r) => 1.5f / math.sqrt(math.max(2f * r * 12f, .3f));
+
+        /// <summary>The flames' motion, a frame at a time on the effects clock: each sub-flame's phase advances at its puff rate
+        /// and its field rises at what the eye sees of a real flame, .6 x its height per puff (McCaffrey: a structure crosses the
+        /// top 60 % of the flame in one period, a third of the gas speed; SE/FireBody's field cell is .6 of the flame's height,
+        /// so the rise is counted in cells, one a puff). Integrated, not t x rate, so a flame that grows as it catches, or dies
+        /// back, never jumps its field.</summary>
+        void AdvanceBodies(float dt)
+        {
+            if (dt <= 0f) return;
+            for (int i = 0; i < bodyCount; i++)
+            {
+                ref var b = ref bodies[i];
+                int n = SubFlames(b);
+                for (int k = 0; k < n; k++)
+                {
+                    SubFlame(b, k, out _, out float r, out _, out _);
+                    float f = PuffRate(r);
+                    ref var a = ref bodyAnim[i * SubMax + k];
+                    a.x += f * dt;
+                    a.y += f * dt;
+                }
+            }
         }
 
         /// <summary>The heat follows the fuel slowly (up over ~2 s, down over ~8 s once nothing renews it); the tips smoke.</summary>
@@ -140,6 +213,7 @@ namespace SE.Runtime.Effects
                 {
                     bodyMaterial = new Material(sh) { name = "SE fire bodies" };
                     bodyBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, MaxBodyShells, Marshal.SizeOf<FireBodyGpu>());
+                    bodyMesh = BodyMesh();
                 }
             }
             if (bodyMaterial == null || !EnsureTongues()) return;
@@ -159,33 +233,39 @@ namespace SE.Runtime.Effects
                 if (cx * cx + cz * cz > cullR2) continue;
                 var root = MapSpace.W(b.Pos);
                 if (wrapNow && periodNow > 0f) root.x += periodNow * math.round((camXNow - root.x) / periodNow);
-                // a wide low body (burning grass and litter, a smoulder bed): three narrower, taller tongues spread across it, so
-                // it reads as a ragged band of flames rather than one flat blob
-                if ((b.Kind == BodyGround || b.Kind == BodySmoulder) && b.Radius > b.Height * .8f && n < MaxBodyShells - 4)
+                int subs = SubFlames(b);
+                if (n + subs > MaxBodyShells) break;
+                for (int k = 0; k < subs; k++)
                 {
-                    float a0 = b.Seed * 2.3f;
-                    var ax = new float3(math.cos(a0), 0, math.sin(a0));
-                    for (int k = -1; k <= 1; k++)
-                    {
-                        float hk = .75f + .5f * math.frac(b.Seed * (3.1f + k));
-                        bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root + ax * (k * b.Radius * .62f), math.max(b.Height * 1.5f, b.Radius * .9f) * hk), Params = new float4(b.Radius * .42f, b.Heat, b.Seed + k * 13.1f, b.Kind) };
-                    }
-                    continue;
-                }
-                bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root, b.Height), Params = new float4(b.Radius, b.Heat, b.Seed, b.Kind) };
-                // a crown or a big seat: a second, narrower and taller column off its axis, so no two outlines match
-                if (b.Kind == BodyCrown || b.Kind == BodySeat && b.Radius > .12f)
-                {
-                    float a = b.Seed * 2.1f;
-                    var off = new float3(math.cos(a), 0, math.sin(a)) * (b.Radius * .35f);
-                    bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root + off, b.Height * 1.2f), Params = new float4(b.Radius * .55f, b.Heat, b.Seed + 31.7f, b.Kind) };
+                    SubFlame(b, k, out var off, out float r, out float h, out float seed);
+                    var a = bodyAnim[i * SubMax + k];
+                    bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root + off, h), Params = new float4(r, b.Heat, seed, b.Kind), Anim = new float4(a.x, a.y, PuffRate(r), 0) };
                 }
             }
             if (n == 0) return;
             bodyBuffer.SetData(bodyGpu, 0, 0, n);
-            bodyBlock.SetBuffer(FireTonguesId, bodyBuffer);
+            bodyBlock.SetBuffer(FireBodiesId, bodyBuffer);
             bodyBlock.SetFloat(FxTimeId, fxClock);
-            Graphics.RenderMeshPrimitives(new RenderParams(bodyMaterial) { worldBounds = bounds, matProps = bodyBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, tongueMesh, 0, n);
+            Graphics.RenderMeshPrimitives(new RenderParams(bodyMaterial) { worldBounds = bounds, matProps = bodyBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, bodyMesh, 0, n);
+        }
+
+        /// <summary>The body's bounding hull: the tongue lathe (14 sides, 12 rings) closed at its root by a cap whose centre is
+        /// flagged uv.y = -1, so every ray into the volume enters through exactly one front face, from any side.</summary>
+        static Mesh BodyMesh()
+        {
+            var m = TongueMesh();
+            var verts = new System.Collections.Generic.List<Vector3>(m.vertices);
+            var uvs = new System.Collections.Generic.List<Vector2>(m.uv);
+            var tris = new System.Collections.Generic.List<int>(m.triangles);
+            const int sides = 14;
+            int c = verts.Count;
+            verts.Add(Vector3.zero); uvs.Add(new Vector2(0f, -1f));
+            // the root ring is the lathe's first (v = 0): fan it to the centre, facing down
+            for (int s = 0; s < sides; s++) { tris.Add(c); tris.Add(s); tris.Add(s + 1); }
+            m.name = "SE fire body hull";
+            m.SetVertices(verts); m.SetUVs(0, uvs); m.SetTriangles(tris, 0);
+            m.bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f);
+            return m;
         }
 
         /// <summary>Building and hull bodies' light into the fire light map (a burning hex lights it itself), pulsing with them.</summary>
@@ -264,6 +344,7 @@ namespace SE.Runtime.Effects
         {
             bodyBuffer?.Release(); bodyBuffer = null;
             if (bodyMaterial != null) Object.Destroy(bodyMaterial);
+            if (bodyMesh != null) Object.Destroy(bodyMesh);
         }
     }
 }
