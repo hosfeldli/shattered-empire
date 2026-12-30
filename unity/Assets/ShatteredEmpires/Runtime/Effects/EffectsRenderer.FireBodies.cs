@@ -24,17 +24,22 @@ namespace SE.Runtime.Effects
         const int MaxBodies = 480, MaxBodyShells = 1400;
 
         /// <summary>Kinds: 0 ground (low, wide: grass and litter, the front's band), 1 crown (a tree burning, from its foot up
-        /// through its crown), 2 building seat, 3 smoulder, 4 hull (a burning vehicle or wreck).</summary>
-        public const int BodyGround = 0, BodyCrown = 1, BodySeat = 2, BodySmoulder = 3, BodyHull = 4;
+        /// through its crown), 2 building seat, 3 smoulder, 4 hull (a burning vehicle or wreck), 5 sheet (a flame stuck to a
+        /// facade over a window or along a roof edge, <see cref="KeepSheet"/>), 6 front (a segment of a fire line,
+        /// <see cref="KeepFront"/>).</summary>
+        public const int BodyGround = 0, BodyCrown = 1, BodySeat = 2, BodySmoulder = 3, BodyHull = 4, BodySheet = 5, BodyFront = 6;
 
-        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; }
+        /// <summary>A sheet or front: Axis the unit direction it runs along (map xz), Length its half-length along it; Radius
+        /// is then its half-depth across. Plain bodies have Length 0 (round).</summary>
+        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; }
 
         [StructLayout(LayoutKind.Sequential)]
         struct FireBodyGpu
         {
             public float4 BaseH;    // xyz root (Unity world), w height at full heat
-            public float4 Params;   // x radius, y heat 0..1, z seed, w kind
-            public float4 Anim;     // x the field's rise so far (its cells, .6 of the flame's height each), y its phase (puffs so far), z the puff rate (Hz), w spare
+            public float4 Params;   // x radius (across), y heat 0..1, z seed, w kind
+            public float4 Anim;     // x the field's rise so far (its cells, .6 of the flame's height each), y its phase (puffs so far), z the puff rate (Hz), w the field's cells a world unit across
+            public float4 Shape;    // xy the axis (Unity xz), z the half-length along it (0: round), w flags (1 the field is anchored in the world, so neighbouring fronts run on as one; 2 the top leans out along the facade's normal)
         }
 
         /// <summary>The most flames one body is drawn as (its sub-flames, <see cref="SubFlame"/>).</summary>
@@ -61,17 +66,54 @@ namespace SE.Runtime.Effects
         /// radius and height of the flame at full heat, level the fuel's heat 0..1.</summary>
         void KeepFlame(int key, int kind, float3 mapRoot, float radius, float height, float level)
         {
+            int i = KeepBody(key, kind, mapRoot, radius, height, level);
+            if (i >= 0) { bodies[i].Axis = default; bodies[i].Length = 0f; }
+        }
+
+        /// <summary>Flame sheets and fronts are drawn (-perf-off firesheet: callers keep their plain bodies).</summary>
+        bool SheetsOn => BodiesOn && !PerfFlags.OffFireSheet;
+
+        /// <summary>Keep a flame SHEET burning this tick (map units): a flame stuck to a facade, over a window head or along a
+        /// roof edge. mapRoot the middle of its foot on the wall (the upper half of a window's opening, or the roof edge), normal
+        /// the facade's outward normal (horizontal), width its full width along the wall, height its full height (a window's tip
+        /// .1-.25 above its head), level 0..1. It hugs the wall (within ~.04 units, the half in the wall hidden by the depth
+        /// test), leans out a little at the top and pulses at its width's rate (a 1.5 m window ~1.2 Hz). No-op with
+        /// -perf-off firesheet (check <see cref="SheetsOn"/> and keep a plain body instead).</summary>
+        void KeepSheet(int key, float3 mapRoot, float3 normal, float width, float height, float level)
+        {
+            if (!SheetsOn) return;
+            var n = math.normalizesafe(new float2(normal.x, normal.z), new float2(0, 1));
+            const float depth = .035f;
+            int i = KeepBody(key, BodySheet, mapRoot + new float3(n.x, 0, n.y) * (depth * .5f), depth, height, level);
+            if (i >= 0) { bodies[i].Axis = new float2(-n.y, n.x); bodies[i].Length = math.max(width * .5f, depth); }
+        }
+
+        /// <summary>Keep a segment of a fire FRONT burning this tick (map units): mapRoot the middle of the segment on the
+        /// ground, tangent the direction the front runs (horizontal), radius its half-length along it (widen ~1.2x so
+        /// neighbours overlap), height its flame height, level 0..1. A low band, deep about a third of its length; its flame
+        /// field is anchored in the world, so neighbouring segments continue one fire line. No-op with -perf-off firesheet.</summary>
+        void KeepFront(int key, float3 mapRoot, float3 tangent, float radius, float height, float level)
+        {
+            if (!SheetsOn) return;
+            var t = math.normalizesafe(new float2(tangent.x, tangent.z), new float2(1, 0));
+            int i = KeepBody(key, BodyFront, mapRoot, math.clamp(radius * .35f, .05f, .35f), height, level);
+            if (i >= 0) { bodies[i].Axis = t; bodies[i].Length = math.max(radius, .05f); }
+        }
+
+        /// <summary>The body under key, made if new (and near the view): its index, or -1.</summary>
+        int KeepBody(int key, int kind, float3 mapRoot, float radius, float height, float level)
+        {
             if (!bodyIndex.TryGetValue(key, out int i))
             {
                 // a new flame only near the view (a body is drawn and smokes only there; one off-view comes back up in ~2 s
                 // when the view reaches it): a burning city far off costs nothing
                 float vx = mapRoot.x - ViewFocus.x, vz = mapRoot.z - ViewFocus.z;
                 if (viewPeriod > 0f) vx -= viewPeriod * math.round(vx / viewPeriod);
-                if (vx * vx + vz * vz > ViewDistance * ViewDistance * 2.2f + 4f) return;
+                if (vx * vx + vz * vz > ViewDistance * ViewDistance * 2.2f + 4f) return -1;
                 if (bodyCount == MaxBodies)
                 {
                     // the coolest gives way: found once a tick (TickBodies), not per call
-                    if (bodyLow < 0 || bodyLow >= bodyCount || bodyLowValue >= level) return;
+                    if (bodyLow < 0 || bodyLow >= bodyCount || bodyLowValue >= level) return -1;
                     int low = bodyLow;
                     bodyLow = -1;
                     RemoveBody(low);
@@ -84,6 +126,7 @@ namespace SE.Runtime.Effects
             }
             ref var b = ref bodies[i];
             b.Kind = kind; b.Pos = mapRoot; b.Radius = radius; b.Height = height; b.Target = level; b.Seen = markClock;
+            return i;
         }
 
         void RemoveBody(int i)
@@ -125,6 +168,7 @@ namespace SE.Runtime.Effects
         /// <summary>How many flames a body is drawn as.</summary>
         static int SubFlames(in FireBody b)
         {
+            if (b.Kind == BodySheet || b.Kind == BodyFront) return 1;
             if ((b.Kind == BodyGround || b.Kind == BodySmoulder) && b.Radius > b.Height * .8f) return 3;
             return b.Kind == BodyCrown || b.Kind == BodySeat && b.Radius > .12f ? 2 : 1;
         }
@@ -132,6 +176,13 @@ namespace SE.Runtime.Effects
         /// <summary>The fire-puffing law at the game's scale: a flame drawn r units in radius is 2r x 12 m wide and puffs at
         /// 1.5 / sqrt(D) Hz (Xia et al.; a burning tree ~.55 Hz, a building seat ~1 Hz).</summary>
         static float PuffRate(float r) => 1.5f / math.sqrt(math.max(2f * r * 12f, .3f));
+
+        /// <summary>A sub-flame's puff rate: from its width; a sheet's from its width along the wall; every front at one rate
+        /// (a fire line's flamelets, ~1-3 m, puff at about .8 Hz).</summary>
+        static float SubPuff(in FireBody b, float r, float h) => b.Kind == BodyFront ? FrontPuff : b.Kind == BodySheet ? PuffRate(b.Length) : PuffRate(r);
+
+        const float FrontPuff = .8f, FrontCells = 8f;
+        float frontAnim;
 
         /// <summary>The flames' motion, a frame at a time on the effects clock: each sub-flame's phase advances at its puff rate
         /// and its field rises at what the eye sees of a real flame, .6 x its height per puff (McCaffrey: a structure crosses the
@@ -141,14 +192,16 @@ namespace SE.Runtime.Effects
         void AdvanceBodies(float dt)
         {
             if (dt <= 0f) return;
+            // every front shares one clock, so where neighbouring segments overlap their fields match
+            frontAnim += FrontPuff * dt;
             for (int i = 0; i < bodyCount; i++)
             {
                 ref var b = ref bodies[i];
                 int n = SubFlames(b);
                 for (int k = 0; k < n; k++)
                 {
-                    SubFlame(b, k, out _, out float r, out _, out _);
-                    float f = PuffRate(r);
+                    SubFlame(b, k, out _, out float r, out float h, out _);
+                    float f = SubPuff(b, r, h);
                     ref var a = ref bodyAnim[i * SubMax + k];
                     a.x += f * dt;
                     a.y += f * dt;
@@ -187,16 +240,18 @@ namespace SE.Runtime.Effects
         {
             if (b.Kind == BodyHull || b.Heat < .1f || ViewDistance > 70f) return;
             // about three times the flame's volume in smoke: a burning crown or building pours it out
-            float rate = b.Kind == BodyCrown ? .8f : b.Kind == BodySeat ? .8f : b.Kind == BodySmoulder ? .35f : .35f;
+            float rate = b.Kind == BodyCrown || b.Kind == BodySeat || b.Kind == BodySheet ? .8f : .35f;
             if (bodySmokeBudget < 1f || R() > rate * b.Heat * dt * math.max(.4f, Intensity)) return;
             float dx = b.Pos.x - ViewFocus.x, dz = b.Pos.z - ViewFocus.z;
             if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
             if (dx * dx + dz * dz > ViewDistance * ViewDistance * 1.4f) return;
             bodySmokeBudget -= 1f;
-            bool dark = b.Kind == BodyCrown || b.Kind == BodySeat;
+            bool dark = b.Kind == BodyCrown || b.Kind == BodySeat || b.Kind == BodySheet;
             float g = dark ? .07f + R() * .05f : .38f + R() * .08f;
             float s = math.max(b.Radius, .12f) * (dark ? 1.3f : .9f);
             var top = b.Pos + new float3((R() - .5f) * b.Radius, b.Height * (.8f + .2f * b.Heat), (R() - .5f) * b.Radius);
+            // a sheet or a front smokes all along its length
+            if (b.Length > 0f) top += new float3(b.Axis.x, 0, b.Axis.y) * ((R() - .5f) * 2f * b.Length);
             // a column, not a blanket: it climbs off the tips (hot smoke rises fast), spreads only a little, cools grey
             FireSmoke6(top, Wind * .1f + new float3(0, .3f + .15f * R(), 0), s, s * 1.5f, 5f + R() * 2.5f,
                 new float3(g, g * .97f, g * .95f), new float3(.3f, .3f, .3f), (dark ? .32f : .18f) * (1f - .5f * FireFar), .45f, .05f, dark ? .2f * b.Heat : .05f, b.Pos.y);
@@ -238,8 +293,17 @@ namespace SE.Runtime.Effects
                 for (int k = 0; k < subs; k++)
                 {
                     SubFlame(b, k, out var off, out float r, out float h, out float seed);
-                    var a = bodyAnim[i * SubMax + k];
-                    bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root + off, h), Params = new float4(r, b.Heat, seed, b.Kind), Anim = new float4(a.x, a.y, PuffRate(r), 0) };
+                    var a = b.Kind == BodyFront ? new float2(frontAnim) : bodyAnim[i * SubMax + k];
+                    // a sheet or a front runs along its axis (Unity xz); its field: a front's anchored in the world, so neighbours
+                    // continue one line, a sheet's tongues about a third of its height wide
+                    float4 shape = default; float cells = 1.6f / math.max(r, .06f);
+                    if (b.Length > 0f)
+                    {
+                        var ax = MapSpace.W(new float3(b.Axis.x, 0, b.Axis.y));
+                        shape = new float4(ax.x, ax.z, b.Length, b.Kind == BodyFront ? 1 : 2);
+                        cells = b.Kind == BodyFront ? FrontCells : 1.6f / math.max(h * .35f, .04f);
+                    }
+                    bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root + off, h), Params = new float4(r, b.Heat, seed, b.Kind), Anim = new float4(a.x, a.y, SubPuff(b, r, h), cells), Shape = shape };
                 }
             }
             if (n == 0) return;
@@ -274,8 +338,8 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < bodyCount; i++)
             {
                 var b = bodies[i];
-                if (b.Heat < .05f || (b.Kind != BodySeat && b.Kind != BodyHull && b.Kind != BodyCrown)) continue;
-                float s = b.Radius * 2f;
+                if (b.Heat < .05f || (b.Kind != BodySeat && b.Kind != BodyHull && b.Kind != BodyCrown && b.Kind != BodySheet)) continue;
+                float s = math.max(b.Radius, b.Length) * 2f;
                 // a burning tree lights the trunks and the ash round it (the lead: "fire lights its surroundings ... strong at
                 // night"); weaker than a seat, the light map's knee keeps a whole stand from summing to white
                 float k = b.Kind == BodyCrown ? .45f : 1f;

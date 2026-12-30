@@ -33,7 +33,10 @@ Shader "SE/FireBody"
         // baseH: xyz root (world), w height at full heat; params: x radius, y heat, z seed, w kind; anim: x how far the field
         // has risen (in its own cells, .6 of the flame's height each), y the phase in puffs, z the puff rate (Hz) - integrated
         // on the CPU (AdvanceBodies), so a flame that grows or dies back never jumps its field
-        struct SEFireBody { float4 baseH; float4 params; float4 anim; };
+        // anim.w: the field's cells a world unit across; shape: xy the axis a sheet or front runs along (world xz), z its
+        // half-length along it (0: a round body), w flags (1 the field anchored in the world: fronts; 2 the top leans out
+        // from the wall: facade sheets)
+        struct SEFireBody { float4 baseH; float4 params; float4 anim; float4 shape; };
         StructuredBuffer<SEFireBody> _SE_FireBodies;
         float _SE_FxTime;
         float4 _SE_FxWind;
@@ -57,7 +60,8 @@ Shader "SE/FireBody"
             float4 data : TEXCOORD2;    // x height fraction, y heat (with the pulse), z the pulse rate (Hz), w kind
             float4 data2 : TEXCOORD3;   // x root height (world y), y flame height, z how far the field has risen (its cells), w fog
             float4 data3 : TEXCOORD4;   // x, y root xz, z the flame's radius, w the phase (puffs)
-            float4 data4 : TEXCOORD5;   // xy the lean (world units of shift at the full height), z seed, w the radius at full heat
+            float4 data4 : TEXCOORD5;   // xy the lean (world units of shift at the full height), z seed, w the field's cells a unit across
+            float4 data5 : TEXCOORD6;   // xy the axis (world xz), z the drawn half-length along it, w flags
         };
 
         // The flame is a VOLUME, not a shell: an ellipsoid (centre a third up the flame, so it is widest low and narrows to
@@ -84,10 +88,15 @@ Shader "SE/FireBody"
             // the root cap's centre (uv.y -1) closes the hull
             bool cap = a.uv.y < 0;
             float v = cap ? 0 : a.uv.y;
-            float r = cap ? 0 : R * FBProfile(v) * (.75 + .25 * heat);
+            float grow = .75 + .25 * heat;
+            float r = cap ? 0 : R * FBProfile(v) * grow;
             float th = a.uv.x * 6.2832 + frac(seed * .293) * 6.2832;
             float c = cos(th), s = sin(th);
-            float3 wp = ft.baseH.xyz + float3(c * r, v * H, s * r);
+            // a sheet or a front is the same volume stretched along its axis
+            float2 ax = ft.shape.z > 0 ? ft.shape.xy : float2(1, 0);
+            float Rt = ft.shape.z > 0 ? ft.shape.z * grow : R * grow;
+            float3 A = float3(ax.x, 0, ax.y), N = float3(-ax.y, 0, ax.x);
+            float3 wp = ft.baseH.xyz + A * (c * r * Rt / (R * grow)) + N * (s * r) + float3(0, v * H, 0);
             // the wind leans the column's upper part; a slow roll of the large octave bends it
             float3 wind = float3(_SE_FxWind.x, 0, _SE_FxWind.z);
             float wl = length(wind);
@@ -97,6 +106,8 @@ Shader "SE/FireBody"
             float3 q = ft.baseH.xyz * 1.1 + float3(0, -phi * .3, 0);
             float3 roll = float3(FBN(q) - .5, 0, FBN(q + 19.3) - .5);
             float3 lean = (wind * .22 + roll * .35) * H;
+            // a facade sheet's top leans out from the wall (its outward normal is the axis turned left)
+            if (ft.shape.w > 1.5) lean += N * (.18 * H);
             wp += lean * v;
             o.positionWS = wp;
             o.normalWS = float3(c, .2 * v, s);
@@ -104,7 +115,8 @@ Shader "SE/FireBody"
             o.data = float4(v, heat * (.85 + .15 * pulse), ft.anim.z, kind);
             o.data2 = float4(ft.baseH.y, H, ft.anim.x, ComputeFogFactor(o.positionCS.z));
             o.data3 = float4(ft.baseH.x, ft.baseH.z, R * (.75 + .25 * heat), phi);
-            o.data4 = float4(lean.x, lean.z, seed, R);
+            o.data4 = float4(lean.x, lean.z, seed, ft.anim.w > 0 ? ft.anim.w : 1.6 / max(R, .06));
+            o.data5 = float4(ax, Rt, ft.shape.w);
             return o;
         }
 
@@ -117,7 +129,11 @@ Shader "SE/FireBody"
             float2 L = i.data4.xy / H;
             float3 o = ro - c, d = rd;
             o.xz -= L * (ro.y - i.data2.x); d.xz -= L * rd.y;
-            float3 s = float3(1 / R, 1 / (H * FB_RY), 1 / R);
+            // into the body's own axes (along, up, across), then the radii to 1
+            float2 ax = i.data5.xy;
+            o = float3(dot(o.xz, ax), o.y, o.z * ax.x - o.x * ax.y);
+            d = float3(dot(d.xz, ax), d.y, d.z * ax.x - d.x * ax.y);
+            float3 s = float3(1 / max(i.data5.z, .005), 1 / (H * FB_RY), 1 / R);
             o *= s; d *= s;
             float a = dot(d, d), b = dot(o, d), cc = dot(o, o) - 1;
             float disc = b * b - a * cc;
@@ -185,6 +201,9 @@ Shader "SE/FireBody"
             // (.6 x its height a puff, every octave at that one speed). It is two layers of the same field half a puff apart,
             // each re-seeded while its weight is nothing (Neyret's regenerated advection): the large outline re-forms once a
             // puff while the licks in it are carried up, never re-forming between frames
+            // a front's field is anchored in the world (one clock for all fronts), so neighbouring segments run on as one line
+            bool worldField = i.data5.w > .5 && i.data5.w < 1.5;
+            if (worldField) seed = 0;
             float phr = phi * FB_REGEN;
             float fa = frac(phr), wA = 1 - abs(2 * fa - 1), wB = 1 - wA;
             float sA = FBH(float3(floor(phr), seed, 1.7)) * 17, sB = FBH(float3(floor(phr + .5), seed, 4.1)) * 17 + 9;
@@ -199,8 +218,9 @@ Shader "SE/FireBody"
                 // width at full heat; up, one large cell to .6 of its height (the distance it rises in a puff), so a lick (the
                 // second octave, ~.3 of the height) moves about a fifth of its own length between 8 fps frames and stays the same
                 // lick. The rise (off) is counted in those cells, integrated on the CPU
-                float sc = 1.6 / max(i.data4.w, .06);
-                float3 pa = float3((p.x - i.data3.x) * sc, (p.y - root) / (.6 * H) - off, (p.z - i.data3.y) * sc);
+                float sc = i.data4.w;
+                float2 fxz = worldField ? p.xz : p.xz - i.data3.xy;
+                float3 pa = float3(fxz.x * sc, (p.y - root) / (.6 * H) - off, fxz.y * sc);
                 float nA = FBField(pa + float3(sA, sA * .73, sA * 1.31), near);
                 float nB = FBField(pa + float3(sB, sB * .73, sB * 1.31), near);
                 // the two layers' blend renormalised, so the contrast holds through the cross-fade
@@ -224,7 +244,7 @@ Shader "SE/FireBody"
             col = lerp(col, float3(1.0, .76, .38), saturate(heat * 4 - 3.5) * saturate(1 - abs(hgt - .18) * 3.5));
             float emis = (.55 + 1.6 * saturate(heat * 1.6 - .3)) * (_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
             // pockets cooling at the top run straight into dark smoke (a crown or a building; a smoulder hardly smokes)
-            float smoky = kind > .5 && kind < 2.5 ? 1 : .25;
+            float smoky = kind > .5 && kind < 2.5 || abs(kind - 5) < .5 ? 1 : .25;
             float soot = smoky * smoothstep(-.35, -.02, d) * (1 - cov) * smoothstep(.45, .9, hgt) * thick;
             float alpha = cov * (.35 + .45 * saturate(d * 2.5)) + soot * .3;
             float3 rgb = MixFog(col * emis, i.data2.w) * cov;
