@@ -102,7 +102,9 @@ Shader "SE/Foliage"
             if (_SE_BurnFront.z < .5 || charA <= .02h) return -1;
             half n = (half)(SE_FireLookNoise(wp * 38.0) * .65 + SE_FireLookNoise(wp * 97.0 + 5.3) * .35);
             half field = n * .7h + saturate(h) * .3h;   // the lower crown goes first
-            half progress = saturate(charA * 1.25h - .12h) * .74h;   // a burnt-out crown keeps a ragged black third (no bare poles)
+            // fb/firelook step 4: the crown keeps its leaves while its flame burns (EffectsRenderer.FrontBodies: char .1-.8);
+            // they fall away only as the flame dies, and a burnt-out crown keeps a ragged black third (no bare poles)
+            half progress = saturate((charA - .62h) * 2.7h) * .74h;
             half d = progress - field;
             rim = 1.0h - smoothstep(0.0h, .045h, -d);
             return d;
@@ -516,7 +518,7 @@ Shader "SE/Foliage"
                     half rustK = smoothstep(.55h, .75h, (half)SE_CloudNoise(i.positionWS.xz * .7 + 3.1)) * (leaf ? 1.0h : 0.0h);
                     half3 charc = lerp(lumC * half3(.55h, .52h, .5h) + half3(.022h, .02h, .018h), half3(.09h, .035h, .012h) + lumC * half3(.4h, .25h, .15h), rustK);
                     charc += saturate(n.y) * half3(.018h, .018h, .017h);   // ash on the lit, upper side
-                    albedo = lerp(albedo, charc, saturate(ch * 1.6h - .45h));
+                    albedo = lerp(albedo, charc, saturate(ch * 2.0h - .6h));   // fb/firelook: brown first, black as the flame burns down
                     half flick = .5h + .5h * (half)sin(_Time.y * 7.0 + i.positionWS.x * 13.0 + i.positionWS.z * 9.0);
                     float3 sp = i.positionWS * 31.0;
                     half field = (half)(sin(sp.x + sin(sp.z * .83) * 2.1) * sin(sp.y * 1.17 + sin(sp.x * .71) * 2.3) * sin(sp.z * .93 + sp.y * .41));

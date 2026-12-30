@@ -58,6 +58,7 @@ namespace SE.Runtime.Effects
         // set changes; no allocation after the arrays grow.
         int[] fireTile = new int[64];
         byte[] fireEdges = new byte[64];
+        byte[] fireFuel = new byte[64];   // fb/firelook: which of those edges face standing trees (the front runs on; the rest die down)
         float2[] fireOut = new float2[64];
         readonly Dictionary<int, int> fireIndex = new Dictionary<int, int>(256);
         HexGrid fireGrid;
@@ -79,7 +80,7 @@ namespace SE.Runtime.Effects
                 int n = firePos.Length;
                 while (n < burning.Length) n *= 2;
                 firePos = new float3[n]; fireLevel = new float[n];
-                fireTile = new int[n]; fireEdges = new byte[n]; fireOut = new float2[n];
+                fireTile = new int[n]; fireEdges = new byte[n]; fireOut = new float2[n]; fireFuel = new byte[n];
             }
             foreach (var b in burning)
             {
@@ -100,7 +101,7 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < fireCount; i++) fireIndex[fireTile[i]] = i;
             for (int i = 0; i < fireCount; i++)
             {
-                int t = fireTile[i], edges = 0;
+                int t = fireTile[i], edges = 0, fuel = 0;
                 float ox = 0f, oz = 0f;
                 for (int d = 0; d < 6; d++)
                 {
@@ -109,9 +110,11 @@ namespace SE.Runtime.Effects
                     // ground that burnt a moment ago is behind the fire, not ahead of it
                     if (smoulderLevel != null && n < smoulderLevel.Length && smoulderLevel[n] > 0f) continue;
                     edges |= 1 << d;
+                    // fb/firelook: does the fire have trees to take there?
+                    if (TreesNear == null || TreesNear(grid.CenterX(n), grid.CenterZ(n), .7f, treeBuf) > 0) fuel |= 1 << d;
                     ox += grid.DxWrap(grid.CenterX(t), grid.CenterX(n)); oz += grid.CenterZ(n) - grid.CenterZ(t);
                 }
-                fireEdges[i] = (byte)edges;
+                fireEdges[i] = (byte)edges; fireFuel[i] = (byte)fuel;
                 float l = math.sqrt(ox * ox + oz * oz);
                 fireOut[i] = l > 1e-3f ? new float2(ox / l, oz / l) : float2.zero;
             }

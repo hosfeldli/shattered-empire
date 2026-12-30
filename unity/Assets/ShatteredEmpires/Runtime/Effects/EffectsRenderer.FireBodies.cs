@@ -467,6 +467,7 @@ namespace SE.Runtime.Effects
                     .5f, (front ? .55f : .3f) * (.6f + .4f * level) * (1f + .4f * far), math.saturate(level * k0 + .15f));
                 return 1;
             }
+            if (SheetsOn) return FrontBodies(i, p, level, close);
             int trees = TreesNear != null ? TreesNear(p.x, p.z, .8f, treeBuf) : 0;
             if (trees > 0)
             {
@@ -486,6 +487,96 @@ namespace SE.Runtime.Effects
                 at.y = GroundOr(at);
                 KeepFlame(tile * 8 + 7, BodyGround, at, .42f, (.12f + .12f * level) * (front ? 1.1f : .7f), math.saturate(level * k0 + .1f));
             }
+            return ForestSparks(p, level, close);
+        }
+
+        /// <summary>fb/firelook: how charred a hex's standing trees are (GroundField.CharAt): its crowns burn through a window
+        /// of it and die as it fills.</summary>
+        public System.Func<int, float> HexChar;
+
+        static float Hash01(int k) => math.frac(math.sin(k * 12.9898f + 4.1414f) * 43758.5453f);
+
+        /// <summary>
+        /// fb/firelook step 4 (the coordinator: "one ragged, continuous burning edge ... black behind, green ahead, uneven
+        /// heights, some gaps and a few flare-ups; behind it only smoulder, glowing trunks and smoke"). A burning hex near the
+        /// view as the fire's structure rather than a flame per tree:
+        ///   * the burning EDGE: every edge of the hex that faces ground still to burn carries two front segments
+        ///     (<see cref="KeepFront"/>, the field anchored in the world so the neighbours' run on as one band) just inside the
+        ///     edge, each its own height, now and then a gap, a few of them flaring up, all surging slowly; an edge with no
+        ///     trees ahead of it burns low and dies down (the fire has nowhere to go);
+        ///   * the CROWNS in the hex burn through a window of its char (<see cref="HexChar"/>), the trees nearest the edge it
+        ///     came in by first, each seated in its crown; once a crown's window is past its flame dies (its leaves then fall
+        ///     away, Foliage.shader);
+        ///   * behind the edge (no edge left, or every crown burnt out): only a smoulder here and there, the trunks' embers and
+        ///     the hex's smoke.
+        /// Keys: tile * 8 + 0..5 the crowns, + 6 the smoulder; the front segments their own range (<see cref="FrontKey"/>).
+        /// </summary>
+        int FrontBodies(int i, float3 p, float level, bool close)
+        {
+            int tile = fireTile[i], edges = fireEdges[i], fuel = fireFuel[i];
+            float c = HexChar != null ? HexChar(tile) : .3f;
+            int spent = 1;
+            if (edges != 0 && fireGrid != null)
+            {
+                float cx = fireGrid.CenterX(tile), cz = fireGrid.CenterZ(tile);
+                for (int d = 0; d < 6; d++)
+                {
+                    if ((edges & (1 << d)) == 0) continue;
+                    int nb = fireGrid.Neighbor(tile, d);
+                    if (nb < 0) continue;
+                    float2 dir = math.normalizesafe(new float2(fireGrid.DxWrap(cx, fireGrid.CenterX(nb)), fireGrid.CenterZ(nb) - cz));
+                    float2 tan = new float2(-dir.y, dir.x);
+                    bool ahead = (fuel & (1 << d)) != 0;
+                    for (int s = 0; s < 2; s++)
+                    {
+                        int key = FrontKey(tile, d, s);
+                        float h0 = Hash01(key), h1 = Hash01(key + 7919), h2 = Hash01(key + 104729);
+                        if (h0 < .1f) continue;   // a gap in the line
+                        // just inside the edge (its middle .866 out), wandering in and out a little
+                        float2 at2 = new float2(p.x, p.z) + dir * (.74f + .16f * h1) + tan * ((s - .5f) * .5f + (h2 - .5f) * .08f);
+                        var at = new float3(at2.x, 0, at2.y);
+                        at.y = GroundOr(at);
+                        // a slow surge (10-25 s) of its own, and a few flare-ups
+                        float surge = .5f + .5f * math.sin(markClock * (.25f + .35f * h1) + h0 * 40f);
+                        float flare = h0 > .88f ? 1.9f : 1f;
+                        float h = (ahead ? .16f + .2f * h2 : .06f + .05f * h2) * (.65f + .7f * surge) * flare * (.6f + .4f * level);
+                        float lv = math.saturate((ahead ? .3f + .7f * level : .2f + .25f * level) * (.75f + .25f * surge));
+                        KeepFront(key, at, new float3(tan.x, 0, tan.y), .27f + .05f * h1, h, lv);
+                    }
+                    spent++;
+                }
+            }
+            // the crowns: each through its window of the hex's char, those nearest the edge the fire came in by catching first
+            int trees = TreesNear != null ? TreesNear(p.x, p.z, .9f, treeBuf) : 0;
+            bool any = false;
+            float2 back = -fireOut[i];   // toward the burnt side (the fire came from there)
+            for (int k = 0, slot = 0; k < trees && slot < 6; k++)
+            {
+                var t = treeBuf[k];
+                int tk = (int)(t.x * 73.1f) * 7919 + (int)(t.y * 91.7f);
+                float ht = Hash01(tk);
+                float proj = math.dot(new float2(t.x - p.x, t.y - p.z), back);   // +: nearer where it came from, caught earlier
+                float ct = c + .32f * math.clamp(proj, -1f, 1f) + (ht - .5f) * .2f;
+                float win = math.smoothstep(0f, .1f, ct) * (1f - math.smoothstep(.55f, .8f, ct));
+                if (ct < .85f) any = true;
+                if (win < .04f) continue;
+                float h = math.clamp(t.z, .15f, 1.6f), cr = math.clamp(t.w, .06f, .5f);
+                float gy = GroundAt != null ? GroundAt(t.x, t.y) : p.y;
+                // seated in the crown (a third of the way up the tree), reaching well above it
+                KeepFlame(tile * 8 + slot, BodyCrown, new float3(t.x, gy + h * .32f, t.y), math.clamp(cr * .8f, .07f, .36f), h * (.75f + .3f * ht), math.saturate((.35f + .65f * level) * win));
+                slot++;
+            }
+            // behind the edge: a smoulder here and there
+            if (edges == 0 || !any) SmoulderBody(tile, p, .55f + .45f * level);
+            return spent + ForestSparks(p, level, close) - 1;
+        }
+
+        /// <summary>Front segment keys: their own range, clear of the crown and smoulder keys (tile * 8 + k) and the others.</summary>
+        static int FrontKey(int tile, int d, int s) => unchecked((int)0x50000000 + tile * 12 + d * 2 + s);
+
+        /// <summary>Sparks and shimmer over a burning hex near the view; returns the particles spent (1 for the hex itself).</summary>
+        int ForestSparks(float3 p, float level, bool close)
+        {
             int spent = 1;
             if (close && R() < level * .5f)
             {

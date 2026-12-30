@@ -975,6 +975,7 @@ namespace SE.Runtime.App
             }
             fx.SetWildfire(session.Battlefield?.Burning, session.BattlefieldRevision, world.Grid);   // R1: the burning front (EffectsRenderer.Wildfire)
             fx.SetSmoulder(ground.SmoulderTiles, ground.SmoulderLevel, world.Grid);   // visfix: wisps and glints over ground that just burnt out
+            if (fx.HexChar == null) fx.HexChar = ground.CharAt;   // fb/firelook: the crown fires' window
             Mark(1, ref tq);
             var camMap = rts.MapPosition;
             if (world.Ready) SE.Runtime.Rendering.ViewPriority.Begin(rts.Cam, rts.Focus, rts.Distance, world.Grid.Period, world.Grid.Wrap, dt);   // R37/R41: build what the view will show first

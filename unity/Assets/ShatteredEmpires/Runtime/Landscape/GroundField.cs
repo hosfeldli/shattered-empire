@@ -26,7 +26,7 @@ namespace SE.Runtime.Landscape
         bool[] charListed = new bool[0];
         float charClock;
         /// <summary>Seconds a full blaze takes to char a hex's standing trees black (the server's fuel lasts ~60-150 s).</summary>
-        public const float CharSeconds = 30f;
+        public const float CharSeconds = 45f;   // fb/firelook: 30; a tree's crown fire now lasts its char window (EffectsRenderer.ForestBodies), as long as the front takes to reach the next hex
         /// <summary>visfix 2026-12-19: seconds a burnt-out hex smoulders, and its glow (in g) when the fire has just gone out.</summary>
         public const float SmoulderSeconds = 150f, SmoulderGlow = 0f;   // user 2026-12-19: smouldering ash glowed like lava; it is dark ash now (wisps and rare glints are particles)
         float[] smoulder = new float[0];
@@ -165,6 +165,10 @@ namespace SE.Runtime.Landscape
         /// <summary>fb/firelook: a weak smoulder value in g (below any blaze's third) that the terrain draws only as a few
         /// dim spots breathing in fresh ash (Terrain.shader burn front), never as the glowing sheet the user disliked.</summary>
         const float SmoulderSpots = .12f;
+
+        /// <summary>fb/firelook: how charred the hex's standing trees are, 0..1 (a of the fire texture): the crown fires burn
+        /// through its window and die as it fills.</summary>
+        public float CharAt(int tile) => tile >= 0 && tile < charT.Length ? charT[tile] : 0f;
 
         /// <summary>Is the hex burning (as last drawn)? For effects that react to the fire.</summary>
         public float BlazeAt(int tile) => tile >= 0 && tile < blaze.Length ? blaze[tile] : 0f;
