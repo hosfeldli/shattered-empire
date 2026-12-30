@@ -683,11 +683,12 @@ Shader "SE/Terrain"
                     // fresh: charcoal-black patches and grey-white ash drifts; cooling with age to a dull grey-brown, and in
                     // the scrub stage the first green shoots through it
                     half fresh = smoothstep(.62h, .92h, fireG.r);
-                    half drift = smoothstep(.63h, .80h, an);
+                    // fb/firelook: fewer, duller drifts (from the operational zoom the white drifts read as camouflage blotches)
+                    half drift = smoothstep(.68h, .86h, an) * lerp(1.0h, .45h, smoothstep(5.0h, 12.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp)));
                     half3 charcoal = half3(.026h, .023h, .021h) * lerp(.7h, 1.35h, fine);
                     half3 greyAsh = half3(.19h, .18h, .17h) * lerp(.85h, 1.1h, fine);
-                    half3 whiteAsh = half3(.50h, .48h, .45h) * lerp(.85h, 1.1h, fine);
-                    half3 ashCol = lerp(charcoal, greyAsh, smoothstep(.38h, .62h, an) * .55h);
+                    half3 whiteAsh = half3(.38h, .365h, .345h) * lerp(.85h, 1.1h, fine);
+                    half3 ashCol = lerp(charcoal, greyAsh, smoothstep(.3h, .7h, an) * .32h);   // fb/firelook: mostly char (grey blotches read as camouflage)
                     ashCol = lerp(ashCol, whiteAsh, drift * (.45h + .55h * fresh));
                     ashCol = lerp(lerp(greyAsh, earth * half3(.46h, .43h, .39h), .5h), ashCol, .3h + .7h * fresh);   // fb/firelook: grey ash, not tan
                     half sprout = (1.0h - fresh) * smoothstep(.56h, .74h, fine * .55h + (1.0h - an) * .45h);

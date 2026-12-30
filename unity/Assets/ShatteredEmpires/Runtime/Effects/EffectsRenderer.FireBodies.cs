@@ -96,7 +96,7 @@ namespace SE.Runtime.Effects
         {
             if (!SheetsOn) return;
             var t = math.normalizesafe(new float2(tangent.x, tangent.z), new float2(1, 0));
-            int i = KeepBody(key, BodyFront, mapRoot, math.clamp(radius * .35f, .05f, .35f), height, level);
+            int i = KeepBody(key, BodyFront, mapRoot, math.clamp(radius * .55f, .05f, .35f), height, level);   // fb/firelook: deeper (a thin band read as a ribbon from above)
             if (i >= 0) { bodies[i].Axis = t; bodies[i].Length = math.max(radius, .05f); }
         }
 
@@ -543,9 +543,9 @@ namespace SE.Runtime.Effects
                         at.y = GroundOr(at);
                         // a slow surge (10-25 s) of its own, and a few flare-ups
                         float surge = .5f + .5f * math.sin(markClock * (.25f + .35f * h1) + h0 * 40f);
-                        float flare = h0 > .88f ? 1.9f : 1f;
+                        float flare = h0 > .88f ? 1.6f : 1f;
                         // a fresh hex (blaze 1) already carries a proper flame line; one facing ground it cannot take dies down
-                        float h = (ahead ? .22f + .28f * h2 : .09f + .07f * h2) * (.6f + .8f * surge) * flare * (.7f + .3f * level);
+                        float h = (ahead ? .3f + .4f * h2 : .09f + .07f * h2) * (.6f + .8f * surge) * flare * (.7f + .3f * level);
                         float lv = math.saturate((ahead ? .6f + .4f * level : .3f + .25f * level) * (.8f + .2f * surge));
                         KeepFront(key, at, new float3(tan.x, 0, tan.y), .27f + .05f * h1, h, lv);
                     }
@@ -559,6 +559,13 @@ namespace SE.Runtime.Effects
             for (int k = 0, slot = 0; k < trees && slot < 6; k++)
             {
                 var t = treeBuf[k];
+                // a charred snag (a burnt-out hex's remains, ChunkMeshJob: a third as wide) has no crown left to burn: a flame
+                // there floated over a bare pole
+                if (t.w < .1f) continue;
+                // one tree comes back once per part it is drawn in (its batches): one flame each
+                bool dup = false;
+                for (int q = 0; q < k && !dup; q++) dup = math.abs(treeBuf[q].x - t.x) < .02f && math.abs(treeBuf[q].y - t.y) < .02f;
+                if (dup) continue;
                 int tk = (int)(t.x * 73.1f) * 7919 + (int)(t.y * 91.7f);
                 float ht = Hash01(tk);
                 float proj = math.dot(new float2(t.x - p.x, t.y - p.z), back);   // +: nearer where it came from, caught earlier
@@ -570,8 +577,9 @@ namespace SE.Runtime.Effects
                 if (win < .04f) continue;
                 float h = math.clamp(t.z, .15f, 1.6f), cr = math.clamp(t.w, .06f, .5f);
                 float gy = GroundAt != null ? GroundAt(t.x, t.y) : p.y;
-                // seated in the crown (a third of the way up the tree), reaching well above it
-                KeepFlame(tile * 8 + slot, BodyCrown, new float3(t.x, gy + h * .32f, t.y), math.clamp(cr * .8f, .07f, .36f), h * (.75f + .3f * ht), math.saturate((.35f + .65f * level) * win));
+                // seated in the crown (a fifth of the way up the tree), its tongues among the leaves and licking a little
+                // above them (taller, they hovered over the crown as a fireball)
+                KeepFlame(tile * 8 + slot, BodyCrown, new float3(t.x, gy + h * .2f, t.y), math.clamp(cr * .85f, .07f, .36f), h * (.62f + .25f * ht), math.saturate((.35f + .65f * level) * win));
                 slot++;
             }
             // behind the edge: a smoulder here and there
@@ -605,7 +613,8 @@ namespace SE.Runtime.Effects
             float a = math.frac(math.sin(tile * 17.3f) * 9631.7f) * 6.283f;
             var at = p + new float3(math.cos(a) * .3f, 0, math.sin(a) * .3f);
             at.y = GroundOr(at);
-            KeepFlame(tile * 8 + 6, BodySmoulder, at, .1f + .05f * s, .14f + .08f * s, math.saturate(.25f + .35f * s * (.6f + .4f * math.sin(markClock * .21f + tile))));
+            // fb/firelook step 4: low and dull (bright flecks over the burnt ground read as a fire everywhere)
+            KeepFlame(tile * 8 + 6, BodySmoulder, at, .08f + .04f * s, .09f + .06f * s, math.saturate(.18f + .22f * s * (.6f + .4f * math.sin(markClock * .21f + tile))));
         }
 
         void DisposeBodies()
