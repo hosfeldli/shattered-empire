@@ -332,7 +332,62 @@ namespace SE.Runtime.Effects
             bodyBlock.SetFloat(FxTimeId, fxClock);
             bodyBlock.SetTexture(FireNoiseId, fireNoise);
             bodyBlock.SetFloat(FireShapeId, PerfFlags.OffFireShape ? 0f : 1f);
+            if (FireCards > 0 && EnsureCards())
+            {
+                // the step-3 A/B: the same flames as baked cards
+                int m = math.min(FireCards, CardSets.Length - 1);
+                bodyBlock.SetTexture(CardAtlasId, cardAtlas[m]);
+                bodyBlock.SetTexture(CardFlowId, cardFlow[m] != null ? cardFlow[m] : (Texture)Texture2D.grayTexture);
+                bodyBlock.SetVector(CardParamsId, new Vector4(CardRate[m], 1.3f, .7f, cardFlow[m] != null ? 1f : 0f));
+                Graphics.RenderMeshPrimitives(new RenderParams(cardMaterial) { worldBounds = bounds, matProps = bodyBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, cardMesh, 0, n);
+                return;
+            }
             Graphics.RenderMeshPrimitives(new RenderParams(bodyMaterial) { worldBounds = bounds, matProps = bodyBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, bodyMesh, 0, n);
+        }
+
+        /// <summary>fb/firelook, the research's step-3 A/B (not a shipped look): 0 draws the bodies as procedural volumes
+        /// (SE/FireBody), 1 as baked cards of Unity Labs' CC0 Flame03, 2 of its Flame02-temperature (SE/FireCards), on the
+        /// same bodies, sizes, lean and puff phase. Set with the command-line argument <c>-firecards N</c>.</summary>
+        public static int FireCards = ParseFireCards();
+        static int ParseFireCards()
+        {
+            var a = System.Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < a.Length; i++) if (a[i] == "-firecards" && int.TryParse(a[i + 1], out int v)) return v;
+            return 0;
+        }
+        static readonly string[] CardSets = { null, "CC0Flame03", "CC0Flame02t" };
+        // atlas frames a puff: each set played so it decorrelates as fast as the volume does at the same puff rate (measured
+        // on the sources: Flame03 at 1 source frame in 67 ms for a .78 Hz crown, Flame02-temperature 1 in 45 ms; 2 a frame)
+        static readonly float[] CardRate = { 0f, 9.6f, 14.3f };
+        static readonly int CardAtlasId = Shader.PropertyToID("_SE_CardAtlas"), CardFlowId = Shader.PropertyToID("_SE_CardFlow"), CardParamsId = Shader.PropertyToID("_SE_CardParams");
+        Material cardMaterial; Mesh cardMesh; bool cardTried;
+        readonly Texture2D[] cardAtlas = new Texture2D[3], cardFlow = new Texture2D[3];
+
+        bool EnsureCards()
+        {
+            if (!cardTried)
+            {
+                cardTried = true;
+                var sh = Resources.Load<Shader>("Shaders/FireCards");
+                if (sh != null && sh.isSupported)
+                {
+                    cardMaterial = new Material(sh) { name = "SE fire cards (A/B)" };
+                    // a strip: 2 across, 9 up, so the curved lean bends it
+                    const int rows = 9;
+                    var verts = new Vector3[2 * rows]; var uvs = new Vector2[2 * rows]; var tris = new int[(rows - 1) * 6];
+                    for (int r = 0; r < rows; r++)
+                        for (int c = 0; c < 2; c++) { verts[r * 2 + c] = new Vector3(c, r / (float)(rows - 1), 0); uvs[r * 2 + c] = new Vector2(c, r / (float)(rows - 1)); }
+                    for (int r = 0, t = 0; r < rows - 1; r++) { int v = r * 2; tris[t++] = v; tris[t++] = v + 2; tris[t++] = v + 1; tris[t++] = v + 1; tris[t++] = v + 2; tris[t++] = v + 3; }
+                    cardMesh = new Mesh { name = "SE fire card", vertices = verts, uv = uvs, triangles = tris, bounds = new Bounds(Vector3.zero, Vector3.one * 1000f) };
+                    for (int s = 1; s < CardSets.Length; s++)
+                    {
+                        cardAtlas[s] = Resources.Load<Texture2D>("Textures/" + CardSets[s] + "Atlas");
+                        cardFlow[s] = Resources.Load<Texture2D>("Textures/" + CardSets[s] + "Flow");
+                    }
+                }
+            }
+            int m = math.min(FireCards, CardSets.Length - 1);
+            return cardMaterial != null && cardAtlas[m] != null;
         }
 
         Texture3D fireNoise;
@@ -460,6 +515,8 @@ namespace SE.Runtime.Effects
             if (bodyMaterial != null) Object.Destroy(bodyMaterial);
             if (bodyMesh != null) Object.Destroy(bodyMesh);
             if (fireNoise != null) Object.Destroy(fireNoise);
+            if (cardMaterial != null) Object.Destroy(cardMaterial);
+            if (cardMesh != null) Object.Destroy(cardMesh);
         }
     }
 }
