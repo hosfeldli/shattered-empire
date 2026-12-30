@@ -1697,17 +1697,20 @@ namespace SE.Runtime.App
                     for (int slot = 0; slot < store.SlotCount && budget < 24; slot++)
                     {
                         ref var unit = ref store.Records[slot];
-                        if (!unit.InUse || IsAirTarget(unit.Id)) continue;
+                        if (!unit.InUse) continue;
                         string type = store.Types.Name(unit.TypeIndex);
-                        if (type.Contains("squad") || type.Contains("infantry") || type == "engineer" || type == "militia" || type == "anti_armor" || type == "special_forces" || type == "mortar_team")
+                        // fb/infantryanim (user: "the infantry leave wheels tracks, they should not"): foot units by the server's move
+                        // class 'infantry' (the repair drone team too; the IFVs mech_infantry and exo_infantry are vehicles). Foot units
+                        // lay no tread or tyre marks and no exhaust: where troops walked shows in the GPU grass trample (GrassTrample.cs)
+                        bool foot = IsFootType(type);
+                        if (!foot && IsAirTarget(unit.Id)) continue;
+                        if (foot)
                         {
                             // a pinned squad (server suppression 2-3, unit flag bits 20-21): rounds kicking up the dirt around it
                             int suppression = (unit.Flags >> 20) & 3;
                             // R51: a squad dug in leaves its foxholes (EffectsRenderer.Foxholes.cs; stamped once per level and spot)
                             int dug = SE.Core.Units.UnitFlags.Dug(unit.Flags);
-                            // trailer pass 4 ground2: a squad on the move tramples a path
-                            if (unit.Motion.Present && budget < 24 && units.TryGetPosition(store, unit.Id, out var walk)) { var wp = new float3(walk.x, world.GroundHeight(walk.x, walk.y), walk.y); if (Near(wp, 12)) { fx.TrampleMark(unit.Id, wp, new float3(unit.Motion.Vx, 0, unit.Motion.Vz), atmosphere.Wet); budget++; } }
-                            if (dug > 0 && units.TryGetPosition(store, unit.Id, out var hole) && Near(new float3(hole.x, 0, hole.y), 24)) fx.Foxholes(unit.Id, hole, dug, atmosphere.Wet);
+                            if (dug > 0 && units.TryGetDigFrame(store, unit.Id, out var hole, out float digYaw, out int digMen) && Near(new float3(hole.x, 0, hole.y), 24)) fx.Foxholes(unit.Id, hole, dug, atmosphere.Wet, digYaw, digMen);
                             if (suppression >= 2 && kicks < 12 && units.TryGetPosition(store, unit.Id, out var sq))
                             {
                                 var at = new float3(sq.x, world.GroundHeight(sq.x, sq.y), sq.y);
@@ -1715,7 +1718,7 @@ namespace SE.Runtime.App
                             }
                             continue;
                         }
-                        if (!unit.Motion.Present) continue;
+                        if (!unit.Motion.Present || type.StartsWith("blight_", StringComparison.Ordinal)) continue;   // the Blight's creatures walk too: no exhaust or ruts
                         if (!units.TryGetPosition(store, unit.Id, out var xz)) continue;
                         var position = new float3(xz.x, world.GroundHeight(xz.x, xz.y), xz.y);
                         if (!Near(position, 17)) continue;
@@ -1727,6 +1730,10 @@ namespace SE.Runtime.App
                 }
             }
         }
+
+        /// <summary>fb/infantryanim: the foot units (server move class 'infantry', actionDefinitions.js), which leave no vehicle marks.</summary>
+        static bool IsFootType(string t) => t == "rifle_squad" || t == "militia" || t == "engineer" || t == "anti_armor" || t == "mortar_team"
+            || t == "special_forces" || t == "repair_drone_team";
 
         bool IsAirTarget(int id)
         {

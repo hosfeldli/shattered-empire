@@ -40,6 +40,9 @@ namespace SE.Runtime.Military
             public float2 Threat;
             public float4 Body;
             public float3 Team, Offset;
+            // fb/infantryanim: the last hit's loss, and dug in: how far in, the dig centre (drawn frame), heading, depth, age, level
+            public float HitAmt, DigW, DigCx, DigCz, DigYaw, DigDepth, DigAge;
+            public int DigLevel;
         }
 
         /// <summary>A sliced squad's kept output, replayed by the job (pinned for its duration).</summary>
@@ -219,6 +222,15 @@ namespace SE.Runtime.Military
             q.Dt = sliceDt >= 0f ? sliceDt : dt;
             q.FrameDt = sliceDt >= 0f ? sliceDt : frameDt;
             q.Threat = threat; q.Body = body; q.Team = figureTeam; q.Offset = default;
+            // fb/infantryanim (UnitRenderer.InfantryAnim.cs)
+            q.HitAmt = slot < hitAmt.Length ? hitAmt[slot] : 0f;
+            q.DigW = !moving && slot < digW.Length ? digW[slot] : 0f; q.DigLevel = q.DigW > 0f ? digLevel[slot] : 0;
+            if (q.DigW > 0f)
+            {
+                q.DigCx = x + HexMath.DxWrap(px[slot], digX[slot], view.Period, view.Wrap != 0); q.DigCz = z + digZ[slot] - pz[slot];
+                q.DigYaw = digYaw[slot]; q.DigDepth = digLevel[slot] >= 2 ? DigDepth2 : DigDepth1; q.DigAge = time - digAt[slot];
+            }
+            else { q.DigCx = q.DigCz = q.DigYaw = q.DigDepth = 0f; q.DigAge = 1e6f; }
             int full = Math.Max(1, Math.Min(MaxFigures, (int)menMax[slot]));
             q.OutMax = full * (3 + RigKitMax(equipment | DebugKit)) + 2;
             q.Out = rigOutTotal; rigOutTotal += q.OutMax;
@@ -327,11 +339,13 @@ namespace SE.Runtime.Military
                 figClip = rigPins.Pin(figClip), figStance = rigPins.Pin(figStance), figTrans = rigPins.Pin(figTrans),
                 figFadeAt = rigPins.Pin(figFadeAt), figFrom = rigPins.Pin(figFrom), figLast = rigPins.Pin(figLast), figTransAt = rigPins.Pin(figTransAt),
                 figRaise = rigPins.Pin(figRaise), figRaiseFrame = rigPins.Pin(figRaiseFrame),
+                figHitSeen = rigPins.Pin(figHitSeen), figFlinchAt = rigPins.Pin(figFlinchAt), figFlinchW = rigPins.Pin(figFlinchW), figFadeLen = rigPins.Pin(figFadeLen),
                 footStart = (int*)footStartN.GetUnsafeReadOnlyPtr(), footCount = (int*)footCountN.GetUnsafeReadOnlyPtr(), footTiles = footTiles,
                 footB = (FootB*)footBN.GetUnsafeReadOnlyPtr(), footType = (FootType*)footTypeN.GetUnsafeReadOnlyPtr(),
                 footRect = (Cities.FootRect*)footRectN.GetUnsafeReadOnlyPtr(), walls = (WallP*)wallN.GetUnsafeReadOnlyPtr(), wallCount = wallCount,
                 blockers = footprints.Count > 0 || wallPieces.Count > 0 || view.ServerRocks != 0,
                 frameNo = frameNo, time = time, clock = Time.time, contactAlpha = contactAlpha, debugKit = DebugKit, teamMask = rigTeamMask,
+                animOn = !PerfFlags.OffInfantryAnim,
             };
             return job.ScheduleParallel(rigCount, 2, default);
         }
@@ -544,14 +558,15 @@ namespace SE.Runtime.Military
                 trailYaw, trailAt, avoidRadius, avoidX, avoidZ;
             [NativeDisableUnsafePtrRestriction] public int* avoidHead, avoidNext, figFrame, figKnown, postureSeen, figClip, figStance, figTrans, figRaiseFrame;
             [NativeDisableUnsafePtrRestriction] public float* relX, relZ, relVx, relVz, figVx, figVz, figHead, figTurn, figGait, figRig, figLoco, figRun, figKneel, figLean,
-                figPx, figPz, figFadeAt, figFrom, figLast, figTransAt, figRaise;
+                figPx, figPz, figFadeAt, figFrom, figLast, figTransAt, figRaise,
+                figHitSeen, figFlinchAt, figFlinchW, figFadeLen;   // fb/infantryanim
             [NativeDisableUnsafePtrRestriction] public int* footStart, footCount;
             [NativeDisableUnsafePtrRestriction] public FootB* footB;
             [NativeDisableUnsafePtrRestriction] public FootType* footType;
             [NativeDisableUnsafePtrRestriction] public Cities.FootRect* footRect;
             [NativeDisableUnsafePtrRestriction] public WallP* walls;
             public int footTiles, wallCount, frameNo, debugKit, teamMask;
-            public bool blockers;
+            public bool blockers, animOn;
             public float time, clock, contactAlpha;
 
             // ---------------------------------------------------------- Mathf, as the managed code calls it
@@ -729,7 +744,8 @@ namespace SE.Runtime.Military
                 }
                 float deploy = mortar ? deployState[slot] : 0f;
                 float setup = SmoothStep01(deploy);
-                bool canCover = still && underFire && trenchGoal < .5f && !(mortar && deploy > .05f);
+                float dugW = r.DigW;   // fb/infantryanim: dug in (AddSquad)
+                bool canCover = still && underFire && trenchGoal < .5f && !(mortar && deploy > .05f) && dugW < .5f;
                 float coverBefore = coverBlend[slot];
                 bool chooseCover = canCover && coverBefore <= 0f;
                 coverBlend[slot] = MoveTowards(coverBefore, canCover ? 1f : 0f, dt * (canCover ? 1.1f : 1.8f));
@@ -800,6 +816,14 @@ namespace SE.Runtime.Military
                         if ((gx - fx) * (gx - fx) + (gz - fz) * (gz - fz) > 1e-6f) dashYaw = math.atan2(gx - fx, gz - fz);
                         float blend = SmoothStep01(myCover);
                         fx = Lerp(fx, gx, blend); fz = Lerp(fz, gz, blend);
+                    }
+                    float2 hole = default;
+                    float holeW = 0f;
+                    if (dugW > 0f && trenchBlend < .5f && !(mortar && setup > .05f))
+                    {
+                        hole = DugHole(r.DigCx, r.DigCz, r.DigYaw, f, figures, id);
+                        holeW = math.smoothstep(0f, 1f, math.saturate(dugW * 1.5f - order * .5f));
+                        fx = math.lerp(fx, hole.x, holeW); fz = math.lerp(fz, hole.y, holeW);
                     }
                     if (blockers)
                         for (int attempt = 0; attempt < 6 && Blocked(view, fx, fz); attempt++)
@@ -876,12 +900,14 @@ namespace SE.Runtime.Military
                         figLean[i] += (math.clamp(accel * .05f, -.1f, .16f) - figLean[i]) * (1f - math.exp(-dt * 5f));
                     }
                     float fy = view.GroundHeight(fx, fz);
+                    float sunk = holeW > 0f ? r.DigDepth * holeW * math.saturate(1.4f - math.distance(new float2(fx, fz), hole) / .012f) : 0f;
                     float drop = trench ? math.saturate(trenchIn[slot] * 1.5f - order * .5f) : 0f;
                     float stand = trench ? SmoothStep01(drop) * trenchBlend : 0f;
                     bool hopping = trenchShift && drop > .02f && drop < .98f;
                     float hopLift = hopping ? math.sin(drop * math.PI) * .012f : 0f;
-                    var foot = new float3(fx, trench ? fy + (.004f + FireStepLift) * stand + hopLift : math.max(fy, r.Ground - 0.05f), fz);
+                    var foot = new float3(fx, trench ? fy + (.004f + FireStepLift) * stand + hopLift : math.max(fy, r.Ground - 0.05f) - sunk, fz);
                     float figureFacing = stand > .5f ? trenchFacing + j * .25f : facing + j * .20f + settle * (TraitD(seed, 44) - .5f) * 1.8f;
+                    if (holeW > .5f && stand < .5f) figureFacing = r.DigYaw + j * .3f;
                     int pose = PoseAuto;
                     float poseTime = 0f;
                     if (!moving)
@@ -901,18 +927,22 @@ namespace SE.Runtime.Military
                         else if (myCover >= .98f) { pose = PoseKneel; figureFacing = threatYaw + j * .15f; }
                         else if (fighting && stand < .5f && TraitD(seed, 14) < .35f) pose = PoseKneel;
                         else if (assisting && kind == Kind.Infantry) pose = PoseWork;
+                        else if (holeW > .9f && r.DigLevel > 0 && r.DigAge < 4.5f + order * 2.5f) pose = PoseWork;
                     }
                     float hitAge = time - hitAt[slot];
+                    bool blasted = false;
                     if (pose != PoseHop && pose != PoseDeploy && (posture != 0 || suppression >= 3))
                     {
                         int before = pose;
                         pose = PostureReaction(pose, posture, suppression, moving, squadSpeed, time - postureAt[slot], order, seed, ref poseTime, out float flinch);
                         if (pose == PoseDash && before != PoseDash) poseTime = time * 1.45f + order;
-                        if (flinch >= 0f && flinch < hitAge) hitAge = flinch;
+                        if (flinch >= 0f && flinch < hitAge) { hitAge = flinch; blasted = true; }
                     }
+                    float hitW = -1f;
+                    if (animOn) hitAge = FlinchStep(ref figHitSeen[slot * MaxFigures + f], ref figFlinchAt[slot * MaxFigures + f], ref figFlinchW[slot * MaxFigures + f], time, hitAge, r.HitAmt, blasted, seed, TraitD(seed, 24), out hitW);
                     // SteerFigure
                     {
-                        bool free = pose == PoseAuto && !fighting && stand < .5f && !(mortar && setup > .05f);
+                        bool free = pose == PoseAuto && !fighting && stand < .5f && !(mortar && setup > .05f) && holeW < .5f;
                         bool kneel = pose == PoseKneel || pose == PoseDeploy;
                         float want = figureFacing;
                         float fvx = figVx[i], fvz = figVz[i];
@@ -938,7 +968,7 @@ namespace SE.Runtime.Military
                         Emit(o, max, ref n, RgContactT, InstanceData.TRS(MapSpace.W(foot + new float3(0, .003f, 0)), 0f, new float3(cr, 1f, cr), new float4(0, 0, 0, contactAlpha)));
                     }
                     Rigged(ref r, o, max, ref n, role, foot, figureFacing, scale, rigStride, math.max(spread[slot], stand * .6f), rigPhase, shotAge, seed, equipment,
-                        pose, poseTime, i, reloadCycle, hitAge, view);
+                        pose, poseTime, i, reloadCycle, hitAge, view, hitW);
                     if (mortar && f == 0 && setup < .15f)
                     {
                         var carry = quaternion.RotateY(MapSpace.Yaw(figureFacing));
@@ -958,7 +988,7 @@ namespace SE.Runtime.Military
 
             /// <summary>AddRigged (and WeaponRaise, PlaceRigged's batch path, AddTeamGear, RiggedKit, the barracks kit).</summary>
             void Rigged(ref RigSquad r, int o, int max, ref int n, int role, float3 foot, float facing, float scale, float stride, float aim, float phase, float shotAge,
-                int seed, int equipment, int pose, float poseTime, int fig, bool reloadCycle, float hitAge, in TerrainView groundView)
+                int seed, int equipment, int pose, float poseTime, int fig, bool reloadCycle, float hitAge, in TerrainView groundView, float hitW)
             {
                 equipment |= debugKit;
                 float height = .95f + TraitD(seed, 1) * .11f, build = .96f + TraitD(seed, 2) * .09f;
@@ -974,16 +1004,17 @@ namespace SE.Runtime.Military
                 int stance = pose == PoseKneel || pose == PoseDeploy || pose == PoseWork || pose == PoseCower ? 1
                     : pose == PoseProne || pose == PoseCrawl || pose == PoseDive ? 2 : 0;
                 int trans;
+                float transRate = animOn ? TransitionRate(seed) : 1f, transAge;   // fb/infantryanim (AddRigged)
                 {
                     if (figStance[fig] < 0) figStance[fig] = stance;
                     else if (figStance[fig] != stance)
                     {
-                        figTrans[fig] = (int)(stance == 2 ? (pose == PoseDive ? SoldierRig.Clip.Dive : SoldierRig.Clip.ToProne)
-                            : figStance[fig] == 2 ? SoldierRig.Clip.FromProne : stance == 1 ? SoldierRig.Clip.ToKneel : SoldierRig.Clip.FromKneel);
+                        figTrans[fig] = TransitionClip(figStance[fig], stance, pose, animOn && Has(role, (int)SoldierRig.Clip.KneelToProne) && Has(role, (int)SoldierRig.Clip.ProneToKneel));
                         figTransAt[fig] = clock; figStance[fig] = stance;
                     }
                     trans = figTrans[fig];
-                    if (trans >= 0 && clock - figTransAt[fig] >= Duration(role, trans)) trans = figTrans[fig] = -1;
+                    transAge = (clock - figTransAt[fig]) * transRate;
+                    if (trans >= 0 && transAge >= Duration(role, trans)) trans = figTrans[fig] = -1;
                 }
                 bool engaged = aim > .25f || shotAge < 2.5f;
                 // WeaponRaise
@@ -1001,9 +1032,9 @@ namespace SE.Runtime.Military
                 bool reloading = reloadCycle && shotAge >= reloadAt;
                 if (trans >= 0)
                 {
-                    frame = Frame(role, trans, clock - figTransAt[fig]);
+                    frame = Frame(role, trans, transAge);
                     key = 100 + trans;
-                    kit = stance != 2 && trans != (int)SoldierRig.Clip.FromProne;
+                    kit = stance != 2 && trans != (int)SoldierRig.Clip.FromProne && trans != (int)SoldierRig.Clip.ProneToKneel;
                 }
                 else switch (pose)
                 {
@@ -1022,6 +1053,7 @@ namespace SE.Runtime.Military
                         frame = c == (int)SoldierRig.Clip.Kneel ? Frame(role, c, now * (.8f + TraitD(seed, 6) * .4f)) : Frame(role, c, shotAge - (c == (int)SoldierRig.Clip.KneelFire ? reaction : reloadAt));
                         key = c;
                         if (Has(role, (int)SoldierRig.Clip.Kneel)) { kitDrop = .19f; kitLean = .1f; }
+                        if (Has(role, (int)SoldierRig.Clip.FlinchKneel)) { kitDrop = .235f; kitForward = -.035f; }
                         look = math.sin(now * .3f) * .04f;
                         break;
                     }
@@ -1044,10 +1076,12 @@ namespace SE.Runtime.Military
                     case PoseWork:
                         frame = Frame(role, (int)SoldierRig.Clip.Work, now * (.9f + TraitD(seed, 6) * .25f)); key = (int)SoldierRig.Clip.Work;
                         if (Has(role, (int)SoldierRig.Clip.Work)) { kitDrop = .19f; kitForward = .04f; kitLean = .45f; }
+                        if (Has(role, (int)SoldierRig.Clip.FlinchKneel)) { kitDrop = .235f; kitForward = -.01f; }
                         break;
                     case PoseDeploy:
                         frame = Frame(role, (int)SoldierRig.Clip.Deploy, now * (.9f + TraitD(seed, 6) * .2f)); key = (int)SoldierRig.Clip.Deploy;
                         if (Has(role, (int)SoldierRig.Clip.Deploy)) { kitDrop = .21f; kitForward = .04f; kitLean = .5f; }
+                        if (Has(role, (int)SoldierRig.Clip.FlinchKneel)) { kitDrop = .235f; kitForward = -.01f; }
                         break;
                     default:
                         if (stride > .08f)
@@ -1083,31 +1117,45 @@ namespace SE.Runtime.Military
                         break;
                 }
                 const int CFlinch = (int)SoldierRig.Clip.Flinch;
-                if (layer < 0f && trans < 0 && pose != PoseDive && hitAge >= 0f && hitAge < Duration(role, CFlinch) && TraitD(seed, 18) < .65f && Has(role, CFlinch))
-                    layer = Frame(role, CFlinch, hitAge);
+                float layerW = 1f;
+                if (hitW < 0f)
+                {
+                    if (layer < 0f && trans < 0 && pose != PoseDive && hitAge >= 0f && hitAge < Duration(role, CFlinch) && TraitD(seed, 18) < .65f && Has(role, CFlinch))
+                        layer = Frame(role, CFlinch, hitAge);
+                }
+                else if (layer < 0f && trans < 0 && hitAge >= 0f && hitW > .01f && key != (int)SoldierRig.Clip.Cheer)
+                {
+                    int fc = FlinchClip(pose, stride > .08f, key, raise >= .5f, seed, figFlinchAt[fig], out float fscale);
+                    if (fc >= 0 && Has(role, fc)) { layer = Frame(role, fc, hitAge); layerW = hitW * fscale; }
+                }
                 float frameB = 0f, weight = 0f;
                 bool upper = false;
                 {
                     if (figClip[fig] != key)
                     {
-                        if (figClip[fig] >= 0) { figFrom[fig] = figLast[fig]; figFadeAt[fig] = clock; } else figFadeAt[fig] = -10f;
+                        if (figClip[fig] >= 0) { figFrom[fig] = figLast[fig]; figFadeAt[fig] = clock; figFadeLen[fig] = animOn ? FadeLength(figClip[fig], key, seed) : .2f; } else figFadeAt[fig] = -10f;
                         figClip[fig] = key;
                     }
                     figLast[fig] = frame;
-                    float fade = 1f - (clock - figFadeAt[fig]) / .2f;
+                    float fade = 1f - (clock - figFadeAt[fig]) / figFadeLen[fig];
                     if (fade > 0f) { frameB = figFrom[fig]; weight = fade * fade * (3f - 2f * fade); }
                 }
-                if (weight <= .004f && layer >= 0f) { frameB = layer; weight = 1f; upper = true; }
+                if (weight <= .004f && layer >= 0f) { frameB = layer; weight = layerW; upper = true; }
                 if (weight <= .004f && lowReady >= 0f) { float w = 1f - raise; frameB = lowReady; weight = w * w * (3f - 2f * w); upper = true; }
                 facing += look;
                 var rot = quaternion.RotateY(MapSpace.Yaw(facing));
-                float lie = stance == 2 && trans < 0 ? 1f : 0f;
+                float lie = stance == 2 && trans < 0 ? 1f : 0f, transT = 0f;
                 if (trans >= 0)
                 {
-                    float t = math.saturate((clock - figTransAt[fig]) / math.max(.01f, Duration(role, trans)));
-                    lie = trans == (int)SoldierRig.Clip.FromProne ? 1f - t : stance == 2 ? t : 0f;
+                    transT = math.saturate(transAge / math.max(.01f, Duration(role, trans)));
+                    lie = TransitionLie(trans, stance, transT);
                 }
                 if (lie > 0f && groundView.IsValid) { rot = LieOnGround(groundView, foot, facing, scale * height, lie, false, out float lieY); foot.y = lieY; }
+                else if (animOn && groundView.IsValid && (stance == 1 && trans < 0 || trans == (int)SoldierRig.Clip.ToKneel || trans == (int)SoldierRig.Clip.FromKneel))
+                {
+                    float kneelW = trans < 0 ? 1f : trans == (int)SoldierRig.Clip.ToKneel ? transT : 1f - transT;
+                    rot = KneelOnGround(groundView, foot, facing, scale * height, kneelW, out float kneelY); foot.y = kneelY;
+                }
                 var at = MapSpace.W(foot);
                 var scale3 = new float3(scale * build, scale * height, scale * build);
                 var figure = InstanceData.TRS(at, rot, scale3, Blend(r.Body.xyz, frame, frameB, weight, upper));
