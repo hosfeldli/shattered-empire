@@ -1187,7 +1187,7 @@ namespace SE.Runtime.App
             // your troops leaving by several gates (walls_exit_*) and the breach's rubble close, low and tactical.
             if (Want("unitexit")) yield return UnitExitShots(dir, Cam, Shot, Settle);   // fb/unitexit (GameBootstrap.UnitExitShots.cs)
             if (battleKey == "fbsamroof2" || battleKey == "fbsitefog" || battleKey == "fbwallstide") yield return RcPolishShots(only, Cam, Shot, Settle);   // rcpolish (GameBootstrap.RcPolishShots.cs)
-            if (battleKey == "fbforest") yield return ForestDriveShots(Cam, Shot, Settle);   // fb/forestdrive (GameBootstrap.ForestDriveShots.cs)
+            if (battleKey == "fbforest" && !only.Contains(",treepush,")) yield return ForestDriveShots(Cam, Shot, Settle);   // fb/forestdrive (GameBootstrap.ForestDriveShots.cs)
             if (battleKey == "fbinfantry") yield return InfantryShots(Cam, Shot, Settle);   // fb/infantryanim (GameBootstrap.InfantryShots.cs)
             if (battleKey == "fbcrater") yield return GroundFixShots(Cam, Shot, Settle);   // fb/groundfix (GameBootstrap.GroundFixShots.cs)
             if (battleKey == "fbairflight") yield return AirFlightShots(AimAir, Cam, AimAt, Shot, Settle, Wait);   // airflight (GameBootstrap.AirFlightShots.cs)

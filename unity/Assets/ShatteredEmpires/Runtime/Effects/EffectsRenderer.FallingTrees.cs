@@ -102,6 +102,12 @@ namespace SE.Runtime.Effects
         {
             fallingClock += dt;
             if (fallingCount == 0 && (fallBatches == null || FallDrawn() == 0)) return;
+            if (fallBatches != null && fallingCount > 0 && TreeModel != null)
+            {
+                // the map's look changed since (a boreal map's broadleaf is the birch): its own models again
+                TreeModel(0, out var now, out _);
+                if (now != null && fallBatches[0].Mesh != now) DisposeFallingTrees();
+            }
             if (fallBatches == null)
             {
                 var big = new Bounds(Vector3.zero, Vector3.one * 1e5f);

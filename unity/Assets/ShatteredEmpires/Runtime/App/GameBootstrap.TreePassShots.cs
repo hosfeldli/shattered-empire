@@ -170,6 +170,10 @@ namespace SE.Runtime.App
                 if (r.boreal && terrain.Look != BiomeLook.Boreal) { terrain.SetMapStyle(0, terrain.TreeHeight, BiomeLook.Boreal); atmosphere.Biome = BiomeLook.Boreal; atmosphere.GameplayMood(); cam(home, 45f, 150f, -1f); yield return settle(4f); }
                 int thick = 0; SE.Runtime.Rendering.InstanceData tree;
                 float away = r.bushes ? ((thick = terrain.BushNear(home.x, home.z, out tree)) > 0 ? 1f : -1f) : terrain.TreeNear(r.species, home.x, home.z, .42f, 2, out tree);
+                // not beside a ruin (its walls stood before the camera): from further out all round until one stands clear
+                bool ByRuin(in SE.Runtime.Rendering.InstanceData q) { int tq = g.TileAt(q.Row0.w, -q.Row2.w); if (city.Ruins.ContainsKey(tq)) return true; for (int d = 0; d < 6; d++) if (city.Ruins.ContainsKey(g.Neighbor(tq, d))) return true; return false; }
+                for (int k = 0; k < 24 && !r.bushes && away >= 0f && ByRuin(tree); k++)
+                    away = terrain.TreeNear(r.species, home.x + Mathf.Cos(k * .785f) * (6f + k * .5f), home.z + Mathf.Sin(k * .785f) * (6f + k * .5f), .42f, 2, out tree);
                 if (away < 0f) { Debug.Log("FB-SHOTS treefall: no " + r.name); continue; }
                 var at = new Vector3(tree.Row0.w, 0, -tree.Row2.w);
                 if (r.burnt)
@@ -177,7 +181,11 @@ namespace SE.Runtime.App
                     int t = g.TileAt(at.x, at.z);
                     var rows = new List<SE.Core.Protocol.BurntRecord> { new SE.Core.Protocol.BurntRecord { Tile = t, Stage = 1, Dir = -1, Burnt = true } };
                     for (int d = 0; d < 6; d++) { int n = g.Neighbor(t, d); if (n >= 0) rows.Add(new SE.Core.Protocol.BurntRecord { Tile = n, Stage = 1, Dir = -1, Burnt = true }); }
-                    session.Battlefield = new SE.Core.Protocol.BattlefieldState { Burnt = rows.ToArray() }; session.BattlefieldRevision++;
+                    var ash = new SE.Core.Protocol.BattlefieldState { Burnt = rows.ToArray() };
+                    session.Battlefield = ash; session.BattlefieldRevision++;
+                    // every tree burns first (its own clock, up to 8 + 34 s): wait until they stand black
+                    cam(at, 3f, 150f, 30f);
+                    for (float until = Time.time + 48f; Time.time < until;) { if (session.Battlefield != ash) { session.Battlefield = ash; session.BattlefieldRevision++; } yield return null; }
                 }
                 // it falls toward the open side: away from the nearest other trees
                 float angle = 0f, score = float.MinValue;
@@ -430,7 +438,7 @@ namespace SE.Runtime.App
                     e.Char = fire.y;
                     // SE_BurnLine at the plant's foot, middle and top (its mean noise): the edge is on it while it has reached the foot and not left the top
                     float line = 1.5f * Mathf.Sqrt(Mathf.Max(0f, fire.y)) - .12f - .21f, top = q.kind == 4 ? .34f : .68f;
-                    if (fire.x > .3f && line > -.05f && line - top < .15f) e.Glow += dt;
+                    if (fire.x > .3f && line > -.05f && line - top < .11f) e.Glow += dt;
                     if (q.kind < 4 && fx.CrownHeat(q.x, q.z) > .15f) e.Flame += dt;
                     if (!e.Black && line - top * .6f > .30f) { e.Black = true; e.At = new Vector2(q.x, q.z); gone++; lastBlack = Time.time - began; e.Late = Mathf.Abs(q.alpha) > 50f; }
                     seen[key] = e;
