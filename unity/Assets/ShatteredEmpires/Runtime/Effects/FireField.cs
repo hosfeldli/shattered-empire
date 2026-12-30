@@ -39,6 +39,10 @@ namespace SE.Runtime.Effects
         {
             public readonly float[] Sched = new float[CS2], Clock = new float[CS2], Burn = new float[CS2], Rate = new float[CS2], Heat = new float[CS2], HeatT = new float[CS2];
             public readonly byte[] St = new byte[CS2];
+            // a front cell's warped point and hold level: fixed by where it lies, so worked out once (their noise was most of
+            // the march's cost)
+            public readonly float[] Wx = new float[CS2], Wz = new float[CS2], Lo = new float[CS2];
+            public readonly bool[] Fixed = new bool[CS2];
         }
 
         readonly Dictionary<int, Chunk> chunks = new Dictionary<int, Chunk>(64);
@@ -208,11 +212,10 @@ namespace SE.Runtime.Effects
         /// <summary>The clock's rate at a point: 1 in lit ground, slowing to a crawl where the smooth lit level falls below the
         /// noisy hold level (over ~.2 unit), so a waiting front is a smooth, ragged curve inside the lit ground, never a hex side
         /// or corner; up to 2.6 in a hex lit long ago that the front has not crossed yet. tile: the warped point's hex; lit how
-        /// lit it is; heatHex the hex whose blaze feeds the front there; ahead the hex the front waits for.</summary>
-        float Rate(float x, float z, float t, out int tile, out float lit, out int heatHex, out int ahead)
+        /// lit it is; heatHex the hex whose blaze feeds the front there; ahead the hex the front waits for. xw, zw: the cell's
+        /// warped point, lo its hold level (fixed per cell, Chunk.Wx/Wz/Lo).</summary>
+        float Rate(float xw, float zw, float lo, float t, out int tile, out float lit, out int heatHex, out int ahead)
         {
-            float2 w = Warp(x, z);
-            float xw = x + w.x, zw = z + w.y;
             tile = grid.TileAt(xw, zw);
             heatHex = tile; lit = 0f; ahead = -1;
             if (tile < 0) return HoldRate;
@@ -228,7 +231,6 @@ namespace SE.Runtime.Effects
                 if (ln > .5f) { if (lit < .5f && blaze[nb] > best) { best = blaze[nb]; heatHex = nb; } }
                 else if (e < toUnlit) { toUnlit = e; unlitNb = nb; }
             }
-            float lo = HoldLevel(x, z);
             float r = HoldRate + (1f - HoldRate) * math.smoothstep(lo, lo + .2f, SmoothLit(tile, xw, zw, t));
             ahead = lit < .5f ? tile : unlitNb;   // the hex the front waits for
             if (lit > 0f) r *= 1f + 1.6f * lit * math.smoothstep(6f, 22f, t - litAt[tile]);
@@ -397,8 +399,13 @@ namespace SE.Runtime.Effects
                 var c = Get(i, j, false);
                 int k = K(i, j);
                 if (c == null || c.St[k] != Ahead) { RemoveFront(q); continue; }
-                float x = CX(i), z = CZ(j);
-                float r = Rate(x, z, t, out int tile, out float lit, out int heatHex, out int ahead);
+                if (!c.Fixed[k])
+                {
+                    float x = CX(i), z = CZ(j);
+                    float2 w = Warp(x, z);
+                    c.Wx[k] = x + w.x; c.Wz[k] = z + w.y; c.Lo[k] = HoldLevel(x, z); c.Fixed[k] = true;
+                }
+                float r = Rate(c.Wx[k], c.Wz[k], c.Lo[k], t, out int tile, out float lit, out int heatHex, out int ahead);
                 c.Clock[k] += r * dt; c.Rate[k] = r;
                 // the heat: the blaze of the hex burning behind; lower while it waits for trees ahead to catch, nothing where
                 // there is nothing ahead to burn

@@ -95,7 +95,11 @@ namespace SE.Runtime.Effects
             if (level < .01f && !bodyIndex.ContainsKey(MarkerKey(mk.Id))) return;
             float2 o = math.normalizesafe(mk.Grad, new float2(1, 0));   // toward the ground still to burn
             float2 tan = new float2(-o.y, o.x);
-            float half = fronts.Len * .5f;
+            // (the coordinator, wrap-up: "the flames stand as an even row of same-height spikes; vary height and spacing and
+            // leave gaps"): each strip its own width (so they overlap unevenly), its own height, and quiet stretches of low
+            // flame and embers where world noise says so; all fixed by the marker's seed or the ground, so nothing pops
+            float h1 = math.frac(mk.Seed * .6180339f), h2 = math.frac(mk.Seed * .7548777f + .31f), h3 = math.frac(mk.Seed * .5698403f + .67f);
+            float half = fronts.Len * .5f * (.72f + .56f * h2);
             // on the line: the ends walked along it; off it (fading where two fronts met): straight, where it stood
             float2 a = mk.Seen ? FireMarkers.Walk(field, mk.P, mk.Grad, -half, t) : mk.P - tan * half;
             float2 b = mk.Seen ? FireMarkers.Walk(field, mk.P, mk.Grad, half, t) : mk.P + tan * half;
@@ -103,11 +107,12 @@ namespace SE.Runtime.Effects
             var ea = new float3(a.x, 0, a.y); ea.y = GroundOr(ea);
             var eb = new float3(b.x, 0, b.y); eb.y = GroundOr(eb);
             // uneven heights along the front (world noise where it stands), a slow surge of its own, now and then a flare
-            float hn = noise.snoise(mk.P * 1.3f + 3.3f) * .5f + .5f, hf = noise.snoise(mk.P * .45f - 8.1f) * .5f + .5f;
-            float h1 = math.frac(mk.Seed * .6180339f);
+            float hn = math.smoothstep(.1f, .9f, noise.snoise(mk.P * 1.3f + 3.3f) * .5f + .5f), hf = noise.snoise(mk.P * .45f - 8.1f) * .5f + .5f;
+            float quiet = math.smoothstep(.3f, .17f, noise.snoise(mk.P * .7f + 11.7f) * .5f + .5f);
             float surge = .5f + .5f * math.sin(t * (.25f + .35f * h1) + mk.Seed * 40f);
             float flare = 1f + .6f * math.smoothstep(.72f, .9f, hf);
-            float h = (.3f + .4f * hn) * (.6f + .8f * surge) * flare * (.7f + .3f * mk.Heat);
+            float h = (.2f + .55f * hn) * (.6f + .8f * surge) * flare * (.7f + .3f * mk.Heat) * (.6f + .8f * h3) * math.lerp(1f, .22f, quiet);
+            level *= math.lerp(1f, .55f, quiet);
             h = math.max(h, .3f * .6f * .2f);   // a low stretch is low flame and embers, never nothing
             h *= 1f + .4f * math.saturate((ViewDistance - FarFireDistance) / 60f);   // far out a little taller, as the far flames were
             KeepFront(MarkerKey(mk.Id), root, new float3(tan.x, 0, tan.y), half / 1.2f, h, math.saturate(level), ea.y, eb.y);
