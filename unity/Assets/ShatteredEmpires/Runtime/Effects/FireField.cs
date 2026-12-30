@@ -196,13 +196,18 @@ namespace SE.Runtime.Effects
             return sw > 0f ? sl / sw : 0f;
         }
 
-        /// <summary>The level of <see cref="SmoothLit"/> the front waits at, varied along the line by noise (.42-.64), so it
-        /// stops well short of an unlit hex in places and reaches its edge in others.</summary>
-        static float HoldLevel(float x, float z) => .42f + .22f * (noise.snoise(new float2(x, z) * .8f + 4.4f) * .5f + .5f);
+        /// <summary>The level of <see cref="SmoothLit"/> the front waits at, varied along the line by noise at two scales
+        /// (.4-.66, about .35 unit of play, bumps every half unit or so), so it stops well short of an unlit hex in places and
+        /// reaches its edge in others, and a long hex side never shows as a straight run.</summary>
+        static float HoldLevel(float x, float z)
+        {
+            var p = new float2(x, z);
+            return .4f + .15f * (noise.snoise(p * .8f + 4.4f) * .5f + .5f) + .11f * (noise.snoise(p * 2.3f - 1.9f) * .5f + .5f);
+        }
 
         /// <summary>The clock's rate at a point: 1 in lit ground, slowing to a crawl where the smooth lit level falls below the
         /// noisy hold level (over ~.2 unit), so a waiting front is a smooth, ragged curve inside the lit ground, never a hex side
-        /// or corner; up to 2.1 in a hex lit long ago that the front has not crossed yet. tile: the warped point's hex; lit how
+        /// or corner; up to 2.6 in a hex lit long ago that the front has not crossed yet. tile: the warped point's hex; lit how
         /// lit it is; heatHex the hex whose blaze feeds the front there; ahead the hex the front waits for.</summary>
         float Rate(float x, float z, float t, out int tile, out float lit, out int heatHex, out int ahead)
         {
@@ -226,7 +231,7 @@ namespace SE.Runtime.Effects
             float lo = HoldLevel(x, z);
             float r = HoldRate + (1f - HoldRate) * math.smoothstep(lo, lo + .2f, SmoothLit(tile, xw, zw, t));
             ahead = lit < .5f ? tile : unlitNb;   // the hex the front waits for
-            if (lit > 0f) r *= 1f + 1.1f * lit * math.smoothstep(10f, 30f, t - litAt[tile]);
+            if (lit > 0f) r *= 1f + 1.6f * lit * math.smoothstep(6f, 22f, t - litAt[tile]);
             return r;
         }
 

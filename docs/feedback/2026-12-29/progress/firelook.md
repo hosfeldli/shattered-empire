@@ -266,9 +266,13 @@ spread stays per hex.
 * **The field** (`FireField.cs`, plain C#): a sparse raster of 1/8-unit cells in 32x32 chunks. Each cell ahead of the front has
   an arrival time from a fast-marching (eikonal) step off its burnt neighbours, at a speed varied by three octaves of noise
   (fingers and bays) and by the wind (as wildfire.js: x (1 + 1.5 wind cos), floored .35), with unburnt islands where the noise
-  is low; and a clock that runs at 1 in ground the server has lit, slows to 3 % over the last ~.2 unit before ground it has
-  not lit (its hex edges warped by noise at three scales, up to ~.7 unit, so a waiting front meanders across a hex side and
-  never shows a straight side or a 60-degree corner) and catches up (to 2.1x) in a hex lit long ago. So the front creeps at
+  is low; and a clock that runs at 1 in ground the server has lit, slows to 3 % where the ground is not lit and catches up
+  (to 2.6x, from 6 s after the hex lit) in a hex lit long ago. "Lit" is a smooth blend, not the hex: the seven nearest hexes' lit states blended with a
+  compact kernel (1 - d^2/4)^3 (it reaches 2 units, so those seven are all that touch a hex and the blend is continuous),
+  read at a point warped by noise at three scales, and the front waits where it falls below a level that noise varies
+  along the line at two scales (.4-.66, about .35 unit of play). A lone lit hex waits on a circle (r .55-.8), a row's zigzag
+  becomes a meandering curve: no hex side or corner survives (a warp of the hexes' own edges, the first try, only bent
+  them; the 4x time-lapse still showed them). Joining mid-fire uses the same blend for its past. So the front creeps at
   the server's pace, waits short of an unlit hex, never jumps and never retreats. A newly lit hex with no front near it
   starts a zero-size lobe at a jittered point; joining a fire under way invents its past (no burst).
 * **Heat**: per front cell from the blaze of the hex behind (.55-1), x.72 while it waits for a hex with trees, 0 while it
@@ -276,12 +280,15 @@ spread stays per hex.
 * **Front markers** (`FireMarkers.cs`): up to 400 points riding the field's zero contour, each one strip with a persistent
   identity (seed and frame offset for life): projected onto the contour every frame and gliding there at most .4 unit/s;
   ten times a second the crowded give way (the younger fades over ~1 s) and stretched gaps fill (fading in), through a
-  spatial hash. Each strip's two ends are laid on the contour, so strips bend with the line and overlap by a third. Spacing
+  spatial hash. Each strip's two ends walk along the contour from the marker (two steps, each laid back on the line) and stop
+  short where it turns hard (a finger's tip, a bay closing), so strips bend with the line, overlap by a third and never
+  stick off it as a lone tongue; a marker off the line (fading where two fronts met) keeps a straight strip. Spacing
   .55 close in, 1.5/2.5/4x from higher up, wider again while the markers crowd the bodies' budget.
 * **The field window** (`EffectsRenderer.FireFront.cs`): 256x256 RGBA-half texels round the view (contour: seconds to the
   front clamped to +-5; heat; age), a cell apart close in and 2/4/8 cells apart from higher up, so every zoom reads the same
   front. Terrain.shader, GrassField.compute and the trees' char read it: `SE_FireFieldSmooth` (a quadratic B-spline over 3x3
-  texels on the time itself, a little per-pixel warp) makes the burn's edge, bays and islands curves, never the cells' steps.
+  texels on the time itself, a little per-pixel warp) makes the burn's edge, bays and islands curves, never the cells' steps;
+  it is read only within .6 unit of the line (deep in the black and far ahead the four-tap bilinear gives the same picture).
 * **The ground**: black right behind the flames, a glowing bed of embers at their foot only, coals dying over seconds, a
   narrow uneven yellow-brown singed rim ahead (.06-.26), a scorched brown half-burnt rim, fresh char ageing to ash over
   minutes; grass blades burn and singe from the same edge; crowns torch as the front passes their trees (a third of them,
