@@ -30,7 +30,7 @@ flame tempo 1.5/sqrt(D), a closed root with no flat-cut base).
 
 | # | Rework item | Status | Files |
 |---|-------------|--------|-------|
-| R0 | Element layer: every flame is a tongue, sheet or flamelet with its own place, size, stage and seed (`PutFlame`), mapped to `KeepFlame` today (a sheet = 1-3 bodies along its line, as wide as the line so its tempo stays slow), to `KeepSheet` or baked elements later in one function; distance budget 5 / 3 / 1 sub-flames (`FireLod`) | done | `Effects/EffectsRenderer.FireAnatomy.cs` (new) |
+| R0 | Element layer: every flame is a tongue, sheet or flamelet with its own place, size, stage and seed (`PutFlame`), mapped to firelook's API: tongues and flamelets `KeepFlame`, sheets `KeepSheet` (a window one sheet, a longer line 2-3 overlapping segments of uneven height), ground lines `KeepFront` (`ElFront`); with `-perf-off firesheet` 1-3 plain bodies along the line, as wide as it so the tempo stays slow; baked elements, if the A/B goes that way, in the same one function; distance budget 5 / 3 / 1 sub-flames (`FireLod`) | done | `Effects/EffectsRenderer.FireAnatomy.cs` (new) |
 | R1 | Windows: staged by compartment (rooms on one side and floor share a compartment; the fire reaches each by its distance from the origin): growth (dark smoke pouring from the head), flaming, burnt out; the strongest 6 / 3 / 1 flaming windows get a sheet rooted in the upper half of the opening, tip .1-.25 over the head, hugging the wall, own seed and surge | done | `EffectsRenderer.BurnSurface.cs` (`WindowAge`, `WindowStage`, `Compartments`), `EffectsRenderer.BuildingFire.cs` (`BuildingFireOpenings`) |
 | R2 | Roof breach: 4-8 uneven flamelets ~.3 tall over the origin rooms (band 2 on, the whole roof at band 3), roots sunk .03-.08, a burst every 2-5 s to ~1.5x, a roof-edge sheet in the lee, the dark column over the breach | done | `EffectsRenderer.BuildingFire.cs` |
 | R3 | Gutted interior: each opening's room drawn behind it (interior mapping, depth-tested, occluded by the frames): smoke banking down and a hot ceiling layer while it grows, flames rolling across the ceiling while it burns, char, ember speckle and an occasional small flame when burnt out; ember speckle and crack glow on the char (not evenly black) | done | `Resources/Shaders/BurnWindow.shader` (new), `InstancedLit.shader` (the char block), `SEBuildingBurn.hlsl` |
@@ -91,6 +91,9 @@ condition line and the `SE_Shade` line), `PerfFlags.cs` (the `DescribeOff` end),
 ## Release notes
 
 ### Visuals
-* Burning buildings burn like real ones: the fire starts in one window and spreads room to room, windows glow deep orange behind dark glass, flames pour out of the window heads and lick up the walls, the roof line catches as it is gutted.
-* Burning buildings char from where the fire started and soot streaks climb the walls above every burnt-out window; both stay after the fire is out. A heavy dark column rises over them and they come down in sparks and flame.
-* Burning vehicles burn from their engine deck and hatches with slow, smooth flames under white-grey smoke, and light the ground round them at night; burning wrecks too.
+* Burning buildings burn room by room: some windows only glow and pour smoke, some throw flames that hug the wall and lick above the window head, some are burnt out and dark with embers inside. Flames move at a real fire's slow pace.
+* A gutted building's roof breaks open into a ragged field of flames with bursts every few seconds, its edge lined with fire downwind, under a heavy dark column. Through the windows you see the rooms burning inside.
+* Burnt buildings char from where the fire started, with ash, glowing cracks and soot streaks over the windows that stay after the fire. A collapse throws up one big gout of flame, then the rubble burns down to a smoulder.
+* Burning vehicles and wrecks burn from their engine deck, hatches, windows and wheel arches, the fire spreading from one compartment to the next under black smoke.
+* Flamethrowers throw a torn stream of burning fuel that leaves a short fire line and small flames where it lands, with no orange haze or glow on the ground. Napalm burns as a low, very sooty pool that smoulders after.
+* At night burning windows and roofs light the walls and the street around them.
