@@ -456,6 +456,28 @@ namespace SE.Runtime.App
             bool Close() { for (int k = 0; k < 12; k++) { float a = k * Mathf.PI / 6f; if (fx.PlantFire(at.x + Mathf.Cos(a) * 1.5f, at.z + Mathf.Sin(a) * 1.5f, 0f).y > .01f) return true; } return false; }
             while (Time.time < limit && !Close()) { cam(at, d, 20f, -1f); Count(); yield return null; }
             Debug.Log($"FB-SHOTS treefront: the front is here after {Time.time - began:0} s, fire clock {fx.FireClock:0} s");
+            if (opts.Has("tp-perfonly"))
+            {
+                // cost of the burning (short, --vsync=0): the front in view, the trees' fire as it was and as it is now, in turn
+                var timing = new FrameTiming[1];
+                yield return settle(12f);
+                foreach (var (zoom, dist) in new[] { ("combat", d), ("middle", 14f) })
+                    for (int round = 0; round < 6; round++)
+                    {
+                        PerfFlags.OffTreeFire = round % 2 == 0;
+                        cam(at, dist, 20f, -1f); yield return settle(5f);
+                        float t0 = Time.realtimeSinceStartup; int frames = 0, timed = 0; double gpu = 0, cpu = 0;
+                        while (Time.realtimeSinceStartup - t0 < 3f)
+                        {
+                            frames++; FrameTimingManager.CaptureFrameTimings();
+                            if (FrameTimingManager.GetLatestTimings(1, timing) > 0 && timing[0].gpuFrameTime > 0) { gpu += timing[0].gpuFrameTime; cpu += timing[0].cpuMainThreadFrameTime; timed++; }
+                            yield return null;
+                        }
+                        Debug.Log($"FB-SHOTS perf treefront {zoom} {(PerfFlags.OffTreeFire ? "before" : "now")}: gpu {gpu / Mathf.Max(1, timed):0.00} ms, main thread {cpu / Mathf.Max(1, timed):0.00} ms, {frames / (Time.realtimeSinceStartup - t0):0.0} fps");
+                    }
+                PerfFlags.OffTreeFire = false; atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood(); rts.PitchOverride = -1f;
+                yield break;
+            }
             yield return TreeClip(dir, "front", opts.Float("tf-clip", 75f), false, age => { cam(at, d, 20f, -1f); Count(); });
             Report("after the clip");
             // where it burns now: the plant nearest the middle whose edge is half way up

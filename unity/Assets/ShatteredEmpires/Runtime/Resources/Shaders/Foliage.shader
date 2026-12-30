@@ -657,7 +657,7 @@ Shader "SE/Foliage"
                 UNITY_BRANCH if (fireV.a > .002h)
                 {
                     half ch = fireV.a;
-                    if (_TreePass > .5 && _SE_BurnFront.z > .5) ch = SE_BurnLine(i.positionWS, (half)((i.positionWS.y - i.rootWS.y) / max(i.vary.z, .05)), fireV.a, fireV.g, burnGlow);
+                    if (_SE_BurnFront.z > 1.5) ch = SE_BurnLine(i.positionWS, (half)((i.positionWS.y - i.rootWS.y) / max(i.vary.z, .05)), fireV.a, fireV.g, burnGlow);
                     half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
                     if (_TreePass > .5)
                     {
@@ -722,7 +722,7 @@ Shader "SE/Foliage"
                 half crownRim = 0, trunkEmber = 0;   // fb/firelook crown burn
                 // fb/treepass: this leaf's own char (the fire's line climbs through the plant) and the line's glow
                 half chL = fireV.a; half2 burnGlow = 0;
-                UNITY_BRANCH if (_TreePass > .5 && !rock && _Grass < .5 && _Wind < 1.5 && fireV.a > .002h && _SE_BurnFront.z > .5)
+                UNITY_BRANCH if (_TreePass > .5 && !rock && _Grass < .5 && _Wind < 1.5 && fireV.a > .002h && _SE_BurnFront.z > 1.5)
                     chL = SE_BurnLine(i.impUV.xyz, (half)(i.objectPos.y / max(i.vary.z, .05)), fireV.a, fireV.g, burnGlow);
                 half3 albedoS = saturate(i.color.rgb);     // sRGB-space tint x vertex colour
                 half3 albedo = SRGBToLinear(albedoS);      // linear from here on
@@ -999,7 +999,7 @@ Shader "SE/Foliage"
                 color = clamp(color, 0, rock ? 4.0h : 1.0h);
                 // fb/firelook: the burning rim of the crown's holes and the trunk's embers glow past the clamp (HDR, held to one
                 // brightness through the day by _SE_BurnFront.y)
-                color += half3(1.0h, .3h, .05h) * ((half)saturate(fireV.g * 3.0h) * crownRim * (_TreePass > .5 ? .4h : .1h) + trunkEmber * 1.0h) * (half)_SE_BurnFront.y;
+                color += half3(1.0h, .3h, .05h) * ((half)saturate(fireV.g * 3.0h) * crownRim * (_TreePass > .5 && _SE_BurnFront.z > 1.5 ? .4h : .1h) + trunkEmber * 1.0h) * (half)_SE_BurnFront.y;
                 if (_TreePass > .5) color += SE_BurnGlow(burnGlow) * ((leaf || twig ? 1.0h : .6h) * (half)_SE_BurnFront.y);   // fb/treepass: the edge that eats up through the plant
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), coverage);
             }

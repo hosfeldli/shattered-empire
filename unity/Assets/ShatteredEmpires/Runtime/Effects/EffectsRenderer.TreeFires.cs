@@ -37,7 +37,7 @@ namespace SE.Runtime.Effects
         /// <summary>The crown fires in hexes that have just burnt out (a few hexes a tick, in turn).</summary>
         void LateCrowns()
         {
-            if (LateTrees == null || !FieldOn || ViewDistance > FarFireDistance) return;
+            if (LateTrees == null || !FieldOn || PerfFlags.OffTreeFire || ViewDistance > FarFireDistance) return;
             int n = LateTrees(ViewFocus.x, ViewFocus.z, math.max(6f, ViewDistance * 1.25f), crownBuf, crownBorn);
             for (int k = 0; k < n; k++)
             {
@@ -52,7 +52,7 @@ namespace SE.Runtime.Effects
             int key = CrownFireKey(t.x, t.y);
             uint u = unchecked((uint)key * 2654435761u);
             float pick = (u >> 20) / 4096f, h1 = ((u >> 10) & 1023) / 1024f, h2 = (u & 1023) / 1024f;
-            if (t.w < .06f || pick > TorchShare(t.z)) return false;
+            if (t.w < .06f || pick > (PerfFlags.OffTreeFire ? .38f : TorchShare(t.z))) return false;
             if (float.IsNaN(age) || age < 0f) return true;
             float a0 = .8f + 4.5f * h1, stay = 6f + 4f * h2;
             if (age > a0 + stay + 4f) return false;

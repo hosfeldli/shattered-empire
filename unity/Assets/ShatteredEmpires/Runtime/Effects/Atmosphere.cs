@@ -544,7 +544,7 @@ namespace SE.Runtime.Effects
                 SE.Runtime.PerfFlags.OffFireGrade ? 1f : Mathf.Pow(2f, -T(TExposure)) * (1f - .1f * night),
                 SE.Runtime.PerfFlags.OffFlameFlow ? 0f : 1f, SE.Runtime.PerfFlags.OffFireSmoke6 ? 0f : 1f));
             Shader.SetGlobalVector(BurnFrontId, new Vector4(SE.Runtime.PerfFlags.OffBurnFront ? 0f : 1f, Mathf.Pow(2f, -T(TExposure)) * (1f - .1f * night),
-                SE.Runtime.PerfFlags.OffCrownBurn ? 0f : 1f, Gloom));
+                SE.Runtime.PerfFlags.OffCrownBurn ? 0f : SE.Runtime.PerfFlags.OffTreeFire ? 1f : 2f, Gloom));   // fb/treepass: 2, the fire's line climbs the plants (Foliage.shader SE_BurnLine)
             grading.contrast.Override(Mathf.Lerp(8f, 4f, overcast) + AcesContrast + 6f * night + 6f * winterK + 4f * springK);
             if (springK > 0f || winterK > 0f) grading.saturation.Override(grading.saturation.value + 5f * springK + 6f * winterK);
             // trailer pass 4 grade2 (user: "contrast, colour grading and bloom"): a firmer, richer grade (more contrast, a

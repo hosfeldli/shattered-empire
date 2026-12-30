@@ -105,7 +105,7 @@ half SE_FieldChar(float3 wp, half hexChar)
     return (half)lerp(hexChar, c, ff.w * (1 - smoothstep(150, 220, ff.y)));
 }
 // fb/firelook (2026-12-29): x 1 = the burn front look (the terrain's glowing front line and smoulder spots), y the fire's
-// emissive for the time of day (as Billboard's _SE_FireGrade.y), z 1 = the crown burn-away and ember-speckled trunks
+// emissive for the time of day (as Billboard's _SE_FireGrade.y), z 1 = the crown burn-away and ember-speckled trunks, 2 = the glowing line climbing a burning plant too
 // (Foliage.shader). 0 when unset: the look before. Set by Atmosphere.
 float4 _SE_BurnFront;
 // blightatmo (2026-12-22): corruption of the land (Horde/MireCorruption.cs). r = how long the Mire's slick has held the hex
