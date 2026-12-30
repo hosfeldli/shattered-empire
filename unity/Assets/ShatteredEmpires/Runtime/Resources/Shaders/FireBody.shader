@@ -195,6 +195,8 @@ Shader "SE/FireBody"
             uint flags = FBFlags(i.data5.w);
             float dist = tIn + (tOut - tIn) * .5;
             float near = 1 - saturate((dist - 3) / 12);
+            // out at operational range a flame is a few dozen pixels: its tongues sharpen and its clump (a round ball there) goes
+            float far = saturate((dist - 5) / 7);
             // the field: carried up through the flame at what the eye sees of a real flame (.6 of its height a puff, every
             // octave at that one speed), two layers of it half a cycle apart, each re-seeded while its weight is nothing
             // (a cycle of two puffs), the blend renormalised so its contrast holds; a front's is anchored in the world
@@ -226,7 +228,7 @@ Shader "SE/FireBody"
                 if (shaped)
                 {
                     // high contrast, then the erosion threshold against an envelope round the curved spine
-                    n = saturate((n - .5) * 1.6 + .5);
+                    n = saturate((n - .5) * lerp(1.6, 2.4, far) + .5);
                     float hvk = hh / topK;
                     float hk = saturate(hvk);
                     // the puffing wave: necks and bulges (and a sideways kink) carried up with the field, one bulge a puff,
@@ -255,7 +257,7 @@ Shader "SE/FireBody"
                         float rc = R * (.5 - .25 * u) * (.6 + .4 * sqrt(saturate(1 - ((.62 - cy) / ry) * ((.62 - cy) / ry))));
                         float3 dc3 = float3(p.x - cxz.x, (p.y - root - hc * H) / 1.7, p.z - cxz.y);
                         float ec = 1 - dot(dc3, dc3) / max(rc * rc, 1e-6);
-                        float dc = (n - .5) * .9 + ec * .9 - .12 - .6 * u;
+                        float dc = (n - .5) * .9 + ec * .9 - .12 - .6 * u - .8 * far;
                         if (dc > dk) { dk = dc; clumpHeat = max(clumpHeat, saturate(ec) * (1 - u)); }
                         clumpSoot = max(clumpSoot, saturate(ec + .3) * smoothstep(.35, .9, u));
                     }
@@ -275,7 +277,7 @@ Shader "SE/FireBody"
                 hgt += saturate(hh) / ns;
             }
             float3 p = ro + rd * dist;
-            float cov = smoothstep(0, shaped ? .2 : .22, d) * smoothstep(0, shaped ? .15 : .3, thick);
+            float cov = smoothstep(0, shaped ? lerp(.2, .09, far) : .22, d) * smoothstep(0, shaped ? .15 : .3, thick);
             // no hard line where the flame meets the ground, nor at its root plane
             cov *= saturate((sceneT - tIn) / max(H * .1, .02));
             cov *= smoothstep(0, .08, (p.y - root) / H);

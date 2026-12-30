@@ -70,7 +70,8 @@ Shader "SE/FireCards"
                 float3 roll = float3(FCT(q) - .5, 0, FCT(q + 19.3) - .5) * 3;
                 float3 lean = (wind / max(wl, 1e-4) * saturate(wl) * lerp(.95, .6, saturate(R0 / .35)) + roll * .15) * H;
                 // the card: as tall as the flame and its tips, as wide as its foot (a sheet or front: its length)
-                float Hc = H * _SE_CardParams.y * (.85 + .3 * frac(seed * .37));
+                // as tall as the volume's visible flame (its envelope tops out near .8-1 of H), so the A/B compares like with like
+                float Hc = H * _SE_CardParams.y * .8 * (.85 + .3 * frac(seed * .37));
                 float Wc = ft.shape.z > 0 ? 2 * ft.shape.z * (.75 + .25 * heat) + R : clamp(2.6 * R, .4 * H, _SE_CardParams.z * H);
                 float3 root = ft.baseH.xyz;
                 float3 toCam = _WorldSpaceCameraPos - root;
@@ -129,7 +130,7 @@ Shader "SE/FireCards"
                 float3 col = lerp(float3(.25, .02, .003), float3(.85, .16, .015), saturate(heat / .3));
                 col = lerp(col, float3(1.0, .36, .04), saturate((heat - .3) / .25));
                 col = lerp(col, float3(1.0, .60, .16), saturate((heat - .55) / .25));
-                col = lerp(col, float3(1.0, .82, .50), saturate((heat - .82) / .18) * saturate(1 - hv / .3));
+                col = lerp(col, float3(1.0, .82, .50), saturate((heat - .88) / .12) * saturate(1 - hv / .22));
                 float nightK = saturate(_SE_TimeOfDay.y);
                 col.g *= 1 - .1 * nightK * (1 - heat * .5);
                 float lumC = dot(col, float3(.3, .55, .15));
