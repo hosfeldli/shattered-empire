@@ -1280,15 +1280,15 @@ export function stageFlames(game, key = 'fbflames') {
   }
   const light2 = () => { igniteTile(game, fire2); for (let d = 0; d < 2; d++) { const n = NB[fire2 * 6 + d]; if (n >= 0 && fuelOf(game, n) > 0) igniteTile(game, n); } };
   if (fire2 >= 0 && late < 0) light2();
-  // late: lit then, and again in the deepest stand left within 10 units whenever fewer than eight hexes burn (the proof takes minutes)
+  // late: lit then, and again in the deepest stand left within 9 hexes whenever fewer than eight hexes burn (the proof takes minutes)
   if (fire2 >= 0 && late >= 0) {
     let litAt = -1;
     addDevTask(game, { name: 'fbfirelate', every: 1, phase: 0, budget: 4, deferrable: false, fn: () => {
       if (game.time < late || (litAt >= 0 && (game.time - litAt < 25 || game.wildfire.burn.size >= 8))) return;
       if (litAt < 0) light2();
       else {
-        let at = -1, most = 6;
-        for (const t of disk(fire2, 6)) { if (fuelOf(game, t) <= 0 || game.wildfire.burn.has(t)) continue; let k = 0; for (const n of disk(t, 2)) if (fuelOf(game, n) > 0) k++; if (k > most) { most = k; at = t; } }
+        let at = -1, most = 3;
+        for (const t of disk(fire2, 9)) { if (fuelOf(game, t) <= 0 || game.wildfire.burn.has(t)) continue; let k = 0; for (const n of disk(t, 2)) if (fuelOf(game, n) > 0) k++; if (k > most) { most = k; at = t; } }
         if (at >= 0) igniteTile(game, at);
       }
       litAt = game.time;

@@ -127,10 +127,12 @@ namespace SE.Runtime.App
             if (Part("count"))
             {
                 yield return Pick("front"); cam(at, 3.5f, Along(line), -1f); yield return settle(3f);
+                // by the frame cap, not the screen: a window behind another gets a few frames a second with vsync on
+                int syncC = QualitySettings.vSyncCount, rateC = Application.targetFrameRate; QualitySettings.vSyncCount = 0; Application.targetFrameRate = 60; yield return settle(1f);
                 EffectsRenderer.ResetStripStats(); EffectsRenderer.StripStats = true; FireMarkers.ResetStats();
                 float t0 = Time.realtimeSinceStartup, m0 = session.ServerTime;
                 while (Time.realtimeSinceStartup - t0 < 60f) yield return null;
-                EffectsRenderer.StripStats = false;
+                EffectsRenderer.StripStats = false; QualitySettings.vSyncCount = syncC; Application.targetFrameRate = rateC;
                 Debug.Log($"FB-SHOTS firelate counters, match time {m0:0}-{session.ServerTime:0} s, {EffectsRenderer.StatStripFrames} frames: playback error max {EffectsRenderer.StatPhaseErr * 100f:0.000} % of dt x frame rate, smallest advance {EffectsRenderer.StatPhaseMin:0.0000}; "
                     + $"largest step a frame: strip end {EffectsRenderer.StatEndStep:0.0000}, middle foot {EffectsRenderer.StatRootStep:0.0000}, card height {EffectsRenderer.StatHStep:0.0000} unit, fade {EffectsRenderer.StatFadeStep:0.0000}; "
                     + $"order swaps between overlapping strips {EffectsRenderer.StatSwaps}; marker step max {FireMarkers.StatStep:0.0000} ({FireMarkers.StatOver} over .02); CPU strips {EffectsRenderer.StatTickMs:0.0000} ms a frame, flame splat {EffectsRenderer.StatSplatMs:0.0000} ms a refill x {EffectsRenderer.StatSplats}");
