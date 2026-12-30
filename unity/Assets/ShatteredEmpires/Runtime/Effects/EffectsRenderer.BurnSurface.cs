@@ -388,13 +388,18 @@ namespace SE.Runtime.Effects
             }
         }
 
-        /// <summary>A building gone: its window, roof and edge flames (its tag + 0-219, BuildingFire.cs) die with it in a couple of
-        /// seconds, small, under the collapse's dust; unfed they faded over ~15 s, hanging in the air.</summary>
+        /// <summary>A building gone: its window, roof and edge flames (its tag + 0-219, BuildingFire.cs) and its breach flames
+        /// (BreachFire) die with it in a couple of seconds, small, under the collapse's dust; unfed they faded over ~15 s, hanging
+        /// in the air.</summary>
         void DouseBuildingFlames(int id)
         {
             int tag = 0x30000000 ^ (id * 256);
-            for (int k = 0; k < 220; k++)
-                if (bodyIndex.TryGetValue(tag + k, out int i)) { bodies[i].Heat = math.min(bodies[i].Heat, .04f); bodies[i].Seen = markClock - 10f; }
+            for (int k = 0; k < 228; k++)
+                Douse(k < 220 ? tag + k : 0x10000000 ^ (id * 8 + (k - 220)));
+            void Douse(int key)
+            {
+                if (bodyIndex.TryGetValue(key, out int i)) { bodies[i].Heat = math.min(bodies[i].Heat, .04f); bodies[i].Seen = markClock - 10f; }
+            }
         }
 
         /// <summary>fb/buildingfire rework (the research report's collapse row: a one-off build-up and dissipation, then a rubble
