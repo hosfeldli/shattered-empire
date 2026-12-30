@@ -180,25 +180,27 @@ namespace SE.Runtime.Effects
         /// server has not lit (its hex edges warped by noise at two scales, so a waiting front is ragged, never a straight hex
         /// side), up to 2.1 in a hex lit long ago that the front has not crossed yet. tile: the warped point's hex; lit how lit
         /// it is; heatHex the hex whose blaze feeds the front there.</summary>
-        float Rate(float x, float z, float t, out int tile, out float lit, out int heatHex)
+        float Rate(float x, float z, float t, out int tile, out float lit, out int heatHex, out int ahead)
         {
             float2 w = Warp(x, z);
             float xw = x + w.x, zw = z + w.y;
             tile = grid.TileAt(xw, zw);
-            heatHex = tile; lit = 0f;
+            heatHex = tile; lit = 0f; ahead = -1;
             if (tile < 0) return HoldRate;
             float dx = grid.DxWrap(grid.CenterX(tile), xw), dz = zw - grid.CenterZ(tile);
             lit = LitK(tile, t);
             float toLit = 2f, toUnlit = 2f, best = -1f;
+            int unlitNb = -1;
             for (int d = 0; d < 6; d++)
             {
                 float e = .8660254f - (dx * HexMath.DirX[d] + dz * HexMath.DirZ[d]);   // to that side's edge
                 int nb = grid.Neighbor(tile, d);
                 float ln = nb >= 0 ? LitK(nb, t) : 0f;
                 if (ln > .5f) { if (e < toLit) toLit = e; if (lit < .5f && blaze[nb] > best) { best = blaze[nb]; heatHex = nb; } }
-                else if (e < toUnlit) toUnlit = e;
+                else if (e < toUnlit) { toUnlit = e; unlitNb = nb; }
             }
             float r = math.lerp(Profile(toLit), Profile(-toUnlit), lit);
+            ahead = lit < .5f ? tile : unlitNb;   // the hex the front waits for
             if (lit > 0f) r *= 1f + 1.1f * lit * math.smoothstep(10f, 30f, t - litAt[tile]);
             return r;
         }
@@ -371,13 +373,13 @@ namespace SE.Runtime.Effects
                 int k = K(i, j);
                 if (c == null || c.St[k] != Ahead) { RemoveFront(q); continue; }
                 float x = CX(i), z = CZ(j);
-                float r = Rate(x, z, t, out int tile, out float lit, out int heatHex);
+                float r = Rate(x, z, t, out int tile, out float lit, out int heatHex, out int ahead);
                 c.Clock[k] += r * dt; c.Rate[k] = r;
                 // the heat: the blaze of the hex burning behind; lower while it waits for trees ahead to catch, nothing where
                 // there is nothing ahead to burn
                 float bl = heatHex >= 0 ? blaze[heatHex] : 0f;
                 float target = bl > .02f ? .55f + .45f * bl : 0f;
-                if (r < .3f) target *= lit < .5f && Trees(tile, t) ? .72f : 0f;
+                if (r < .3f) target *= Trees(ahead, t) ? .72f : 0f;   // the hex it waits for: trees, or nothing to burn
                 float hk = c.Heat[k];
                 hk += (target - hk) * math.saturate(dt * (target > hk ? 1f : .3f));
                 c.Heat[k] = hk;
@@ -495,7 +497,7 @@ namespace SE.Runtime.Effects
         /// descends up the rows).</summary>
         public void FillWindow(ushort[] px, int i0, int jTop, int w, int h, int step, float t)
         {
-            ushort aheadC = UnityEngine.Mathf.FloatToHalf(ContourClamp), aheadA = UnityEngine.Mathf.FloatToHalf(-FMax), zero = UnityEngine.Mathf.FloatToHalf(0f);
+            ushort aheadC = (ushort)math.f32tof16(ContourClamp), aheadA = (ushort)math.f32tof16(-FMax), zero = 0;
             for (int r = 0; r < h; r++)
             {
                 int j = jTop - r * step, row = r * w * 4;
@@ -513,9 +515,9 @@ namespace SE.Runtime.Effects
                     }
                     int k = K(iw, j);
                     float f = FOf(c, k, t);
-                    px[o] = UnityEngine.Mathf.FloatToHalf(math.clamp(f, -ContourClamp, ContourClamp));
-                    px[o + 1] = UnityEngine.Mathf.FloatToHalf(HeatOf(c, k, t));
-                    px[o + 2] = UnityEngine.Mathf.FloatToHalf(math.max(-f, -4000f));
+                    px[o] = (ushort)math.f32tof16(math.clamp(f, -ContourClamp, ContourClamp));
+                    px[o + 1] = (ushort)math.f32tof16(HeatOf(c, k, t));
+                    px[o + 2] = (ushort)math.f32tof16(math.min(-f, 60000f));
                     px[o + 3] = zero;
                 }
             }

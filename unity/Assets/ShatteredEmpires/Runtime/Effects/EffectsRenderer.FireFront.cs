@@ -15,7 +15,7 @@ namespace SE.Runtime.Effects
     ///     laid on the contour too, so the strips bend with the line and overlap their neighbours by about a third;
     ///   * the strip's flames: the heat of the field at its foot (the blaze of the hex burning behind, lower while the front waits,
     ///     dying over a few seconds where nothing is left to burn), its height world noise along the front and a slow surge;
-    ///   * the FIELD WINDOW (<see cref="FieldRes"/>² cells, 1/8 unit each, round the view, ~15 Hz): r f in seconds (ahead the
+    ///   * the FIELD WINDOW (<see cref="FieldRes"/>² texels round the view, ~15 Hz): r f in seconds (ahead the
     ///     seconds until the front arrives, behind minus the seconds since it passed), g the front's heat. Terrain.shader paints the
     ///     glowing edge at the flames' foot, the char right behind it and the ash ageing from it; GrassField.compute burns the
     ///     blades from it; the crowns torch as the front passes their trees. Its texels 2, 4 or 8 cells apart from higher up, so the
@@ -25,7 +25,7 @@ namespace SE.Runtime.Effects
     public sealed partial class EffectsRenderer
     {
         readonly FireField field = new FireField();
-        const int FieldRes = 384;
+        const int FieldRes = 256;
 
         /// <summary>The fire is drawn from the arrival field (needs the front bodies).</summary>
         bool FieldOn => !PerfFlags.OffFireField && SheetsOn;
@@ -54,11 +54,20 @@ namespace SE.Runtime.Effects
         {
             if (!FieldOn || field.Grid == null) { if (frontMapLive) { frontMapLive = false; Shader.SetGlobalVector(FrontRectId, Vector4.zero); } fronts.Clear(); return; }
             field.Wind = new float2(Wind.x, Wind.z);
+            var cam = Camera.main;
+            if (cam != null) { var r = cam.transform.right; crownTan = math.normalizesafe(new float2(r.x, -r.z), new float2(1, 0)); }   // map xz
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             field.Tick(markClock);
             if (!field.Any) { fronts.Clear(); UpdateFrontMap(); return; }
             UpdateMarkers(dt);
             UpdateFrontMap();
+            float ms = (float)((System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+            FieldCpuMs += (ms - FieldCpuMs) * .02f; if (ms > FieldCpuPeak) FieldCpuPeak = ms;
         }
+
+        /// <summary>The field's main-thread cost per frame (march, markers, window; a running mean and the worst frame), for the
+        /// hand-back's cost check.</summary>
+        public float FieldCpuMs, FieldCpuPeak;
 
         void UpdateMarkers(float dt)
         {
@@ -74,6 +83,8 @@ namespace SE.Runtime.Effects
         }
 
         float markerCrowd = 1f;
+        /// <summary>The camera's right in map xz: the crowns' strips stand across the view (FireBodies.cs).</summary>
+        float2 crownTan = new float2(1, 0);
 
         /// <summary>A marker's front body this frame: its strip's ends laid on the contour, its flames from the field's heat.</summary>
         void KeepMarker(in FireMarkers.Marker mk, float t)
@@ -156,13 +167,17 @@ namespace SE.Runtime.Effects
                 return;
             }
             // the window's texels a cell apart close in, 2, 4 or 8 cells from higher up (so it covers the view at every zoom:
-            // 48 units across close in, 384 at the strategic zoom), with a margin so a zoom held near a step does not flip it
-            float want1 = ViewDistance / 11f;
+            // 32 units across close in, 256 at the strategic zoom), with a margin so a zoom held near a step does not flip it
+            float want1 = ViewDistance / 8f;
             if (want1 > frontStep * 1.15f && frontStep < 8) frontStep *= 2;
             else if (want1 < frontStep * .5f / 1.15f && frontStep > 1) frontStep /= 2;
             // the strategic zoom moves the front a pixel in seconds: 5 refills a second there
-            float every = frontStep >= 4 ? .2f : 1f / 15f;
+            float every = frontStep >= 8 ? .2f : frontStep >= 4 ? 1f / 7.5f : 1f / 15f;
             if (frontMapLive && fxClock - frontMapAt < every && fxClock >= frontMapAt) return;
+            // nothing moved (the game paused, the view still): the window stands
+            int fi = field.ColumnOf(ViewFocus.x), fj = field.RowOf(ViewFocus.z);
+            if (frontMapLive && markClock == frontMapClock && fi == frontMapI && fj == frontMapJ && frontStep == frontMapStep) return;
+            frontMapClock = markClock; frontMapI = fi; frontMapJ = fj; frontMapStep = frontStep;
             frontMapAt = fxClock;
             if (frontMap == null)
             {
@@ -184,6 +199,7 @@ namespace SE.Runtime.Effects
             Shader.SetGlobalVector(FrontInfoId, new Vector4(FieldRes, FieldRes, st, 0f));
         }
 
-        int frontStep = 1;
+        int frontStep = 1, frontMapI, frontMapJ, frontMapStep;
+        float frontMapClock = -1f;
     }
 }

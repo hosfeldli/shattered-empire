@@ -604,7 +604,16 @@ namespace SE.Runtime.Effects
                 float gy = GroundAt != null ? GroundAt(t.x, t.y) : p.y;
                 // seated in the crown (a fifth of the way up the tree), its tongues among the leaves and licking a little
                 // above them (taller, they hovered over the crown as a fireball)
-                KeepFlame(tile * 8 + slot, BodyCrown, new float3(t.x, gy + h * .2f, t.y), math.clamp(cr * .85f, .07f, .36f), h * (.62f + .25f * ht), math.saturate((.35f + .65f * level) * win));
+                float lvC = math.saturate((.35f + .65f * level) * win);
+                if (fieldOn && ViewDistance < 7.5f)
+                {
+                    // checkpoint 2b (the coordinator: "the round orange blobs under the oaks' crowns are the old volumes; give the
+                    // crowns the baked look too, seated in the leaves"): close in, a baked strip standing in the crown, its foot a
+                    // third of the way up the tree among the leaves, turned to the camera
+                    var root = new float3(t.x, gy + h * .32f, t.y);
+                    KeepFront(CrownStripKey(tile, slot), root, new float3(crownTan.x, 0, crownTan.y), math.clamp(cr * 1.05f, .1f, .45f), h * (.55f + .2f * ht), lvC, root.y, root.y);
+                }
+                else KeepFlame(tile * 8 + slot, BodyCrown, new float3(t.x, gy + h * .2f, t.y), math.clamp(cr * .85f, .07f, .36f), h * (.62f + .25f * ht), lvC);
                 slot++;
             }
             // behind the edge: a smoulder here and there
@@ -613,6 +622,7 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>Front segment keys: their own range, clear of the crown and smoulder keys (tile * 8 + k) and the others.</summary>
+        static int CrownStripKey(int tile, int slot) => unchecked((int)0x58000000 + tile * 8 + slot);
         static int FrontKey(int tile, int d, int s) => unchecked((int)0x50000000 + tile * 12 + d * 2 + s);
 
         /// <summary>Sparks and shimmer over a burning hex near the view; returns the particles spent (1 for the hex itself).</summary>
