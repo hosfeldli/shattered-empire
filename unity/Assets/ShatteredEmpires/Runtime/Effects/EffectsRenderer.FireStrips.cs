@@ -158,7 +158,8 @@ namespace SE.Runtime.Effects
             b.CardH += math.clamp((cardH - b.CardH) * (1f - math.exp(-dt / .3f)), -.6f * dt, .6f * dt);
             // a front catching, or dying where nothing is left to burn, takes about a second: from its heat alone (.02 to .3) a new
             // strip stood at full height within ten frames, a flash beside a line that had been dark
-            b.Vis += math.clamp(math.smoothstep(.02f, .3f, b.Heat) - b.Vis, -1.4f * dt, .9f * dt);
+            float vis = math.smoothstep(.02f, .3f, b.Heat);
+            b.Vis = b.Quick ? vis : b.Vis + math.clamp(vis - b.Vis, -1.4f * dt, .9f * dt);
             b.Fps += (fps - b.Fps) * (1f - math.exp(-dt));
             if (running) { b.Phase += dt * b.Fps; if (b.Phase >= 64f) b.Phase -= 64f * math.floor(b.Phase / 64f); }
         }
@@ -189,9 +190,9 @@ namespace SE.Runtime.Effects
             // its glided root and ends, from the body's (the wrap the body's)
             float3 rt = root + MapSpace.W(MapDelta(b.Pos, b.GR));
             float3 a = root + MapSpace.W(MapDelta(b.Pos, b.GA)), c = root + MapSpace.W(MapDelta(b.Pos, b.GB));
-            float cardH = b.CardH * (.4f + .6f * b.Vis), fps = b.Fps;   // it rises from the ground as it catches, and sinks as it dies
+            float cardH = b.Quick ? b.CardH : b.CardH * (.4f + .6f * b.Vis), fps = b.Fps;   // it rises from the ground as it catches, and sinks as it dies
             float len = math.max(math.length(c.xz - a.xz), .05f);
-            float fade = math.smoothstep(0f, 1f, b.Vis);   // checkpoint 2b: a dying front fades, it does not pop
+            float fade = b.Quick ? b.Vis : math.smoothstep(0f, 1f, b.Vis);   // checkpoint 2b: a dying front fades, it does not pop
             // how end-on the strip is seen (its line against the horizontal view at its middle): the whole strip as it lies fades
             // out as three pieces standing on the line fade in
             float2 ah = c.xz - a.xz, vh = math.normalizesafe(stripCam.xz - rt.xz, new float2(0f, 1f));
