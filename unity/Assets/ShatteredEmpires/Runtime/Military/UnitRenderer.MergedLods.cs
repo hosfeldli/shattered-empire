@@ -26,6 +26,7 @@ namespace SE.Runtime.Military
             Technical,   // 2026-12-19
             Jet,         // 2026-12-19: the fighter jet
             AirDefenseBase, AirDefenseTop, AirDefenseGuns,   // aamodel 2026-12-20: the AA gun split three ways (hull, turret + radar, guns)
+            ArmoredCarDown, TechnicalDown, ScoutDown,   // fb/gunner 2026-12-30: burning, nobody at the gun (UnitRenderer.GunnerDown.cs)
             Count
         }
 
@@ -37,6 +38,7 @@ namespace SE.Runtime.Military
             "Technical",
             "Jet",
             "AirDefenseBase", "AirDefenseTop", "AirDefenseGuns",
+            "ArmoredCar", "Technical", "Scout",   // fb/gunner: the same models, the gunner left out as they load
         };
 
         const int VLodCount = (int)VLod.Count;
@@ -57,6 +59,11 @@ namespace SE.Runtime.Military
                 var lod1 = ModelLibrary.Get(VLodNames[i] + "_lod1");
                 if (lod1 == null) continue;   // not authored (or unreadable): the old path draws this type
                 var lod2 = ModelLibrary.Get(VLodNames[i] + "_lod2");
+                if (i >= (int)VLod.ArmoredCarDown && i <= (int)VLod.ScoutDown)
+                {
+                    lod1 = GunnerDownMesh(VLodNames[i] + "_lod1", lod1);
+                    if (lod2 != null) lod2 = GunnerDownMesh(VLodNames[i] + "_lod2", lod2);
+                }
                 if (i == (int)VLod.HowitzerTop && !PerfFlags.OffGunLay)
                 {
                     // fb/jank: the SP gun's turret without its baked barrel (cut past the cabin face); the barrel is drawn as its
@@ -191,6 +198,7 @@ namespace SE.Runtime.Military
                 case Kind.FieldGun: m = VLod.FieldGun; break;
                 default: return false;
             }
+            m = GunnerDownLod(m, slot);
             if (merged[(int)m] == null) return false;
             bool tracked = kind == Kind.Tank || kind == Kind.AutoTank || kind == Kind.SpGun || kind == Kind.Ifv;
             // motion pass: the same tilt, suspension and heave as the close-up model (UnitRenderer.Vehicles.cs)
