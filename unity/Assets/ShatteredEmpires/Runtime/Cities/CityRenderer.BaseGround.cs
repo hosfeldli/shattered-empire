@@ -135,7 +135,7 @@ namespace SE.Runtime.Cities
             // (2026-12-30: the blast doors of the old bunker wall are gone: the forward base's yard has its own gates)
         }
 
-        /// <summary>The headquarters' concrete apron: the inradius of its octagon (build_buildings.py headquarters, .61 drawn).</summary>
+        /// <summary>The headquarters' concrete apron: the inradius of its octagon (build_headquarters.py, .854 to the corners).</summary>
         const float HqApron = .61f * .9239f * HqScale;
 
         /// <summary>A built plot in the scheme: a concrete apron with a kerb, a worn white lot line, the facility's accent as two

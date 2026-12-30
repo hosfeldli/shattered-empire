@@ -616,6 +616,9 @@ class Builder:
                 continue
             if p.role == 'glass':
                 m = nd_min(c)
+                if m < .92 and getattr(rec, 'cut_glass', False):   # the wall behind it is gone: no pane hangs in the air
+                    bmesh.ops.delete(a.bm, geom=faces, context='FACES')
+                    continue
                 blown = m < 1.7 or (st == 2 and _hash(p.idx, 3, 1, seed) < .35) or (st == 1 and _hash(p.idx, 4, 1, seed) < .12)
                 if blown:
                     k = a.keys.index('interior')

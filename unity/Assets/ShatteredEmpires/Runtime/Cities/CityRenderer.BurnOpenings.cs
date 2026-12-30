@@ -24,20 +24,20 @@ namespace SE.Runtime.Cities
         static readonly Dictionary<string, List<Opening>> openingsOf = new Dictionary<string, List<Opening>>();
 
         /// <summary>Forward base (2026-12-30): the headquarters is a walled yard, so its fire, soot and breaches belong to the
-        /// operations building inside (build_buildings.py headquarters), whose height differs per tier, not to the recorded
+        /// buildings inside (tools/blender/build_headquarters.py), whose heights differ per tier, not to the recorded
         /// footprint (the yard wall). Keyed by the staged model.</summary>
         static readonly Dictionary<string, List<FootRect>> yardWalls = new Dictionary<string, List<FootRect>>
         {
-            // (drawn numbers of the recipe; Yard writes them at the model's size)
-            ["town"] = new List<FootRect> { Yard(.22f, .135f, .144f) },
-            ["town_t2"] = new List<FootRect> { Yard(.22f, .135f, .268f), Yard(.125f, .11f, .386f) },
-            ["town_t3"] = new List<FootRect> { Yard(.22f, .135f, .392f), Yard(.125f, .11f, .51f) },
+            // the core, the brick quarters, the signals wing, the plant room, then what stands on the core (x is the recipe's, mirrored)
+            ["town"] = new List<FootRect> { Yard(0f, -.08f, .22f, .22f, .305f), Yard(-.4125f, -.09f, .1875f, .145f, .176f), Yard(.4125f, -.09f, .1875f, .145f, .20f), Yard(0f, -.392f, .155f, .086f, .17f) },
+            ["town_t2"] = new List<FootRect> { Yard(0f, -.08f, .22f, .22f, .425f), Yard(-.4125f, -.09f, .1875f, .145f, .296f), Yard(.4125f, -.09f, .1875f, .145f, .28f), Yard(0f, -.392f, .155f, .086f, .17f), Yard(0f, -.08f, .16f, .16f, .594f) },
+            ["town_t3"] = new List<FootRect> { Yard(0f, -.08f, .22f, .22f, .425f), Yard(-.4125f, -.09f, .1875f, .145f, .296f), Yard(.4125f, -.09f, .1875f, .145f, .31f), Yard(0f, -.392f, .155f, .086f, .17f), Yard(0f, -.08f, .16f, .16f, .839f) },
         };
 
-        /// <summary>2026-12-30 (user: "the hq should take up more of the plot and be larger visually"): the headquarters models and their
-        /// layout are written this many times their recipe's drawn size (build_buildings.py HQ_SCALE).</summary>
+        /// <summary>2026-12-30 (user: "the hq should take up more of the plot and be larger visually"): the headquarters' yard is
+        /// this many times its old plot (yard wall .679 from the centre, apron .854); radii and heights that go with it use this.</summary>
         public const float HqScale = 1.4f;
-        static FootRect Yard(float halfW, float halfD, float top) => new FootRect { Z = -.03f * HqScale, HalfW = halfW * HqScale, HalfD = halfD * HqScale, Top = top * HqScale };
+        static FootRect Yard(float x, float z, float halfW, float halfD, float top) => new FootRect { X = -x, Z = z, HalfW = halfW, HalfD = halfD, Top = top };
 
         /// <summary>The name a building burns under: its type, or for the headquarters the model of its tier.</summary>
         public string FireKey(in BuildingRecord b) => b.Type == "town" && b.HasPosition && b.City > 0 ? StagedKey("town", SiteTier(b.City)) ?? "town" : b.Type;

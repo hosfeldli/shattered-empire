@@ -17,8 +17,8 @@ export const ACTION_BUILDINGS = {
   // R19 (feedback 2026-12-18, user: "buff the electric production ... balance this out by making building new cities x2
   // expensive"): headquarters energy 12 -> 20 / min, the Energy Generator 65 -> 110 / min; a new city's price scales with
   // the cities already held (actionBases.settlementCost, CITY_PRICE_STEP)
-  // 2026-12-30: radius .51 -> .68 with the larger headquarters (its yard wall, tools/blender/build_buildings.py HQ_SCALE)
-  town: building('town', 'Headquarters', 1, 400, 120, 30, { hp: 1450, radius: .68, materials: 140 / 60, energy: 20 / 60, vision: 8, attack: 8, range: 2.6, desc: 'The city command center. Trains militia, scout buggies and technicals. Local upgrades unlock 3, 5, then 7 ring sites. Each base keeps its own automatic engineers (3 / 5 / 8 by tier).' }),
+  // 2026-12-30: radius .51 -> .68 with the larger headquarters (its yard wall, tools/blender/build_headquarters.py)
+  town: building('town', 'Headquarters', 1, 400, 120, 30, { hp: 1450, radius: .68, materials: 140 / 60, energy: 20 / 60, vision: 8, attack: 8, range: 2.6, desc: 'The city command center. Trains militia and scout buggies. Local upgrades unlock 3, 5, then 7 ring sites. Each base keeps its own automatic engineers (3 / 5 / 8 by tier).' }),
   // baseui (2026-12-28b): taper, each further processor (or generator) a player owns yields less (economyTaper.js)
   depot: building('depot', 'Materials Processor', 1, 150, 0, 15, { materials: 170 / 60, taper: { decay: .85, floor: .4 }, desc: 'Generates Materials. Competes for a headquarters ring site. Each further processor you own yields less.' }),
   power_plant: building('power_plant', 'Energy Generator', 1, 160, 30, 18, { energy: 110 / 60, taper: { decay: .85, floor: .4 }, desc: 'Generates Energy for technology and advanced forces. Each further generator you own yields less.' }),
