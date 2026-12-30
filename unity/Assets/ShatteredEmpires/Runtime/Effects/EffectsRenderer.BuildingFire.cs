@@ -83,7 +83,9 @@ namespace SE.Runtime.Effects
         bool BuildingFireOpenings(float3 p, float radius, List<FootRect> rects, int band, int seed, string type, float yaw)
         {
             var openings = CityRenderer.OpeningsOf(type, out float top);
-            if (openings == null || openings.Count == 0) return false;
+            // a building with no glass (a plant, a depot) burns through its roof the same way, staged from a point on its walls
+            bool blind = openings == null || openings.Count == 0;
+            if (blind && (openings = BlindOpenings(type, rects, ref top)) == null) return false;
             float ground = p.y - .12f;
             math.sincos(yaw, out float sn, out float cs);
             float3 Map(float3 l) => new float3(p.x + l.x * cs + l.z * sn, ground + l.y, p.z - l.x * sn + l.z * cs);
@@ -95,7 +97,7 @@ namespace SE.Runtime.Effects
             // facade: its root in the upper half of the opening, its tip .1-.25 over the head, hugging the wall; the rooms still
             // filling with smoke pour it from their heads; the burnt-out ones stay dark (their room glows: BurnWindow)
             int cap = lod == 0 ? 6 : lod == 1 ? 3 : 1, picked = 0, smokers = 0;
-            for (int k = 0; k < n; k++)
+            for (int k = 0; k < (blind ? 0 : n); k++)
             {
                 float age = WindowAge(r, k);
                 int stage = WindowStage(age);
@@ -146,6 +148,7 @@ namespace SE.Runtime.Effects
             float cv = math.clamp((oc.x - b.X) * rs + (oc.z - b.Z) * rc, -b.HalfD * .55f, b.HalfD * .55f);
             float a0 = WindowAge(r, r.Origin);
             float g = band >= 2 ? math.saturate((a0 - 1.2f) / 1.5f) : 0f;
+            if (blind && band >= 1) g = math.max(g, band == 1 ? .2f : .35f);   // its roof is the only way out for the fire
             if (band >= 3) g = math.max(g, .6f);
             if (g > 0f)
             {
@@ -182,7 +185,8 @@ namespace SE.Runtime.Effects
                     float burst = j == jb ? .5f : j == (jb + 1) % nf ? .2f : 0f;
                     float hj = mean * Uneven(seed, 950 + j) * (1f + burst * env) * (lod == 2 ? 1.3f : 1f);
                     float lv = heat * (.7f + .3f * g) * (.85f + .15f * Surge(seed, 960 + j)) + .1f * burst * env;
-                    PutFlame(tag + 200 + j, ElFlamelet, BodySeat, OnRect(u, vv, b.Top - sink), new float3(0, 1, 0), w, hj + sink, math.saturate(lv));
+                    float roofY = RoofHeight(type, b, u, vv, rc, rs);
+                    PutFlame(tag + 200 + j, ElFlamelet, BodySeat, OnRect(u, vv, roofY - sink), new float3(0, 1, 0), w, hj + sink, math.saturate(lv));
                 }
                 BuildingLight(tag + 200, OnRect(cu, cv, b.Top + .1f), heat * (.6f + .6f * g), .6f);
                 // the roof edge in the fire's lee (or the nearest the breach in still air): a low sheet licking over it
@@ -232,6 +236,45 @@ namespace SE.Runtime.Effects
 
         readonly int[] winPick = new int[8];
         readonly float[] winVig = new float[8];
+
+        /// <summary>The roof's height over the ground at (u, v) on footprint rect b (rect-local, its yaw's cos rc and sin rs): the
+        /// staged model's roof where it has one (a pitched roof's slope, a lower annex), else the rect's top.</summary>
+        static float RoofHeight(string type, in FootRect b, float u, float v, float rc, float rs)
+        {
+            float x = b.X + u * rc + v * rs, z = b.Z - u * rs + v * rc;
+            if (CityRenderer.RoofAt(type, x, z, out float h) && h > b.Top * .5f && h < b.Top * 2.2f + .1f) return h;
+            return b.Top;
+        }
+
+        static readonly Dictionary<string, List<Opening>> blindOf = new Dictionary<string, List<Opening>>();
+        static readonly HashSet<List<Opening>> blindLists = new HashSet<List<Opening>>();
+
+        /// <summary>A building with no glass known: four points high on the walls of its biggest block (one on each face, at an
+        /// upper floor's height), only to stage its fire from: no flames, rooms or soot at them (the burn record's Blind). Per type.</summary>
+        static List<Opening> BlindOpenings(string type, List<FootRect> rects, ref float top)
+        {
+            if (type == null || rects == null || rects.Count == 0) return null;
+            if (!blindOf.TryGetValue(type, out var list))
+            {
+                var b = rects[0];
+                for (int k = 1; k < rects.Count; k++) if (rects[k].HalfW * rects[k].HalfD > b.HalfW * b.HalfD) b = rects[k];
+                float tp = b.Top > .05f ? b.Top : top > .05f ? top * .8f : .3f;
+                math.sincos(b.Yaw, out float rs, out float rc);
+                list = new List<Opening>(4);
+                for (int e = 0; e < 4; e++)
+                {
+                    float du = e == 0 ? 1f : e == 1 ? -1f : 0f, dv = e == 2 ? 1f : e == 3 ? -1f : 0f;
+                    float u = du * b.HalfW, v = dv * b.HalfD;
+                    var c = new float3(b.X + u * rc + v * rs, tp * .62f, b.Z - u * rs + v * rc);
+                    var nn = new float3(du * rc + dv * rs, 0, -du * rs + dv * rc);
+                    list.Add(new Opening { Center = c, Normal = nn, HalfW = math.min(.06f, (du != 0f ? b.HalfD : b.HalfW) * .3f), Bottom = tp * .45f, Top = tp * .8f });
+                }
+                blindOf[type] = list;
+                blindLists.Add(list);
+            }
+            if (top < .05f) foreach (var o in list) top = math.max(top, o.Top / .8f);
+            return list;
+        }
 
         /// <summary>fb/firelook: a burning building's fire on its own walls (p: its ground point lifted .12; yaw its facing),
         /// as the burning convent and house of the reference footage. Each seat is a persistent flame body (FireBodies.cs):

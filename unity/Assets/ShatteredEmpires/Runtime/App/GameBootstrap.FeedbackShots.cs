@@ -1705,6 +1705,8 @@ namespace SE.Runtime.App
                 bool BfPart(string p) => bfAll || BfHas(p);
                 bool BfTod(string tod) => bfAll || BfHas(tod) || !BfHas("day") && !BfHas("night");
                 bool BfSubject(string name) => bfAll || BfHas(name) || BfHas("subjects");
+                foreach (var role in new[] { "cycle", "band1", "band2", "band3", "doomed" })
+                    Debug.Log("FB-SHOTS bldfire role " + role + " = " + (fbStage?[role] is JObject ro ? (string)ro["type"] + " #" + ro["id"] : "none"));
                 IEnumerator Subject(string name, string tod, Vector3 at, float dist, float yaw, float pitch)
                 {
                     if (!BfSubject(name)) yield break;

@@ -29,7 +29,7 @@ namespace SE.Runtime.Effects
             public int Id, Band, Origin;
             public float3 P;
             public float Ground, Radius, Yaw, Top, Start, Seen, Tick, Char, Soot, Heat, Share, MaxShare, Span, CollapsedAt;
-            public bool Collapsed;
+            public bool Collapsed, Blind;   // Blind: staged from points on its walls, not windows (BuildingFire.cs BlindOpenings)
             public int[] Order;
             public List<Opening> Openings;
             // fb/buildingfire rework: the rooms. Each opening belongs to a compartment (the windows of one room: same face, same
@@ -142,7 +142,7 @@ namespace SE.Runtime.Effects
                 float span = 0f;
                 foreach (var o in openings) span = math.max(span, math.distance(o.Center, oc));
                 Compartments(openings, oc, span + .02f, out var comp, out var compD);
-                bldBurns[i] = new BldBurn { Id = id, Origin = pick, Order = order, Openings = openings, Start = markClock, Tick = markClock, Span = span + .02f, Band = band, Comp = comp, CompD = compD };
+                bldBurns[i] = new BldBurn { Id = id, Origin = pick, Order = order, Openings = openings, Start = markClock, Tick = markClock, Span = span + .02f, Band = band, Comp = comp, CompD = compD, Blind = blindLists.Contains(openings) };
             }
             ref var r = ref bldBurns[i];
             float dt = math.clamp(markClock - r.Tick, 0f, 1f);
@@ -227,7 +227,7 @@ namespace SE.Runtime.Effects
                 burnA[k] = new Vector4(ow.x, ow.y, ow.z, charReach);
                 burnB[k] = new Vector4(r.Heat, glowReach, r.Ground, r.Ground + math.max(r.Top, .1f));
                 // the soot over each opening the fire has burned out of (the origin's darkest)
-                int burnt = r.Soot < .02f ? 0 : math.min(r.Order.Length, (int)math.ceil(r.MaxShare * r.Order.Length));
+                int burnt = r.Soot < .02f || r.Blind ? 0 : math.min(r.Order.Length, (int)math.ceil(r.MaxShare * r.Order.Length));
                 for (int j = 0; j < burnt && soot < MaxSoot; j++)
                 {
                     var o = r.Openings[r.Order[j]];
@@ -239,7 +239,7 @@ namespace SE.Runtime.Effects
                     sootGpu[soot++] = new SootGpu { A = new float4(at, o.HalfW * 1.4f + .005f), B = new float4(nx, h, -nz, amount) };
                 }
                 // the rooms behind the windows the fire has reached: smoke and glow, fire, or the dark of a burnt-out room
-                if (!rooms || r.Collapsed || r.Comp == null) continue;
+                if (!rooms || r.Collapsed || r.Comp == null || r.Blind) continue;
                 for (int j = 0; j < r.Openings.Count && wins < MaxBurnWin; j++)
                 {
                     float age = WindowAge(r, j);

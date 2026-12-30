@@ -71,7 +71,7 @@ namespace SE.Runtime.Effects
                     if (i == segs - 1) mid -= (b - a) * .25f;   // the last segment ends where the stream does
                     float um = (u0 + u1) * .5f;
                     float width = (.014f + .06f * um + endW * 1.25f * math.pow(um, 1.6f)) * bulk * zs * (.55f + .45f * tail);
-                    float breakUp = 1f - .6f * math.smoothstep(.62f, 1f, um);
+                    float breakUp = 1f - .8f * math.smoothstep(.6f, 1f, um);   // the end is torn pieces, not a blunt tube
                     // its place along the stream and the fuel's speed, in this segment's half-lengths
                     float half = math.max(math.length(axis) * .5f, 1e-3f);
                     emitDelay = t0;
@@ -92,6 +92,10 @@ namespace SE.Runtime.Effects
                     float s = (.04f + endW * .7f * u) * bulk * zs * (.8f + R() * .4f);
                     float half = s * 1.2f;
                     EmitRibbon(p0, v0, s, s * .9f, .28f + R() * .14f, FlameHot, FlameDeep, .82f, false, .35f, R() * 20f, speed * .15f / half, dir * s * 2.4f, 3.2f);
+                    // and black smoke curling off the burning fuel as it goes (a real stream sheds it all along its last half)
+                    if (lead && near && (k & 3) == 0)
+                        FireSmoke6(p0 + new float3(0, s * .6f, 0), v0 * .5f + new float3(Wind.x * .06f, .12f + R() * .06f, Wind.z * .06f), s * .6f, s * 1.6f, 1.4f + R() * .8f,
+                            new float3(.05f, .045f, .04f), new float3(.2f, .19f, .18f), .35f, .45f, .05f, .2f, groundTo);
                 }
             }
             // the nozzle flash (no teardrop pilot flames)
@@ -113,7 +117,9 @@ namespace SE.Runtime.Effects
                 {
                     emitDelay = t0 + flight + R() * .2f;
                     var p = to + dir * (R() - .8f) * .2f + side * (R() - .5f) * endW + new float3(0, .1f + R() * .06f, 0);
-                    FlameSoot(p, (.07f + endW * .5f) * zs, .46f, groundTo);
+                    float gs = R() * .03f, ss = (.07f + endW * .5f) * zs;
+                    FireSmoke6(p, Wind * .09f + new float3((R() - .5f) * .04f, .18f + R() * .1f, (R() - .5f) * .04f), ss * .7f, ss * 1.2f, 1.8f + R() * 1.2f,
+                        new float3(.04f + gs, .037f + gs, .034f + gs), new float3(.17f, .16f, .15f), .4f, .45f, .06f, .2f, groundTo);   // black, barely lit from below (no orange billow)
                 }
                 // sparks thrown off the stream
                 emitDelay = t0 + flight * (.3f + R() * .5f);

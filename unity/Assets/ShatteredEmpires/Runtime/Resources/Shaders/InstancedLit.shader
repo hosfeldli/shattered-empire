@@ -571,7 +571,7 @@ Shader "SE/InstancedLit"
                             float3 cell = floor(wp * 30.0);
                             half own = (half)frac(sin(dot(cell, float3(12.9898, 78.233, 37.719))) * 43758.5453);
                             half swell = .65h + .35h * (half)sin(_Time.y * (.5 + own * .7) + own * 40.0);
-                            half upright = saturate(1.0h - abs(n.y) * 1.6h);   // not the skylights
+                            half upright = saturate(1.0h - abs(n.y) * 2.4h);   // not the skylights, nor the glass on a roof slope (a glowing line along the ridge)
                             burnGlow = lit * upright * (.4h + .6h * bb.upper) * beat * swell * (.6h + .5h * inner) * (.6h + .4h * smoothstep(.2h, .8h, pocket)) * 1.7h;
                             burnTint = half3(1.0h, .2h, .025h);   // deeper than the embers: a room on fire seen through smoke
                         }

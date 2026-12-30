@@ -23,9 +23,89 @@ namespace SE.Runtime.Cities
         static readonly Dictionary<string, List<Opening>> openingsOf = new Dictionary<string, List<Opening>>();
         static readonly Dictionary<string, List<Opening>> recordedOpenings = new Dictionary<string, List<Opening>>();
         static readonly Dictionary<string, float> modelTopOf = new Dictionary<string, float>();
+        static readonly Dictionary<string, RoofGrid> roofOf = new Dictionary<string, RoofGrid>();
         const int MaxOpenings = 48;
 
-        /// <summary>A building type's openings (null when none are known) and its model's top (building frame).</summary>
+        /// <summary>A staged model's roof as a coarse height grid in the building frame (the highest upward-facing surface over
+        /// each cell, thin things such as chimneys, posts and rails worn away), so a roof fire roots on a pitched roof's slope
+        /// instead of the walls' top (its middle buried, its bottom cut flat by the slope).</summary>
+        sealed class RoofGrid { public float X0, Z0, Cell; public int NX, NZ; public float[] H; }
+
+        /// <summary>The roof's height (building frame, over the ground datum) at x, z; false when the type's model gives none
+        /// there (a recipe building, or off the roof).</summary>
+        public static bool RoofAt(string type, float x, float z, out float h)
+        {
+            h = 0f;
+            if (type == null || !roofOf.TryGetValue(type, out var g) || g == null) return false;
+            int i = (int)math.floor((x - g.X0) / g.Cell), j = (int)math.floor((z - g.Z0) / g.Cell);
+            if (i < 0 || j < 0 || i >= g.NX || j >= g.NZ) return false;
+            h = g.H[j * g.NX + i];
+            return h > .05f;
+        }
+
+        static RoofGrid ScanRoof(Vector3[] pos, Vector3[] nrm, int[] index)
+        {
+            if (pos == null || pos.Length == 0 || index == null) return null;
+            float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+            for (int i = 0; i < pos.Length; i++)
+            {
+                float x = -pos[i].x, z = pos[i].z;   // the building frame
+                x0 = math.min(x0, x); x1 = math.max(x1, x); z0 = math.min(z0, z); z1 = math.max(z1, z);
+            }
+            float ext = math.max(x1 - x0, z1 - z0);
+            if (ext < .05f) return null;
+            const int N = 28;
+            float cell = ext / N;
+            int nx = math.clamp((int)math.ceil((x1 - x0) / cell), 1, N), nz = math.clamp((int)math.ceil((z1 - z0) / cell), 1, N);
+            var h = new float[nx * nz];
+            for (int k = 0; k < h.Length; k++) h[k] = -1f;
+            bool hasN = nrm != null && nrm.Length == pos.Length;
+            for (int t = 0; t + 2 < index.Length; t += 3)
+            {
+                int a = index[t], b = index[t + 1], c = index[t + 2];
+                Vector3 pa = pos[a], pb = pos[b], pc = pos[c];
+                float ny;
+                if (hasN) ny = (nrm[a].y + nrm[b].y + nrm[c].y) / 3f;
+                else { var cr = Vector3.Cross(pb - pa, pc - pa); float m = cr.magnitude; if (m < 1e-9f) continue; ny = cr.y / m; }
+                if (ny < .3f) continue;   // walls, undersides
+                float ax = -pa.x, az = pa.z, bx = -pb.x, bz = pb.z, cx = -pc.x, cz = pc.z;
+                float den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+                if (math.abs(den) < 1e-9f) continue;
+                int i0 = math.max(0, (int)math.floor((math.min(ax, math.min(bx, cx)) - x0) / cell)), i1 = math.min(nx - 1, (int)math.floor((math.max(ax, math.max(bx, cx)) - x0) / cell));
+                int j0 = math.max(0, (int)math.floor((math.min(az, math.min(bz, cz)) - z0) / cell)), j1 = math.min(nz - 1, (int)math.floor((math.max(az, math.max(bz, cz)) - z0) / cell));
+                for (int j = j0; j <= j1; j++)
+                    for (int i = i0; i <= i1; i++)
+                    {
+                        float px = x0 + (i + .5f) * cell, pz = z0 + (j + .5f) * cell;
+                        float w1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / den, w2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / den, w3 = 1f - w1 - w2;
+                        if (w1 < -1e-4f || w2 < -1e-4f || w3 < -1e-4f) continue;
+                        float y = w1 * pa.y + w2 * pb.y + w3 * pc.y;
+                        int k = j * nx + i;
+                        if (y > h[k]) h[k] = y;
+                    }
+            }
+            // wear thin tall things away (a 3x3 minimum over the cells with a surface well off the ground; the ground round the
+            // building does not pull the roof's edge down)
+            var o = new float[h.Length];
+            for (int j = 0; j < nz; j++)
+                for (int i = 0; i < nx; i++)
+                {
+                    float v = h[j * nx + i];
+                    if (v > .05f)
+                        for (int dj = -1; dj <= 1; dj++)
+                            for (int di = -1; di <= 1; di++)
+                            {
+                                int ii = i + di, jj = j + dj;
+                                if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
+                                float w = h[jj * nx + ii];
+                                if (w > .05f && w < v) v = w;
+                            }
+                    o[j * nx + i] = v;
+                }
+            return new RoofGrid { X0 = x0, Z0 = z0, Cell = cell, NX = nx, NZ = nz, H = o };
+        }
+
+        /// <summary>A building type's openings (null when none are known) and its model's top (building frame; 0 when unknown).</summary>
         public static List<Opening> OpeningsOf(string type, out float top)
         {
             top = 0f;
@@ -38,14 +118,18 @@ namespace SE.Runtime.Cities
                 {
                     var found = new List<Opening>();
                     float meshTop = 0f;
-                    ModelLibrary.GetEdited("Bld_" + key + "_s0", "openings", (pos, nrm, surf, index) => { ScanGlass(pos, surf, index, found, out meshTop); return new int[0]; });
-                    if (found.Count > 0) { list = found; modelTopOf[type] = meshTop; }
+                    RoofGrid roof = null;
+                    ModelLibrary.GetEdited("Bld_" + key + "_s0", "openings", (pos, nrm, surf, index) => { ScanGlass(pos, surf, index, found, out meshTop); roof = ScanRoof(pos, nrm, index); return new int[0]; });
+                    roofOf[type] = roof;
+                    modelTopOf[type] = meshTop;
+                    if (found.Count > 0) list = found;
                 }
                 if (list == null && recordedOpenings.TryGetValue(type, out var rec) && rec.Count > 0) list = rec;
                 // a recipe building's list is still filling while its first instance composes: look again next time
                 if (list != null || key != null) openingsOf[type] = list;
             }
-            if (list != null && !modelTopOf.TryGetValue(type, out top))
+            // (a model with no glass still gives its top, for the fire on its roof)
+            if (!modelTopOf.TryGetValue(type, out top) && list != null)
             {
                 foreach (var o in list) top = math.max(top, o.Top);
                 top += .04f;

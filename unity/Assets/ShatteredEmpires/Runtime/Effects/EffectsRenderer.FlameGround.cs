@@ -7,14 +7,14 @@ namespace SE.Runtime.Effects
     /// coloured ground washes): the fires a flamethrower leaves where its fuel lands, and burning napalm, as lasting flame
     /// elements (PutFlame, EffectsRenderer.FireAnatomy.cs) instead of short particle flames, teardrop shells and an orange glow
     /// on the ground:
-    ///   * a landing (<see cref="AddLanding"/>, from FlamerJet2): a short fire on the splash line, a ragged row of low flames .3-.8 long across the
-    ///     jet (as wide as the cone's fan where it lands, so the fire matches what it burns) and 2-4 small flames round it,
+    ///   * a landing (<see cref="AddLanding"/>, from FlamerJet2): a short fire on the splash line, a low curtain of flame .3-.8 long across the
+    ///     jet (as wide as the cone's fan where it lands, so the fire matches what it burns) and 2-4 narrow tongues round it,
     ///     each living 2-6 s; the next volley at the same target renews it; a char decal where it first lands;
     ///   * a napalm pool (<see cref="FeedPool"/>, from BurningGround: a turret's napalm, the Flame Squad's burning ground):
-    ///     wide, short and very sooty: a low field of 6-10 flamelets over the burning hex, a row of flames along its downwind edge, one or
-    ///     two black columns; when it goes out it smoulders for 25 s.
+    ///     wide, short and very sooty: a broken ring of low flame round its edge (longest and tallest downwind) and 1-3 narrow
+    ///     tongues inside, one or two black columns; when it goes out it smoulders for 25 s.
     /// Their only light is the fire light map's (FlameSpot). At most <see cref="MaxGroundFires"/> at once, ticked ten times a
-    /// second; nothing allocates. Keys: 0x5C000000 and 16 per fire (a landing: its line 0-3, its small flames 4-7; a pool: flamelets 0-9, its edge 10-12, the smoulder 13-15). -perf-off flamejet2 / napalm2: as before.
+    /// second; nothing allocates. Keys: 0x5C000000 and 16 per fire (a landing: its line 0-2, its small flames 4-7; a pool: tongues 0-2, its ring of edge flames 3-14, three apiece, then the smoulder 13-15). -perf-off flamejet2 / napalm2: as before.
     /// </summary>
     public sealed partial class EffectsRenderer
     {
@@ -109,9 +109,10 @@ namespace SE.Runtime.Effects
             var up = new float3(0, 1, 0);
             float len = math.clamp(g.Len, .3f, .8f);
             var root = g.P; root.y = GroundOr(root) - .012f;
-            // the splash line: a ragged row of low flames across the jet (one long body read as an egg from above)
-            FlameLine(g.Key, root, g.Dir, len, (.11f + .06f * Hash01(g.Key, 1)) * (.6f + .4f * k) * (.9f + .2f * Surge(g.Key, 2)), .85f * k, lod == 0 ? 4 : lod == 1 ? 3 : 1);
-            // 2-4 small flames round it, each burning 2-6 s (again while volleys keep landing)
+            // the splash line: a low curtain of flame across the jet, leaning on the way the fuel was going, its top ragged (a
+            // row of round flames read as a stack of eggs from above, one long body as a sausage)
+            FlameLine(g.Key, root, g.Dir, len, (.11f + .06f * Hash01(g.Key, 1)) * (.6f + .4f * k) * (.9f + .2f * Surge(g.Key, 2)), .85f * k, lod);
+            // 2-4 narrow tongues round it, each burning 2-6 s (again while volleys keep landing)
             int subs = lod == 0 ? 4 : lod == 1 ? 2 : 0;
             for (int j = 0; j < subs; j++)
             {
@@ -120,26 +121,18 @@ namespace SE.Runtime.Effects
                 if (env <= .02f) continue;
                 var at = g.P + side * ((Hash01(g.Key, 30 + j) - .5f) * len * 1.1f) + g.Dir * ((Hash01(g.Key, 40 + j) - .35f) * .14f);
                 at.y = GroundOr(at) - .01f;
-                PutFlame(g.Key + 4 + j, ElFlamelet, BodySeat, at, up, .04f + .03f * Hash01(g.Key, 50 + j), (.06f + .08f * Hash01(g.Key, 60 + j)) * (.7f + .3f * env), env);
+                PutFlame(g.Key + 4 + j, ElFlamelet, BodySeat, at, up, .025f + .02f * Hash01(g.Key, 50 + j), (.08f + .08f * Hash01(g.Key, 60 + j)) * (.7f + .3f * env), env);
             }
             FlameSpot(root, .12f + len * .2f, .3f);
             return false;
         }
 
-        /// <summary>A row of n low flames (keys key..key+n-1, n at most 4) along a line on the ground facing dir, len long: each its
-        /// own width, height and heat, set a little off the line, so the row's top is ragged and no two neighbours match.</summary>
-        void FlameLine(int key, float3 mid, float3 dir, float len, float h, float level, int n)
+        /// <summary>A line of flame on the ground (keys key..key+2), len long, facing (and leaning toward) dir: a sheet in 1-3
+        /// segments of their own height (FireAnatomy PutFlame), one tongue far off.</summary>
+        void FlameLine(int key, float3 mid, float3 dir, float len, float h, float level, int lod)
         {
-            var t = math.normalizesafe(new float3(dir.z, 0, -dir.x), new float3(1, 0, 0));
-            n = math.clamp(n, 1, 4);
-            for (int j = 0; j < n; j++)
-            {
-                float hj = Hash01(key, 70 + j), a = n == 1 ? 0f : ((j + .5f) / n - .5f) * len + (hj - .5f) * len * .18f / n;
-                var at = mid + t * a + dir * ((Hash01(key, 80 + j) - .5f) * .05f);
-                at.y = GroundOr(at) - .012f;
-                float w = math.clamp(len / n * (.7f + .5f * Hash01(key, 90 + j)), .04f, .16f);
-                PutFlame(key + j, ElFlamelet, BodySeat, at, dir, w, h * Uneven(key, 100 + j) * (.85f + .3f * Surge(key, 110 + j)), level * (.8f + .2f * hj));
-            }
+            mid.y = GroundOr(mid) - .012f;
+            PutFlame(key, lod == 2 ? ElTongue : ElSheet, BodySeat, mid, dir, lod == 2 ? len * .4f : len, h * (lod == 2 ? 1.3f : 1f), level);
         }
 
         /// <summary>One napalm pool's flames this tick; true when its smoulder is over.</summary>
@@ -154,22 +147,31 @@ namespace SE.Runtime.Effects
             if (since < .6f)
             {
                 float k = math.saturate(.35f + .65f * g.Strength);
-                // a low field of flamelets over the pool: wide and short
-                int nf = lod == 0 ? math.clamp((int)math.round(4f + rad * 9f), 6, 10) : lod == 1 ? 4 : 1;
-                for (int j = 0; j < nf; j++)
-                {
-                    float rr = rad * .8f * math.sqrt((j + .5f) / nf), a = j * 2.39996f + Hash01(g.Key, 100) * 6.283f;
-                    var at = new float3(g.P.x + math.cos(a) * rr, 0, g.P.z + math.sin(a) * rr);
-                    at.y = GroundOr(at) - .01f;
-                    float w = math.clamp(rad * 1.1f / math.sqrt(nf), .05f, .12f) * (.75f + .5f * Hash01(g.Key, 110 + j)) * (lod == 2 ? 2.2f : 1f);
-                    float h = (.06f + .05f * Uneven(g.Key, 120 + j)) * (.6f + .4f * k) * (.8f + .35f * Surge(g.Key, 130 + j)) * (lod == 2 ? 1.6f : 1f);
-                    PutFlame(g.Key + j, ElFlamelet, BodySeat, at, up, w, h + .01f, k * (.8f + .2f * Surge(g.Key, 140 + j)));
-                }
-                // its downwind edge: a sheet leaning away
                 var wind = new float3(Wind.x, 0, Wind.z);
                 var wd = math.lengthsq(wind) > .0025f ? math.normalize(wind) : new float3(math.cos(Hash01(g.Key, 150) * 6.283f), 0, math.sin(Hash01(g.Key, 150) * 6.283f));
-                var edge = g.P + wd * rad * .7f; edge.y = GroundOr(edge) - .012f;
-                if (lod < 2) FlameLine(g.Key + 10, edge, wd, rad * 1.3f, (.12f + .08f * k) * (.85f + .3f * Surge(g.Key, 160)), k, 3);
+                // a broken ring of low flame round its edge (a big fire's luminous wall round its base), leaning in over the pool, the
+                // downwind side the longest and tallest, bare gaps between; a few narrow tongues inside; one tongue far off
+                float wa = math.atan2(wd.z, wd.x);
+                int ring = lod == 0 ? 4 : lod == 1 ? 2 : 0;
+                for (int j = 0; j < ring; j++)
+                {
+                    float a = wa + j * (6.283f / ring) + (Hash01(g.Key, 100 + j) - .5f) * (j == 0 ? .3f : 1f);
+                    var outw = new float3(math.cos(a), 0, math.sin(a));
+                    var at = g.P + outw * rad * (.62f + .12f * Hash01(g.Key, 104 + j));
+                    float len = rad * (j == 0 ? 1.1f : .55f + .3f * Hash01(g.Key, 108 + j));
+                    float h = (j == 0 ? .14f + .08f * k : .08f + .06f * Hash01(g.Key, 112 + j) * k) * (.85f + .3f * Surge(g.Key, 116 + j));
+                    FlameLine(g.Key + 3 + j * 3, at, -outw, j == 0 ? len : math.min(len, .44f), h, k * (j == 0 ? 1f : .8f + .2f * Hash01(g.Key, 120 + j)), lod);
+                }
+                int nf = lod == 0 ? 3 : lod == 1 ? 2 : 1;
+                for (int j = 0; j < nf; j++)
+                {
+                    float rr = lod == 2 ? 0f : rad * (.15f + .35f * Hash01(g.Key, 124 + j)), a = Hash01(g.Key, 128 + j) * 6.283f;
+                    var at = new float3(g.P.x + math.cos(a) * rr, 0, g.P.z + math.sin(a) * rr);
+                    at.y = GroundOr(at) - .01f;
+                    float w = (lod == 2 ? math.clamp(rad * .6f, .1f, .25f) : .03f + .025f * Hash01(g.Key, 132 + j));
+                    float h = (.1f + .09f * Uneven(g.Key, 136 + j)) * (.6f + .4f * k) * (.8f + .35f * Surge(g.Key, 140 + j)) * (lod == 2 ? 1.3f : 1f);
+                    PutFlame(g.Key + j, ElFlamelet, BodySeat, at, up, w, h, k * (.8f + .2f * Surge(g.Key, 144 + j)));
+                }
                 // one or two black columns
                 int cols = Hash01(g.Key, 170) < .5f ? 1 : 2;
                 for (int c = 0; c < cols; c++)
