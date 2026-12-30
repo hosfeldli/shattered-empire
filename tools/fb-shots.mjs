@@ -48,7 +48,7 @@ let ok = true;
 for (const biome of biomes) {
   rmSync(join(out, 'fb_done.txt'), { force: true });
   const args = ['-fb-shots', out, '-server', `ws://127.0.0.1:${port}/ws`, '-seed', arg('seed', '3'), '-screen-fullscreen', '0',
-    '-screen-width', arg('width', '1920'), '-screen-height', arg('height', '1080'), '-quality', arg('quality', 'high'), '-logFile', join(out, biome ? `fb-shots-${biome}.log` : 'fb-shots.log')];
+    '-screen-width', arg('width', '1920'), '-screen-height', arg('height', '1080'), '-quality', arg('quality', 'high'), '-vsync', arg('vsync', '2'), '-logFile', join(out, biome ? `fb-shots-${biome}.log` : 'fb-shots.log')];
   if (only) args.push('-fb-only', only);
   if (arg('scenario', '') === 'mire') args.push('-battle', 'fbmire', '-objective', 'horde');
   // --scenario=moves (miremoves, 2026-12-22): the Mire's moves forced in turn at a defended line ('fbmoves'); group 'moves'
