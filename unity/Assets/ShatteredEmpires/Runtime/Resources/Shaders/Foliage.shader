@@ -293,11 +293,20 @@ Shader "SE/Foliage"
             half n1 = (half)SE_FireLookNoise(p * 14.0), n2 = (half)SE_FireLookNoise(p * 47.0 + 9.1);
             half d = 1.5h * sqrt(ch) - .12h - saturate(h) * .68h - (n1 * .62h + n2 * .38h) * .42h;
             glow.y = 1.0h - smoothstep(.0h, .06h, abs(d - .01h));
-            glow.x = saturate(hot * 1.43h) * smoothstep(-.06h, -.005h, d) * (1.0h - smoothstep(.02h, .20h, d)) * (.45h + 1.0h * n2);
+            glow.x = saturate(hot * 1.43h) * smoothstep(-.06h, -.005h, d) * (1.0h - smoothstep(.01h, .15h, d)) * (.5h + .8h * n2);
             half lc = d < 0 ? .3h * saturate(1.0h + d * 3.3h) * saturate(ch * 25.0h) : .3h + d * 2.2h;
             return max(saturate(lc), smoothstep(.8h, 1.0h, ch));
         }
-        half3 SE_BurnGlow(half2 glow) { return lerp(half3(1.0h, .17h, .02h), half3(1.35h, .56h, .13h), glow.y) * glow.x; }
+        // the lit leaf under the glow goes dark (sunlight on it washed the edge out to a pale yellow by day), and the orange is held against the
+        // night grade, which greys it to cream (as FireStrip.shader does for the flames)
+        float4 _SE_TimeOfDay;
+        half3 SE_BurnGlow(half3 lit, half2 glow, half k)
+        {
+            half3 c = lerp(half3(.85h, .12h, .012h), half3(1.15h, .40h, .055h), glow.y);
+            half l = dot(c, half3(.3h, .55h, .15h));
+            c = max(lerp(l.xxx, c, 1.0h + .25h * (half)saturate(_SE_TimeOfDay.y)), 0);
+            return lit * (1.0h - .75h * saturate(glow.x * 1.3h)) + c * (glow.x * k);
+        }
         // needles hold on better than leaves: a burnt fir keeps a ragged third (its cards lie right of the leaf cells in the atlas)
         half SE_BurnChar(float2 uv, half ch) { return _TreePass > .5 && uv.x > .5 ? min(ch, .92h) : ch; }
         // charred bark: charcoal grey with the bark's own light and shade, ash on what faces up; never a black cut-out
@@ -704,7 +713,7 @@ Shader "SE/Foliage"
                 }
                 if (any(isnan(color)) || any(isinf(color))) color = albedo * .35h;
                 color = clamp(color, 0, 1.0h);
-                color += SE_BurnGlow(burnGlow) * (lerp(.6h, 1.0h, leafK) * (half)_SE_BurnFront.y);   // fb/treepass
+                color = SE_BurnGlow(color, burnGlow, lerp(.6h, 1.0h, leafK) * (half)_SE_BurnFront.y);   // fb/treepass
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), saturate(cov));
             }
 
@@ -999,8 +1008,8 @@ Shader "SE/Foliage"
                 color = clamp(color, 0, rock ? 4.0h : 1.0h);
                 // fb/firelook: the burning rim of the crown's holes and the trunk's embers glow past the clamp (HDR, held to one
                 // brightness through the day by _SE_BurnFront.y)
-                color += half3(1.0h, .3h, .05h) * ((half)saturate(fireV.g * 3.0h) * crownRim * (_TreePass > .5 && _SE_BurnFront.z > 1.5 ? .4h : .1h) + trunkEmber * 1.0h) * (half)_SE_BurnFront.y;
-                if (_TreePass > .5) color += SE_BurnGlow(burnGlow) * ((leaf || twig ? 1.0h : .6h) * (half)_SE_BurnFront.y);   // fb/treepass: the edge that eats up through the plant
+                color += half3(1.0h, .3h, .05h) * ((half)saturate(fireV.g * 3.0h) * crownRim * (_TreePass > .5 && _SE_BurnFront.z > 1.5 ? .15h : .1h) + trunkEmber * 1.0h) * (half)_SE_BurnFront.y;
+                if (_TreePass > .5) color = SE_BurnGlow(color, burnGlow, (leaf || twig ? 1.0h : .6h) * (half)_SE_BurnFront.y);   // fb/treepass: the edge that eats up through the plant
                 return half4(SE_ApplyFog(color, i.positionWS, i.fogCoord), coverage);
             }
             ENDHLSL

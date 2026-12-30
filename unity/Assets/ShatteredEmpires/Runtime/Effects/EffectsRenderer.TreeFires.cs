@@ -9,7 +9,8 @@ namespace SE.Runtime.Effects
     /// reached it when its hex burnt out, from the second the terrain gave it (ChunkMeshJob.Burnt: spread over eight seconds). On that
     /// clock its leaves glow and blacken along a line that climbs the plant (SE/Foliage SE_PlantFire, SE_BurnLine), and here about two
     /// thirds of the tall trees torch: one crown-sized flame each, the tallest first, catching .8 to 5.3 s after the fire reaches
-    /// them and burning 6 to 10 s, so along the front some catch while others die down. Small trees and bushes get no flame of their own.
+    /// them and burning 6 to 10 s, so along the front some catch while others die down (a broadleaf's flame is two, one above the other).
+    /// Small trees and bushes get no flame of their own, narrow crowns (fir, poplar, birch) only from zoom 7 out.
     /// </summary>
     public sealed partial class EffectsRenderer
     {
@@ -63,12 +64,29 @@ namespace SE.Runtime.Effects
             if (age > a0 + stay + 4f) return false;
             float win = math.smoothstep(a0, a0 + 2f, age) * (1f - math.smoothstep(a0 + stay, a0 + stay + 4f, age));
             if (win < .04f) return true;
-            float h = math.clamp(t.z, .15f, 1.6f), cr = math.clamp(t.w, .06f, .5f), gy = GroundAt != null ? GroundAt(t.x, t.y) : 0f;
-            // as fb/firelook seated it: a baked strip in the crown, its foot a third of the way up among the leaves, turned to the camera
-            var root = new float3(t.x, gy + h * .32f, t.y);
-            KeepFront(key, root, new float3(crownTan.x, 0, crownTan.y), math.clamp(cr * 1.05f, .1f, .45f), h * (.55f + .2f * pick), math.saturate((.35f + .65f * level) * win), root.y, root.y);
+            float h = math.clamp(t.z, .15f, 1.6f), cr = math.clamp(t.w, .06f, .5f), gy = GroundAt != null ? GroundAt(t.x, t.y) : 0f, heat = math.saturate((.35f + .65f * level) * win);
+            // a baked strip turned to the camera, seated inside the crown: its foot (the bake's own flat bottom edge) .42 of the way up on the
+            // tree's axis, where the leaves in front hide it from any pitch (crowns begin at .2 to .4), and its flames no wider than the leaves
+            // are there. (A foot at .32 and half as wide again hung below broadleaf crowns and beside the firs: a row of flames in the air.)
+            // The card's height follows its width, so a slender crown (all but the oaks) gets a second, smaller one further up in it.
+            // A narrow crown (fir, poplar, birch) gets none where flames are drawn as strips: the bake is a row of eight tongues, and shrunk
+            // to a fir it reads as rows of small candles between the boughs (on its axis) or across them (in front). It burns by the climbing
+            // glow alone, and has its flame only further out, where flames are volumes (BeginStrips: strips are gone from 7.5)
+            if (h > cr * 4.8f)
+            {
+                float far = math.smoothstep(6.5f, 7.5f, ViewDistance);
+                if (far > 0f) CrownStrip(key, t, gy + h * .42f, cr, h * .45f, heat * far);
+                return true;
+            }
+            bool slender = h > cr * 2.7f;
+            CrownStrip(key, t, gy + h * .42f, cr, h * (slender ? .45f : .55f + .2f * pick), heat);
+            if (slender) CrownStrip(unchecked((int)0x58000000 + ((key * 31 + 7) & 0x07FFFFFF)), t, gy + h * .66f, cr * .62f, h * .32f, heat);
             return true;
         }
+
+        /// <summary>One strip in a crown, its flames about 1.75 x r wide: they fill .78 of the card, which runs (r * 1.25 + .03) * 1.13 to each side of its middle (StripHalf).</summary>
+        void CrownStrip(int key, in float4 t, float y, float r, float height, float heat) =>
+            KeepFront(key, new float3(t.x, y, t.y), new float3(crownTan.x, 0, crownTan.y), math.max(.05f, r * .80f - .024f), height, heat, y, y);
 
         /// <summary>The share of trees of a height that torch: none under .3, all of the tallest.</summary>
         static float TorchShare(float h) => h < .3f ? 0f : math.saturate(.25f + (h - .3f) * 1.6f);

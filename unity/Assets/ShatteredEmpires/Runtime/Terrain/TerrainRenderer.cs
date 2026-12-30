@@ -667,7 +667,7 @@ namespace SE.Runtime.Landscape
                 float cdx = Mathf.Abs(g.DxWrap(x, b.center.x)) - b.extents.x, cdz = Mathf.Abs(-z - b.center.z) - b.extents.z;
                 if (cdx > radius || cdz > radius) continue;
                 n = Crowns(ch.TreesA, x, z, r2, dst, n, g, born, tile);
-                n = Crowns(ch.TreesB, x, z, r2, dst, n, g, born, tile);
+                n = Crowns(ch.TreesB, x, z, r2, dst, n, g, born, tile, .8f);   // a fir's skirt is its widest: its crown where its flame sits
                 n = Crowns(ch.TreesC, x, z, r2, dst, n, g, born, tile);
                 n = Crowns(ch.TreesD, x, z, r2, dst, n, g, born, tile);
                 if (n >= dst.Length) break;
@@ -675,12 +675,12 @@ namespace SE.Runtime.Landscape
             return n;
         }
 
-        static int Crowns(InstanceBatch batch, float x, float z, float r2, Unity.Mathematics.float4[] dst, int n, HexGrid g, float[] born, int tile)
+        static int Crowns(InstanceBatch batch, float x, float z, float r2, Unity.Mathematics.float4[] dst, int n, HexGrid g, float[] born, int tile, float slim = 1f)
         {
             if (batch == null || batch.Count == 0) return n;
             // fb/treepass: the kind's own height and crown (an oak spreads, a poplar is a column), so a torching crown's flames sit in it
             float tall = 1.1f, wide = .33f;
-            if (FoliageSprays.On && batch.Mesh != null) { var mb = batch.Mesh.bounds; tall = mb.max.y; wide = (mb.extents.x + mb.extents.z) * .5f * .82f; }
+            if (FoliageSprays.On && batch.Mesh != null) { var mb = batch.Mesh.bounds; tall = mb.max.y; wide = (mb.extents.x + mb.extents.z) * .5f * .82f * slim; }
             var data = batch.Data;
             for (int i = 0; i < batch.Count && n < dst.Length; i++)
             {
