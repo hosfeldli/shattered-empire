@@ -156,7 +156,7 @@ namespace SE.Runtime.Cities
             current.Batches[slot].Add(data);
             instanceTap?.Add((slot, data));
             float r = .75f, top = 1.2f;
-            var mesh = HiMesh(slot);
+            var mesh = HiMesh(slot - (int)Part.Count);   // slot is the batch index: the ordinary parts come first
             if (mesh != null) { var mb = mesh.bounds; r = math.max(r, new Vector2(mb.extents.x, mb.extents.z).magnitude); top = math.max(top, mb.max.y); }   // the headquarters is wider and taller
             r *= math.max(size.x, size.z);
             bmin = math.min(bmin, p - new float3(r, 0, r)); bmax = math.max(bmax, p + new float3(r, top * size.y, r));
