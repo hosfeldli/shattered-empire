@@ -218,7 +218,7 @@
       "Match recap: \"Watch the match recap\" on the result screen plays a 45–90 s film of the match's real fighting, in chapters with captions, the AI's plans and army and economy graphs. When a match ends the whole map is revealed.",
       "Fewer interruptions: no more pop-ups about what the AI is planning or which of your positions is under attack. The minimap still pings fights, and the alert key still jumps to the latest one.",
       "New air wing chip at the bottom right: how many aircraft you have, flying and at base. Click it or press J to select every aircraft; J again keeps only aircraft or swaps to ground units (Shift+J: ground units only).",
-      "Selected aircraft show what they are doing: a line to their patrol area, escorted unit, target or base, and a selected bomber shows its run on the ground. Patrol routes no longer draw as a tangle of thick lines.",
+      "Selected aircraft show what they are doing: a line to their patrol area, escorted unit, target or base. A bomber's run shows as soft chevrons on the ground, brightest where its bombs start to fall. Patrol routes no longer tangle into thick lines.",
       "Your units hidden behind trees or buildings show as a soft team-colour silhouette, and only the treetop really hiding a selected unit thins to a see-through dither, trunk and branches kept, with its shadow thinned to match.",
       "Shift + right-click captures work for big groups: queue several objectives and they are taken in order.",
       "Q selects every unit of the selected types in both key schemes, Ctrl+Q across the whole map. In the WASD scheme, selecting all units on screen moved to Y.",
