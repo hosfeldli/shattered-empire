@@ -54,6 +54,7 @@ namespace SE.Runtime.Effects
         int stripCount;
         float3 stripCam, stripFwd, stripRight, stripUp;   // the camera (Unity world): how end-on each strip is seen, the draw order
         const float PieceW = .3f;   // an end-on strip's pieces: each this share of the strip's length and of the bake's frame
+        const float PieceAt = .62f;   // the outer two this far from the middle to each end
         GraphicsBuffer stripBuffer;
         Material stripMaterial;
         Mesh stripMesh;
@@ -229,7 +230,7 @@ namespace SE.Runtime.Effects
             // and a strip bent hard, or folded back, whose one half is squeezed on the screen though the other lies flat
             float r0 = math.dot(e0, stripRight), r1 = math.dot(e1, stripRight);
             float flat = sl > 1e-4f && r0 * r1 > 0f ? math.min(math.abs(r0), math.abs(r1)) * 2f / sl : 0f;   // the cosine of a straight one's angle
-            float kt = math.max(math.smoothstep(.42f, .74f, steep), 1f - math.smoothstep(.3f, .6f, flat));
+            float kt = math.max(math.smoothstep(.42f, .74f, steep), 1f - math.smoothstep(.2f, .45f, flat));
             // (eased: a short strip whose ends turned, or a line turning end-on, crossfaded to its pieces in a frame; a new one starts
             // as it is seen, and one nearly upright on the screen never shows whole, a thin streak)
             b.K = b.K < 0f ? kt : b.K + (kt - b.K) * (1f - math.exp(-stripDt / .15f));
@@ -250,7 +251,7 @@ namespace SE.Runtime.Effects
                 float2 right = new float2(-vh.y, vh.x) * (len * PieceW * .5f);
                 for (int q = 0; q < 3 && stripCount < MaxStrips; q++)
                 {
-                    float3 p = q == 0 ? rt : math.lerp(rt, q == 1 ? a : c, .62f);
+                    float3 p = q == 0 ? rt : math.lerp(rt, q == 1 ? a : c, PieceAt);
                     float sd = b.Seed + 13.1f * (q + 1);
                     float3 pa = p, pb = p;
                     pa.xz -= right; pb.xz += right;

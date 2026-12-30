@@ -256,6 +256,7 @@ namespace SE.Runtime.Effects
                 if (!b.StripOn && !b.Ends) { var ax = new float3(b.Axis.x, 0, b.Axis.y) * b.Length; ea = b.Pos - ax; eb = b.Pos + ax; }
                 if (viewPeriod > 0f) { float sh = viewPeriod * math.round((b.Pos.x - ViewFocus.x) / viewPeriod); ea.x -= sh; eb.x -= sh; }
                 float2 a2 = ea.xz, ab = eb.xz - ea.xz;
+                float kp = b.StripOn ? math.saturate(b.K) : 0f;   // drawn as its three pieces: the glow under each, none in the gaps between
                 float l2 = math.max(math.lengthsq(ab), 1e-6f);
                 int c0 = math.max(0, (int)math.floor((math.min(ea.x, eb.x) - r - ox) / cx)), c1 = math.min(FieldRes - 1, (int)math.ceil((math.max(ea.x, eb.x) + r - ox) / cx));
                 int r0 = math.max(0, (int)math.floor((oz - math.max(ea.z, eb.z) - r) / cz)), r1 = math.min(FieldRes - 1, (int)math.ceil((oz - math.min(ea.z, eb.z) + r) / cz));
@@ -269,6 +270,7 @@ namespace SE.Runtime.Effects
                         float d = math.length(q - ab * u);
                         if (d >= r) continue;
                         float w = v * (1f - math.smoothstep(r * .45f, r, d)) * math.smoothstep(0f, .33f, u) * math.smoothstep(1f, .67f, u);
+                        if (kp > .02f) { float um = math.abs(u - .5f); w *= math.lerp(1f, 1f - math.smoothstep(PieceW * .25f, PieceW * .55f, math.min(um, math.abs(um - PieceAt * .5f))), kp); }
                         int o = row * FieldRes + col;
                         if (w > flameT[o]) flameT[o] = w;
                     }
