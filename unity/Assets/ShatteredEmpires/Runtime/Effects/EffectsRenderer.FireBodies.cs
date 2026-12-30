@@ -31,7 +31,7 @@ namespace SE.Runtime.Effects
 
         /// <summary>A sheet or front: Axis the unit direction it runs along (map xz), Length its half-length along it; Radius
         /// is then its half-depth across. Plain bodies have Length 0 (round).</summary>
-        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; }
+        struct FireBody { public int Key, Kind; public float3 Pos; public float Radius, Height, Target, Heat, Seen, Seed; public float2 Axis; public float Length; public float GyA, GyB; }   // GyA/GyB: a front's ground at its strip's two ends (FireStrips.cs)
 
         [StructLayout(LayoutKind.Sequential)]
         struct FireBodyGpu
@@ -92,12 +92,12 @@ namespace SE.Runtime.Effects
         /// ground, tangent the direction the front runs (horizontal), radius its half-length along it (widen ~1.2x so
         /// neighbours overlap), height its flame height, level 0..1. A low band, deep about a third of its length; its flame
         /// field is anchored in the world, so neighbouring segments continue one fire line. No-op with -perf-off firesheet.</summary>
-        void KeepFront(int key, float3 mapRoot, float3 tangent, float radius, float height, float level)
+        void KeepFront(int key, float3 mapRoot, float3 tangent, float radius, float height, float level, float gyA = float.NaN, float gyB = float.NaN)
         {
             if (!SheetsOn) return;
             var t = math.normalizesafe(new float2(tangent.x, tangent.z), new float2(1, 0));
             int i = KeepBody(key, BodyFront, mapRoot, math.clamp(radius * .55f, .05f, .35f), height, level);   // fb/firelook: deeper (a thin band read as a ribbon from above)
-            if (i >= 0) { bodies[i].Axis = t; bodies[i].Length = math.max(radius, .05f); }
+            if (i >= 0) { bodies[i].Axis = t; bodies[i].Length = math.max(radius, .05f); bodies[i].GyA = float.IsNaN(gyA) ? mapRoot.y : gyA; bodies[i].GyB = float.IsNaN(gyB) ? mapRoot.y : gyB; }
         }
 
         /// <summary>The body under key, made if new (and near the view): its index, or -1.</summary>
@@ -276,7 +276,7 @@ namespace SE.Runtime.Effects
 
         void DrawBodies(Bounds bounds)
         {
-            if (bodyCount == 0) return;
+            if (bodyCount == 0) { if (frontMapLive) UpdateFrontMap(); return; }   // (the front line map goes out with the fronts)
             if (!bodyTried)
             {
                 bodyTried = true;
@@ -296,6 +296,7 @@ namespace SE.Runtime.Effects
             if (fireNoise == null) fireNoise = FireNoise();
             float cullR2 = ViewDistance * ViewDistance * 2.2f + 4f;
             int n = 0;
+            float stripMix = BeginStrips();   // fb/firelook checkpoint 2: combat zoom draws the fronts as baked strips (FireStrips.cs)
             for (int i = 0; i < bodyCount && n < MaxBodyShells - SubMax; i++)
             {
                 var b = bodies[i];
@@ -306,6 +307,7 @@ namespace SE.Runtime.Effects
                 if (cx * cx + cz * cz > cullR2) continue;
                 var root = MapSpace.W(b.Pos);
                 if (wrapNow && periodNow > 0f) root.x += periodNow * math.round((camXNow - root.x) / periodNow);
+                if (b.Kind == BodyFront && stripMix > 0f) { AddStrip(b, root); if (stripMix >= 1f) continue; }
                 // sub-flames by distance: all five near the camera, three at middle range, the main one far out
                 float reach = ViewDistance + .5f * math.sqrt(cx * cx + cz * cz);
                 int subs = math.min(SubFlames(b), reach < 7f ? 5 : reach < 20f ? 3 : 1);
@@ -326,6 +328,7 @@ namespace SE.Runtime.Effects
                     bodyGpu[n++] = new FireBodyGpu { BaseH = new float4(root + off, h), Params = new float4(r, b.Heat, seed, b.Kind), Anim = new float4(a.x, a.y, SubPuff(b, r, h), cells), Shape = shape };
                 }
             }
+            DrawStrips(bounds, stripMix);
             if (n == 0) return;
             bodyBuffer.SetData(bodyGpu, 0, 0, n);
             bodyBlock.SetBuffer(FireBodiesId, bodyBuffer);
@@ -445,7 +448,8 @@ namespace SE.Runtime.Effects
                 var b = bodies[i];
                 // fb/firelook step 4: the front's flame line lights the ground and trunks it is reaching (the hex's own light
                 // sits at its middle); short-ranged, so the line reads as lit ground, not an orange wash
-                if (b.Kind == BodyFront && b.Heat >= .05f) { SplatFire(b.Pos + new float3(0, b.Height * .5f, 0), .12f + b.Height * .5f, .75f * b.Heat, 1.1f + b.Height * 1.6f, minX, minZ, texel); continue; }
+                // (checkpoint 2: a little ahead of the line, so the grass and trunks in front catch it)
+                if (b.Kind == BodyFront && b.Heat >= .05f) { SplatFire(b.Pos + new float3(b.Axis.y * .12f, b.Height * .5f, -b.Axis.x * .12f), .12f + b.Height * .5f, .75f * b.Heat, 1.1f + b.Height * 1.6f, minX, minZ, texel); continue; }
                 if (b.Heat < .05f || (b.Kind != BodySeat && b.Kind != BodyHull && b.Kind != BodyCrown && b.Kind != BodySheet)) continue;
                 float s = math.max(b.Radius, b.Length) * 2f;
                 // a burning tree lights the trunks and the ash round it (the lead: "fire lights its surroundings ... strong at
@@ -536,7 +540,6 @@ namespace SE.Runtime.Effects
                     {
                         int key = FrontKey(tile, d, s);
                         float h0 = Hash01(key), h1 = Hash01(key + 7919), h2 = Hash01(key + 104729);
-                        if (h0 < .1f) continue;   // a gap in the line
                         // just inside the edge (its middle .866 out), wandering in and out a little
                         float2 at2 = new float2(p.x, p.z) + dir * (.74f + .16f * h1) + tan * ((s - .5f) * .5f + (h2 - .5f) * .08f);
                         var at = new float3(at2.x, 0, at2.y);
@@ -546,8 +549,14 @@ namespace SE.Runtime.Effects
                         float flare = h0 > .88f ? 1.6f : 1f;
                         // a fresh hex (blaze 1) already carries a proper flame line; one facing ground it cannot take dies down
                         float h = (ahead ? .3f + .4f * h2 : .09f + .07f * h2) * (.6f + .8f * surge) * flare * (.7f + .3f * level);
+                        // a gap in the line is low flame and embers, never nothing (the coordinator, checkpoint 2: never below
+                        // 15-20 % of the edge's height)
+                        if (h0 < .1f) h *= .2f;
                         float lv = math.saturate((ahead ? .6f + .4f * level : .3f + .25f * level) * (.8f + .2f * surge));
-                        KeepFront(key, at, new float3(tan.x, 0, tan.y), .27f + .05f * h1, h, lv);
+                        // the baked strip's two ends on the ground (FireStrips.cs: it follows the ground at both ends and the middle)
+                        float half = StripHalf(.27f + .05f * h1);
+                        var ea = new float3(at.x - tan.x * half, 0, at.z - tan.y * half); var eb = new float3(at.x + tan.x * half, 0, at.z + tan.y * half);
+                        KeepFront(key, at, new float3(tan.x, 0, tan.y), .27f + .05f * h1, h, lv, GroundOr(ea), GroundOr(eb));
                     }
                     spent++;
                 }
@@ -627,6 +636,7 @@ namespace SE.Runtime.Effects
             if (fireNoise != null) Object.Destroy(fireNoise);
             if (cardMaterial != null) Object.Destroy(cardMaterial);
             if (cardMesh != null) Object.Destroy(cardMesh);
+            DisposeStrips();
         }
     }
 }

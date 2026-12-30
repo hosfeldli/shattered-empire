@@ -255,6 +255,20 @@ Shader "SE/Terrain"
                 half4 wood : TEXCOORD5;    // foliage round 2: r forest cover, g dense core, b turned autumn grove, a conifer (ChunkMeshJob.WoodAt)
             };
 
+            // fb/firelook checkpoint 2: the front line map (EffectsRenderer.FireStrips.cs): r a glowing line along every fire
+            // front's foot, g the char right behind it; a window in world xz (_SE_FrontRect: xy corner, z 1 / texel, w 1 while live)
+            TEXTURE2D(_SE_FrontTex);
+            float4 _SE_FrontRect;
+            half2 SE_FrontLine(float3 wp)
+            {
+                if (_SE_FrontRect.w < .5) return 0;
+                float2 q = (wp.xz - _SE_FrontRect.xy) * _SE_FrontRect.z - .5;
+                if (any(q < 0) || any(q > 254)) return 0;
+                int2 c = (int2)floor(q); float2 f = q - c; int2 c1 = c + 1;
+                return (half2)lerp(lerp(LOAD_TEXTURE2D(_SE_FrontTex, c).rg, LOAD_TEXTURE2D(_SE_FrontTex, int2(c1.x, c.y)).rg, f.x),
+                                   lerp(LOAD_TEXTURE2D(_SE_FrontTex, int2(c.x, c1.y)).rg, LOAD_TEXTURE2D(_SE_FrontTex, c1).rg, f.x), f.y);
+            }
+
             Varyings vert(Attributes v)
             {
                 Varyings o;
@@ -661,6 +675,7 @@ Shader "SE/Terrain"
                 // ragged at its edge; felled timber leaves dark forest litter; a burning hex glows with embers (added after
                 // lighting, below) under the flames EffectsRenderer.Wildfire draws.
                 half emberGlow = 0;
+                half frontGlow = 0;   // fb/firelook checkpoint 2: the glowing front line
                 // fixall (burnt ground looked pixelated): the mask is one texel per hex and its odd rows sit half a hex over,
                 // so a straight lookup cut burnt ground into blocks and stair-steps. A four-tap tent over about a hex softens it
                 // everywhere (four lookups of a small texture), and inside fire ground a noise-warped tent makes the edge ragged
@@ -728,12 +743,24 @@ Shader "SE/Terrain"
                         half nearFire = saturate(dot(SE_FireLight(wp, half3(0, 1, 0)), half3(1, 1, 1)) * 3.0h);
                         band *= nearFire * smoothstep(.38h, .62h, (half)SE_Noise(wp.xz * 1.7 + _Time.y * .15));
                         band *= (1.0h - smoothstep(.5h, .8h, fireG.r)) * (1.0h - apron) * smoothstep(.2h, .5h, fireG.g * 4.0h);
+                        band *= _SE_FrontRect.w > .5 ? 0.0h : 1.0h;   // fb/firelook checkpoint 2: the front line map draws the edge (no squiggles)
                         albedo = lerp(albedo, half3(.05h, .035h, .025h), saturate(band * 1.6h) * .7h);
                         half sm = saturate(fireG.g * 9.0h) * (1.0h - smoothstep(.13h, .26h, fireG.g)) * smoothstep(.55h, .85h, fireG.r);
                         // small, sparse and broken (not round orange dots): a fine cell masked by a patchy coarse one
                         half spot = smoothstep(.972h, .995h, (half)SE_NoiseRound(wp.xz * 31.0 + 2.9)) * smoothstep(.45h, .7h, (half)SE_Noise(wp.xz * 4.1 + 7.7)) * sm;
                         half breathe = .55h + .45h * (half)sin(_Time.y * 1.3 + an * 23.0);
                         emberGlow = max(emberGlow, (band * (.35h + flick * .9h) * .25h + spot * breathe * .2h) * (half)_SE_BurnFront.y);
+                    }
+                    // fb/firelook checkpoint 2: the front line under the baked strips, one continuous glowing edge along the
+                    // flames' foot (about half a flame's height wide), black right behind it
+                    half2 fln = SE_FrontLine(wp);
+                    UNITY_BRANCH if (fln.x + fln.y > .003h)
+                    {
+                        half fd = 1.0h - smoothstep(7.0h, 11.0h, (half)distance(_WorldSpaceCameraPos.xyz, wp));
+                        albedo = lerp(albedo, half3(.018h, .014h, .012h), saturate(max(fln.y * 1.4h, fln.x * 2.0h)) * .9h * (1.0h - apron));
+                        half emb = (half)SE_Noise(wp.xz * 9.0 + _Time.y * float2(.2, .5)) * .6h + (half)SE_Noise(wp.xz * 23.0 - _Time.y * float2(.6, .3)) * .4h;
+                        half core = saturate(fln.x * 1.25h);
+                        frontGlow = (core * core * (.5h + .9h * emb) + fln.y * smoothstep(.6h, .8h, emb) * .2h) * fd * (1.0h - apron) * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
                     }
                 }
                 half woodland = saturate((i.color.g - i.color.r) * 7.0h);
@@ -830,6 +857,7 @@ Shader "SE/Terrain"
                 color += SE_WetSheen(sw, n, wp);
                 color += sun.color * pow(saturate(dot(n, normalize(sun.direction + viewDir))), 70.0h) * shoreWet * .07h * _SE_Glare;   // the wet sand catches the sun   // puddles mirror the sky and glint (SEWeatherSurface.hlsl)
                 color += half3(1.0h, .22h, .03h) * emberGlow * 1.8h;   // R1: the embers of a burning or smouldering hex
+                color += lerp(half3(1.0h, .24h, .035h), half3(1.0h, .56h, .17h), saturate(frontGlow * 1.4h - .45h)) * frontGlow * 1.7h;   // fb/firelook: the front line
                 // cloud shadows: applied to the sun inside SE_Shade (weather fix 2026-12-13), so decals, units and buildings share them
 
                 // Territory: a soft glowing line in the owner's team colour with a faint inward wash.

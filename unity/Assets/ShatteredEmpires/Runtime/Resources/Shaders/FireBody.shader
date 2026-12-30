@@ -37,6 +37,7 @@ Shader "SE/FireBody"
         StructuredBuffer<SEFireBody> _SE_FireBodies;
         float4 _SE_FxWind;
         float _SE_SoftParticles;
+        float _SE_FrontStripMix;   // fb/firelook checkpoint 2: how far the fronts are drawn as baked strips (FireStrips.cs)
         float _SE_FireShape;
         float4 _SE_TimeOfDay;   // Atmosphere: y the night weight
         TEXTURE3D(_SE_FireNoise); SAMPLER(sampler_SE_FireNoise);
@@ -331,6 +332,7 @@ Shader "SE/FireBody"
             float soot = smoky * thick * (smoothstep(-.35, -.02, d) * (1 - cov) * smoothstep(shaped ? .7 : .45, shaped ? 1.05 : .9, hv) + clumpSoot * (1 - cov));
             float alpha = cov * (.45 + .45 * saturate(d * 2.5)) + soot * .3;   // fb/firelook: the night showed through the body
             float3 rgb = MixFog(col * emis, i.data2.w) * cov;
+            if (abs(kind - 6) < .5) { float vf = 1 - _SE_FrontStripMix; rgb *= vf; alpha *= vf; }   // the strips take over at combat zoom
             return half4((half3)rgb, (half)alpha);
         }
         ENDHLSL
