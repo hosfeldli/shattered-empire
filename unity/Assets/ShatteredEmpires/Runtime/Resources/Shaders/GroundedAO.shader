@@ -31,7 +31,7 @@ Shader "Hidden/SE/GroundedAO"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 
             float4 _SE_GrassField, _SE_GrassRect;            // x on; xy map min, z 1 / size (GrassField.Generate)
-            TEXTURE2D_FLOAT(_SE_GrassHeight);                // the grass map: r ground height, a ground drawn there
+            TEXTURE2D_FLOAT(_SE_GrassHeight);                // the grass map: r ground height, gb its normal's x and z, a ground drawn there
             float SE_GroundedDepth(float2 uv)
             {
                 float raw = SampleSceneDepth(uv);
@@ -42,13 +42,17 @@ Shader "Hidden/SE/GroundedAO"
                     if (all(gr > 0.0) && all(gr < 1.0))
                     {
                         float4 g = SAMPLE_TEXTURE2D_LOD(_SE_GrassHeight, sampler_LinearClamp, gr, 0);
-                        float up = wp.y - g.r;
-                        float3 v = wp - _WorldSpaceCameraPos;
-                        // (a blade stands up to about .035; what is taller goes back to its own depth over the next .015)
-                        float k = g.a > .9 && up > -.01 && v.y < -1e-4 ? 1.0 - smoothstep(.035, .050, up) : 0.0;
+                        // the height above the slope itself: straight up, a blade leaning out from a steep bank reads taller
+                        float3 n = float3(g.g, sqrt(saturate(1.0 - g.g * g.g - g.b * g.b)), g.b);
+                        float up = (wp.y - g.r) * n.y;
+                        float3 v = normalize(wp - _WorldSpaceCameraPos);
+                        float into = -dot(v, n);
+                        // (blades stand up to about .043, reeds .075; what is taller goes back to its own depth slowly, or a
+                        // trunk would show a dark line where the shift ends)
+                        float k = g.a > .9 && up > -.01 && into > .04 ? 1.0 - smoothstep(.055, .110, up) : 0.0;
                         if (k > 0.0)
                         {
-                            float4 c = mul(UNITY_MATRIX_VP, float4(wp + v * (up / -v.y) * k, 1.0));
+                            float4 c = mul(UNITY_MATRIX_VP, float4(wp + v * (up / max(into, .15)) * k, 1.0));
                             raw = c.z / c.w;
                         }
                     }

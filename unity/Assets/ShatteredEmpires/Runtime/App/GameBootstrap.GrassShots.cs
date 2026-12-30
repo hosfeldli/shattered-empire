@@ -235,9 +235,13 @@ namespace SE.Runtime.App
                     var f = grassField;
                     Debug.Log($"FB-SHOTS grassfull {p} {name} zoom {d:0.0} px {rts.Cam.pixelWidth}x{rts.Cam.pixelHeight} " + (f == null ? "field off" : $"blades {f.Counts[0]}/{f.Counts[1]}/{f.Counts[2]} spacing {f.SpacingPx:0.00} px tiles {f.TilesLast} map {f.MapSize:0}"));
                     yield return shot($"{tag}_{p}_{name}");
+                    if (name != "near") continue;
+                    bool ao = PerfFlags.OffSsao; PerfFlags.OffSsao = true;
+                    yield return settle(.4f); yield return shot($"{tag}_{p}_{name}_noao");
+                    PerfFlags.OffSsao = ao; yield return settle(.3f);
                 }
                 // a squad's zoom, toward the sun; then the same view without ambient occlusion and without the sun's shadows
-                foreach (var (name, d, yaw, pitch) in new[] { ("squad", 1.2f, sunYaw, 34f), ("man", .5f, sunYaw + 35f, 20f) })
+                foreach (var (name, d, yaw, pitch) in new[] { ("closest", 1.6f, sunYaw, 34f), ("man", .5f, sunYaw + 35f, 20f) })
                 {
                     cam(at, d, yaw, pitch); yield return settle(1.2f); cam(at, d, yaw, pitch);
                     yield return GrassWait(.8f);
