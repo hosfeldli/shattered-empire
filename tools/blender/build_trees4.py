@@ -181,6 +181,12 @@ def skeleton(r, sp):
     la = r.uniform(0, math.tau); lean = (math.cos(la) * sp['lean'], 0, math.sin(la) * sp['lean'])
     bumps = [(r.uniform(0, math.tau), r.uniform(0, math.tau), r.randint(2, 4)) for _ in range(3)]
     A = []
+    if sp.get('_puffs'):                     # the crown's masses (crown_puffs): the limbs grow into each of them
+        P = sp['_puffs']; w = [q[1] ** 2 for q in P]
+        while len(A) < sp['attractors']:
+            c, rad = r.choices(P, w)[0]; d = norm((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 1))); s = r.random() ** .4 * .82
+            p = tuple(c[j] + d[j] * s * rad * (1, sp['squash'], 1)[j] for j in range(3))
+            if p[1] > ymin: A.append(p)
     while len(A) < sp['attractors']:
         d = (r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-1, 1)); l = math.sqrt(dot(d, d))
         if not 1e-3 < l <= 1: continue
@@ -355,6 +361,79 @@ def leaf_out(m, r, sp, tips, lo, ground=False):
     return blobs
 
 
+def crown_puffs(sp, seed):
+    """The crown's masses: a list of (centre, radius). Tiers of soft globes over a dome, uneven in size and height, one side
+    fuller (the light side), a low limb or two breaking the lower edge."""
+    r = random.Random(seed * 7 + 1); out = []; la = r.uniform(0, math.tau); full = r.uniform(0, math.tau)
+    for n, ring, y, rad, jit in sp['tiers']:
+        a0 = r.uniform(0, math.tau)
+        for k in range(n):
+            a = a0 + (k + r.uniform(-.22, .22)) / n * math.tau; g = 1 + sp['uneven'] * math.cos(a - full)
+            rr = ring * g * r.uniform(.90, 1.08); q = rad * r.uniform(.84, 1.14) * (1 + (g - 1) * .5)
+            out.append(((math.cos(a) * rr + math.cos(la) * sp['lean'] * 1.4, y + r.uniform(-jit, jit), math.sin(a) * rr + math.sin(la) * sp['lean'] * 1.4), q))
+    return out
+
+
+def leaf_shell(m, r, sp, puffs, lo, ground=False):
+    """The leaves: branchlets all over the open side of every mass, growing out of it and facing the light, hanging at the rim.
+    A place that lies inside a neighbouring mass gets none (it would never be seen), so the count goes into the visible shell."""
+    sq = sp['squash']; C = np.array([c for c, _ in puffs]); R = np.array([q for _, q in puffs])
+    top = float((C[:, 1] + R * sq).max()); mid = C.mean(0); bottom = float((C[:, 1] - R * sq).min())
+    ext = np.maximum(.05, np.abs(C - mid).max(0) + R.max() * .7)
+    want = int(sp['cards'] * (sp['lo_cards'] if lo else 1.)); area = (R ** 2).sum()
+    places = []
+    for k, (c, q) in enumerate(puffs):
+        n = max(3, int(round(want * sp['over'] * q * q / area))); a0 = r.uniform(0, math.tau)
+        for i in range(n):
+            y = 1 - (i + .5) / n * (1 + sp['under']); a = a0 + i * 2.39996323 + r.gauss(0, .22); rr = math.sqrt(max(0., 1 - y * y))
+            d = norm((math.cos(a) * rr + r.gauss(0, .10), y + r.gauss(0, .10), math.sin(a) * rr + r.gauss(0, .10)))
+            p = np.array([c[0] + d[0] * q, c[1] + d[1] * q * sq, c[2] + d[2] * q])
+            inside = 9.
+            for j in range(len(puffs)):
+                if j != k:
+                    e = p - C[j]; e[1] /= sq; inside = min(inside, float(np.linalg.norm(e) / R[j]))
+            if ground and p[1] < .02: p[1] = .02 + r.random() * .04
+            places.append((inside, k, d, p))
+    # the deepest places go first until the wanted number is left
+    places.sort(key=lambda t: -t[0]); places = places[:want]; r.shuffle(places)
+    cards = []
+    for inside, k, d, p in places:
+        j = lambda s: (r.gauss(0, s), r.gauss(0, s), r.gauss(0, s))
+        out = norm((p[0] - mid[0], (p[1] - mid[1]) * .5, p[2] - mid[2]))
+        face = norm(add(add(add(mul(d, .62), out, .20), (0, sp['up'], 0)), j(sp['scatter'])))
+        hor = norm((d[0] + out[0] * .5, .001, d[2] + out[2] * .5))
+        side = cross(hor, (0, 1, 0))
+        twig = norm(add(add(add(mul(hor, 1.), (0, .55 * max(0., d[1]) - sp['hang'], 0)), side, r.gauss(0, .55)), j(.16)))
+        if d[1] > .80: a = r.uniform(0, math.tau); twig = norm((math.cos(a), .22, math.sin(a)))      # the very top: every way
+        if abs(dot(twig, face)) > .9: twig = norm(add(twig, side, .9))
+        size = r.uniform(*sp['size']) * (sp['lo_size'] if lo else 1.) * .5
+        t2 = norm(sub(twig, mul(norm(face), dot(twig, norm(face)))))
+        root = add(tuple(p - np.array(d) * size * sp['sink']), t2, -size * sp['back'])
+        if ground: root = (root[0], max(.015, root[1]), root[2])
+        cards.append((root, twig, face, size, r.choice(sp['cells']), r.random() < .5, k, r.gauss(0, 1), r.gauss(0, 1)))
+    blobs = [(c, float(q) * sp['blob']) for c, q in puffs]
+    probe = Mesh('probe')
+    for root, twig, face, size, cell, flip, bo, h, v in cards: spray_card(probe, cell, root, twig, face, size, flip, lambda p, n: n, lambda p, i: (0, 0, 0, 0), lo, sp['arch'], sp['droop'])
+    ao = sky([v[0] for v in probe.v], blobs, sp['opacity'])
+    q0, q1 = np.percentile(ao, 2), np.percentile(ao, 92); ao = np.clip((ao - q0) / max(1e-4, q1 - q0), 0, 1)
+    it = iter(ao); hue = [random.Random(77 + j).gauss(0, 1) for j in range(len(puffs))]
+    for root, twig, face, size, cell, flip, bo, h, v in cards:
+        b, br = tuple(C[bo]), float(R[bo])
+
+        def normal_of(p, n):
+            o = norm((p[0] - b[0], (p[1] - b[1]) / sq + br * .15, p[2] - b[2]))
+            e = norm(((p[0] - mid[0]) / ext[0], (p[1] - mid[1]) / ext[1] + .25, (p[2] - mid[2]) / ext[2]))
+            return norm(add(add(mul(e, sp['n_env']), o, sp['n_bough']), n, sp['n_card']))
+
+        def colour_of(p, i):
+            a = float(next(it))
+            if ground: a *= .50 + .50 * min(1., max(0., p[1]) / (top * .35))
+            w = h * .020 + hue[bo] * .022; val = .90 + .022 * v + .018 * hue[bo]
+            return c8((val * (.955 + w), val, val * (.94 - w * 1.2)), .04 + .96 * a)
+        spray_card(m, cell, root, twig, face, size, flip, normal_of, colour_of, lo, sp['arch'], sp['droop'])
+    return blobs
+
+
 def shade_bark(m, n0, n1, blobs):
     ao = sky([v[0] for v in m.v[n0:n1]], blobs, .5)
     for k in range(n0, n1):
@@ -363,7 +442,7 @@ def shade_bark(m, n0, n1, blobs):
 
 
 def tree(name, sp, seed, lo=False):
-    r = random.Random(seed); limbs = skeleton(r, sp); trunk = limbs[0]
+    r = random.Random(seed); sp = dict(sp); sp['_puffs'] = crown_puffs(sp, seed); limbs = skeleton(r, sp); trunk = limbs[0]
     m = Mesh(name)
     for l in limbs:
         if l is not trunk and l.radii[0] < sp['trunk_r'] * sp['min_bark'] * (2.4 if lo else 1): continue
@@ -375,47 +454,35 @@ def tree(name, sp, seed, lo=False):
             if not lo: pts = [pts[0], add(pts[0], sub(pts[1], pts[0]), .45)] + pts[1:]; radii = [radii[0], radii[0] * .55 + radii[1] * .30] + radii[1:]
         m.tube(pts, radii, sides, sp['bark'])
     nb = len(m.v)
-    tips = []
-    for l in limbs:
-        if l is trunk: continue
-        L = sum(math.dist(l.pts[k], l.pts[k + 1]) for k in range(len(l.pts) - 1))
-        for t in ([1.] if L < sp['along'] else [1., .55] if L < sp['along'] * 2.2 else [1., .72, .45]):
-            q = t * (len(l.pts) - 1); k = min(len(l.pts) - 2, int(q)); f = q - k
-            tips.append((add(l.pts[k], sub(l.pts[k + 1], l.pts[k]), f), norm(sub(l.pts[k + 1], l.pts[k])), 1.))
-    r2 = random.Random(seed * 31 + 7)
-    blobs = leaf_out(m, r2, sp, tips, lo)
+    blobs = leaf_shell(m, random.Random(seed * 31 + 7), sp, sp['_puffs'], lo)
     shade_bark(m, 0, nb, blobs)
-    if not lo: print('[se]   %s: %d limbs, %d twig tips, bark %d verts' % (name, len(limbs), len(tips), nb))
+    if not lo: print('[se]   %s: %d limbs, %d masses, bark %d verts' % (name, len(limbs), len(sp['_puffs']), nb))
     return m
 
 
 def bush(name, sp, seed, lo=False):
-    """A shrub: many stems out of one root crown, their tips filling a lumpy dome from the ground up."""
-    r = random.Random(seed); m = Mesh(name); tips = []
-    lumps = [(r.uniform(0, math.tau), r.uniform(.10, .22)) for _ in range(3)]
-    for q in range(sp['tips']):
-        y = ((q + .5) / sp['tips']) ** .85; a = q * 2.39996 + r.uniform(-.2, .2); el = y * math.pi / 2 * .98
-        bulge = 1 + sum(k * math.cos(a - p) * (1 - .5 * y) for p, k in lumps); s = r.uniform(.80, 1.0) * bulge
-        p = (math.cos(a) * math.cos(el) * sp['r'] * s, max(.04, (.10 + .90 * math.sin(el)) * sp['h'] * r.uniform(.86, 1.04)), math.sin(a) * math.cos(el) * sp['r'] * s)
-        tips.append((p, norm((p[0], p[1] * .8 + .12, p[2])), 1.))
+    """A shrub: many stems out of one root crown under a lumpy dome of leaves that reaches the ground all round."""
+    r = random.Random(seed); m = Mesh(name); puffs = crown_puffs(sp, seed)
     if not lo:
-        for j in range(sp['stems']):
-            t = tips[int((j + .5) * len(tips) / sp['stems'])][0]; b = (r.uniform(-.04, .04), -.01, r.uniform(-.04, .04))
-            mid = (t[0] * .42, t[1] * .55, t[2] * .42)
-            m.tube([b, mid, t], [.014, .010, .004], 3, sp['bark'])
+        for j, (c, q) in enumerate(puffs[:sp['stems']]):
+            b = (r.uniform(-.05, .05), -.01, r.uniform(-.05, .05)); t = add(c, norm(c), q * .5)
+            m.tube([b, (t[0] * .45, t[1] * .55, t[2] * .45), t], [.014, .010, .004], 3, sp['bark'])
     nb = len(m.v)
-    blobs = leaf_out(m, r, sp, tips, lo, ground=True)
+    blobs = leaf_shell(m, r, sp, puffs, lo, ground=True)
     if nb: shade_bark(m, 0, nb, blobs)
     return m
 
 
 BARK = (.50, .44, .37)
+# tiers: (masses, ring radius, height, mass radius, height jitter), the crown from the top down
 OAK4 = dict(trunk_h=.17, trunk_r=.031, flare=.55, lean=.030, env_c=(0, .47, 0), env_r=(.40, .29, .38), env_ymin=.20, attractors=420, step=.030,
-            influence=.21, kill=.052, trop=.0, seed_limbs=6, seed_el=(.12, .55), seed_len=.22, seed_drop=.6, shell=.42, grow_from=.65, min_bark=.13, along=.10,
-            bark=BARK, boughs=17, gather=.22, cards=235, size=(.135, .180), cells=['oak'], up=.38, scatter=.34, hang=.12, sink=.5, arch=.22, droop=.24,
-            blob=.36, opacity=.55, n_env=.50, n_bough=.42, n_card=.28, lo_cards=.36, lo_size=1.42)
-BUSH4 = dict(tips=54, stems=7, r=.36, h=.44, bark=(.42, .35, .28), boughs=9, gather=.16, cards=74, core=7, size=(.24, .32), cells=['hazel'], up=.30, scatter=.32,
-             hang=.05, sink=.62, arch=.24, droop=.26, blob=.34, opacity=.55, n_env=.50, n_bough=.42, n_card=.28, lo_cards=.36, lo_size=1.45)
+            influence=.21, kill=.052, trop=.0, seed_limbs=6, seed_el=(.12, .55), seed_len=.22, seed_drop=.6, shell=.42, grow_from=.65, min_bark=.25,
+            tiers=[(1, .02, .635, .200, .01), (1, .0, .46, .20, .0), (5, .185, .555, .165, .025), (7, .305, .405, .150, .035), (5, .260, .290, .115, .02)], uneven=.10, squash=.82,
+            bark=BARK, cards=215, over=2.0, under=.45, size=(.135, .180), cells=['oak'], up=.55, scatter=.24, hang=.30, sink=.30, back=1.05, arch=.20, droop=.30,
+            blob=.92, opacity=.80, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.30, lo_size=1.55)
+BUSH4 = dict(stems=6, lean=0., bark=(.42, .35, .28), tiers=[(2, .13, .36, .22, .03), (6, .33, .19, .20, .04)], uneven=.14, squash=.86, cards=92, over=1.6, under=.45,
+             size=(.24, .32), cells=['hazel'], up=.50, scatter=.24, hang=.25, sink=.35, back=1.05, arch=.22, droop=.30,
+             blob=.92, opacity=.75, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.36, lo_size=1.50)
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
