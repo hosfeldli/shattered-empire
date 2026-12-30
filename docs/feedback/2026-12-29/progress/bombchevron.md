@@ -35,7 +35,9 @@ centres' heights; removed before commit): the same opaque glowing orange slabs, 
 ### 2–5. The new run (Session/Commander.AirWing.cs BombRunMark / RunTiles / BombLanes / RunLaneTexture)
 - One instanced batch on **SE/GroundDecal** (the Tide lanes' shader: lit like the ground, soft alpha, pulled toward the eye,
   no shadows cast), its own chevron texture (256², generated once), one chevron per tile, each with **its own gradient**: a
-  crisp bright leading edge (the front, a rounded tip pointing down the run) fading softly to nothing behind it, the arms
+  crisp bright leading edge (the front, a rounded tip pointing down the run: a lip at full strength, then .45 just behind it,
+  fading as a square to nothing about a third of a tile back — blending is in linear light, where a straight fade looked like
+  a solid band with a blurred back), the arms
   fading toward their ends at the lane's sides (distances measured square to the edge in world proportions, so the arms'
   edge is as crisp as the tip's), and **nothing between the chevrons** — no tinted band (a first version had a faint band under the chevrons; even at 4 % opacity the orange over
   green grass read as a brown strip, so it went). The texture's mips are built to keep the strokes' coverage (each level
@@ -51,8 +53,11 @@ centres' heights; removed before commit): the same opaque glowing orange slabs, 
   2460: low shrubs in a lane are painted amber, and on a slope the quad floats or sinks) — not changed here.
 - **Gradient along the run**: the approach brightens from 6 % to 70 % toward the release point (eased), the stick is brightest at the
   release point and stays strong over the target, the egress fades from 50 % to 4 %. Peak opacity is .75 × the order
-  colour's alpha (up to 1.35 × that from far out, zoom 14 → 45, where the run is small on screen), in the player's own
+  colour's alpha (up to 1.5 × that from far out, zoom 14 → 45, where the run is small on screen), in the player's own
   air-order (strike) colour, not Tide amber/red.
+- **Night**: the decal is lit like the ground, so at night the run darkened to a dull red under the pale order lines (which
+  the units' moonlit lift brightens). With the atmosphere's night weight (`_SE_UnitNight.x`) the colour is lifted toward a
+  pale salmon (55 % at full night) and 20 % stronger.
 - **Follows the ground with no steps or gaps**: each tile is an affine quad (InstanceData rows) whose two ends lie on the
   run's centre line on the ground, whose cross axis tilts with the slope across the run, and which is raised by as much as the
   ground bulges over it (a crest under its middle, a corner on a side slope); neighbouring tiles share that raise at their
@@ -95,7 +100,7 @@ strike/escort route lines and the target ring/crosshair should get the same chev
   the release point, the wide stick chevrons over the target, a short fading egress; a glint runs down it every ~2.4 s.
   No tint between the chevrons.
 - On a hillside: no stepped or separated pieces, nothing sinking into the slope, chevrons evenly spaced.
-- Night: still readable (the decal is lit like the ground).
+- Night: still readable (lifted toward a pale salmon at night, as bright as the order lines over it).
 - `-perf-off bombchevron`: the old dashed run. `-perf-off airctl`: no run at all.
 
 ## Verification
