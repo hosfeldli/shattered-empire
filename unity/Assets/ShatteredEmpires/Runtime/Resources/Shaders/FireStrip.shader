@@ -35,6 +35,7 @@ Shader "SE/FireStrip"
             float _SE_FxTime;
             float _SE_SoftParticles;
             float4 _SE_TimeOfDay;
+            float4 _SE_StripLook;   // x heat scale, y core emission, z flame opacity, w smoke opacity (EffectsRenderer.StripLook)
             TEXTURE2D(_SE_StripAtlas); SAMPLER(sampler_SE_StripAtlas);
             TEXTURE2D(_SE_StripFlow); SAMPLER(sampler_SE_StripFlow);
             #define SE_STRIP_FLOW_RANGE .08
@@ -65,7 +66,7 @@ Shader "SE/FireStrip"
                 float k = smoothstep(.55, .92, c);
                 float2 rightH = float2(-vh.y, vh.x);
                 float2 e2 = normalize(lerp(ax, rightH * (dot(ax, rightH) >= 0 ? 1 : -1), k) + 1e-5);
-                float Le = L * lerp(1, .6, k);
+                float Le = L * lerp(1, .75, k);
                 float u = a.uv.x, v = a.uv.y;
                 float3 foot = float3(M.x + e2.x * (u - .5) * Le, u < .25 ? A.y : (u > .75 ? B.y : M.y), M.z + e2.y * (u - .5) * Le);
                 // the card's up: in the screen plane, square to its line (the bake's own 45-degree view)
@@ -105,23 +106,25 @@ Shader "SE/FireStrip"
                     float eye = LinearEyeDepth(SampleSceneDepth(suv), _ZBufferParams);
                     fade *= saturate((eye - i.data2.x) / i.data2.y);
                 }
-                // colour: the ramp of the light, so day, night and the zone grade stay the game's
-                float heat = saturate(e * 1.15) * (.75 + .25 * i.data.y);
-                float3 col = float3(.30, .035, .006);
-                col = lerp(col, float3(.80, .16, .02), smoothstep(.04, .2, heat));
-                col = lerp(col, float3(1.0, .40, .07), smoothstep(.2, .42, heat));
-                col = lerp(col, float3(1.0, .64, .22), smoothstep(.42, .68, heat));
-                col = lerp(col, float3(1.0, .86, .58), smoothstep(.7, .95, heat));
+                // colour: a ramp of the light (its sqrt-encoded value, so the body and the tips show, not just the core), cooling
+                // up the card: a yellow-white core low in the thickest flame, orange through the body, dark red at the thin tips
+                float R = t.r;
+                float heat = saturate(R * _SE_StripLook.x) * (1 - .25 * smoothstep(.3, .85, i.uv.y)) * (.8 + .2 * i.data.y);
+                float3 col = float3(.32, .03, .005);
+                col = lerp(col, float3(.85, .17, .02), smoothstep(.18, .4, heat));
+                col = lerp(col, float3(1.0, .38, .06), smoothstep(.4, .62, heat));
+                col = lerp(col, float3(1.0, .58, .16), smoothstep(.62, .82, heat));
+                col = lerp(col, float3(1.0, .82, .5), smoothstep(.86, .99, heat));
                 float nightK = saturate(_SE_TimeOfDay.y);
                 // the night grade cools and greys: hold the body's orange, never the core (a yellow-white core at night)
                 float lumC = dot(col, float3(.3, .55, .15));
                 col = max(lerp(lumC.xxx, col, 1 + .35 * nightK * (1 - heat)), 0);
-                float emis = (.4 + 1.45 * heat) * (_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
-                float3 fire = col * emis * saturate(e * 2.5);
-                float aF = saturate(cov * 1.1) * .5;
+                float emis = (.3 + _SE_StripLook.y * heat * heat) * (_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);
+                float3 fire = col * emis * smoothstep(.04, .3, R);
+                float aF = smoothstep(.05, .5, cov) * _SE_StripLook.z;
                 // the smoke: dark grey soot, lit warm just over the flames
                 float3 smokeCol = lerp(float3(.08, .075, .07), float3(.022, .02, .019), nightK) + float3(1, .35, .08) * .3 * saturate(e * 4);
-                float aS = smoke * .75 * (1 - aF);
+                float aS = smoke * _SE_StripLook.w * (1 - aF);
                 float3 rgb = MixFog(fire, i.data.w) + smokeCol * aS;
                 float alpha = aF + aS;
                 rgb *= fade; alpha *= fade;

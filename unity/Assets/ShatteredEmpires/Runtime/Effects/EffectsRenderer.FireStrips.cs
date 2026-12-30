@@ -40,6 +40,12 @@ namespace SE.Runtime.Effects
             public float4 P;   // x frames a second, y frame offset, z variant, w fade
         }
 
+        /// <summary>Look-dev knobs (live through script eval): x the ramp's heat scale, y the core's emission, z the flame's
+        /// opacity, w the smoke's (FireStrip.shader _SE_StripLook).</summary>
+        public static Vector4 StripLook = new Vector4(1f, 1.6f, .55f, .75f);
+        /// <summary>x flame height, y strip length, z ground line width, w ground line strength (multipliers).</summary>
+        public static Vector4 StripTune = new Vector4(1f, 1f, 1f, 1f);
+        static readonly int StripLookId = Shader.PropertyToID("_SE_StripLook");
         readonly StripGpu[] stripGpu = new StripGpu[MaxStrips];
         int stripCount;
         GraphicsBuffer stripBuffer;
@@ -95,14 +101,14 @@ namespace SE.Runtime.Effects
         {
             if (stripCount >= MaxStrips || b.Heat < .02f) return;
             var ax = MapSpace.W(new float3(b.Axis.x, 0, b.Axis.y));
-            float half = StripHalf(b.Length);
+            float half = StripHalf(b.Length) * StripTune.y;
             float3 a = root - ax * half, c = root + ax * half;
             a.y = MapSpace.W(new float3(0, b.GyA, 0)).y; c.y = MapSpace.W(new float3(0, b.GyB, 0)).y;
             // the strip's flames as tall as the body's, within what the bake stands: the card scales uniformly with its length and
             // stretches up at most a third
             float len = half * 2f, natural = len * StripFlameM / StripFrameM;   // the bake's flame height on a card this long
             float want = b.Height * (.45f + .55f * b.Heat);
-            float stretch = math.clamp(want / math.max(natural, .01f), .35f, 1.35f);
+            float stretch = math.clamp(want / math.max(natural, .01f), .35f, 1.35f) * StripTune.x;
             float cardH = len * StripAspect * stretch;
             // real tempo: a flame h metres tall (a game unit is 12 m) puffs ~1.5 / sqrt(h) Hz; the sim ran at 24 fps with ~1.5 m
             // flames, so it plays at 24 sqrt(1.5 / h)
@@ -124,6 +130,7 @@ namespace SE.Runtime.Effects
             stripBlock.SetTexture(StripAtlasId, stripAtlas);
             stripBlock.SetTexture(StripFlowId, stripFlow != null ? stripFlow : (Texture)Texture2D.grayTexture);
             stripBlock.SetFloat(FxTimeId, fxClock);
+            stripBlock.SetVector(StripLookId, StripLook);
             Graphics.RenderMeshPrimitives(new RenderParams(stripMaterial) { worldBounds = bounds, matProps = stripBlock, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false }, stripMesh, 0, stripCount);
         }
 
@@ -162,8 +169,8 @@ namespace SE.Runtime.Effects
                 float half = StripHalf(b.Length) / StripFrameOverFuel;   // the burning fuel's length, not the card's margin
                 var out2 = new float2(b.Axis.y, -b.Axis.x);   // toward the ground still to burn (Axis = (-dir.y, dir.x))
                 // the glowing line: about half a flame's height wide, brightest where the flames stand tallest
-                float w = math.clamp(b.Height * .12f, .03f, .07f);
-                SplatLine(frontR, b.Pos.xz, b.Axis, half, w, math.saturate(b.Heat * (.45f + .8f * b.Height)), minX, minZ, texel);
+                float w = math.clamp(b.Height * .12f, .03f, .07f) * StripTune.z;
+                SplatLine(frontR, b.Pos.xz, b.Axis, half, w, math.saturate(b.Heat * (.45f + .8f * b.Height) * StripTune.w), minX, minZ, texel);
                 // the char right behind it (the burning side)
                 SplatLine(frontG, b.Pos.xz - out2 * (w + .07f), b.Axis, half, .12f, 1f, minX, minZ, texel);
                 any++;
