@@ -63,6 +63,7 @@ import { stageQa } from './devQaScenario.js';   // fb/qamove: the behavioural UI
 import { stageAir } from './devAirScenario.js';   // airctl: the air control capture staging
 import { stageAirCombat } from './devAirCombatScenario.js';   // aircombat: the bombing run and AA missile captures
 import { stageAirFlight } from './devAirFlightScenario.js';   // airflight: the dogfight, anti-air, gun-run and SAM captures
+import { stageBombRun } from './devBombRunScenario.js';   // fb/bombchevron: a bomber's planned run beside a Tide gate lane
 import { stageForestDrive } from './devForestDriveScenario.js';   // fb/forestdrive: heavy hulls in forest (captures)
 import { stageInfantry } from './devInfantryScenario.js';   // fb/infantryanim: flinches, stances, foxholes and foot marks (captures)
 import { stageCrater } from './devGroundFixScenario.js';   // fb/groundfix: tanks in craters by the base walls (captures)
@@ -1332,6 +1333,7 @@ export class ActionGame extends Game {
     if (key === 'fbforest' || key === 'fbforestworn') return stageForestDrive(this, key);   // fb/forestdrive 2026-12-29: a tank column in a wood, a worn track network
     if (key === 'fbaircombat') return stageAirCombat(this);   // aircombat 2026-12-28: a bomber on a column, AA missiles against flares and chaff
     if (key === 'fbairflight') return stageAirFlight(this);   // airflight 2026-12-29: dogfights, jets on helicopters, the Warthog's gun run, SAM detonations
+    if (key === 'fbbombrun') return stageBombRun(this);   // fb/bombchevron 2026-12-29: bomber runs beside a Black Tide gate lane (needs objective 'horde', a lane map)
     if (key === 'fbair') return stageAir(this);   // airctl 2026-12-28: an air wing over a ground column (the air control captures)
     if (key === 'fbarty') return stageArty(this);   // fb/jank 2026-12-27: a firing line (SP guns, mortar, tank, field gun) on a target group
     if (key === 'fbveh') return stageVehicles(this);   // vehicles 2026-12-22: every vehicle in a row (the realism pass)
