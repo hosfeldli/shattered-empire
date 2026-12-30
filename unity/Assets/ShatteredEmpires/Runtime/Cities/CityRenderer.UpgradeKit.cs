@@ -171,8 +171,8 @@ namespace SE.Runtime.Cities
             if ((m.Kit & MountFuzeRadar) != 0)
             {
                 // the centre gun's small fuze radar beside it
-                MountBox(batch, at, rest, k, new float3(.16f, .06f, -.13f), none, new float3(.022f, .12f, .022f), dark);
-                MountBox(batch, at, rest, k, new float3(.16f, .135f, -.13f), math.mul(spin, quaternion.RotateX(-.25f)), new float3(.11f, .07f, .012f), steel);
+                MountBox(batch, at, rest, k, new float3(.15f, .03f, -.125f), none, new float3(.022f, .18f, .022f), dark);   // its foot on the roof deck, under the gun pit's rim
+                MountBox(batch, at, rest, k, new float3(.15f, .135f, -.125f), math.mul(spin, quaternion.RotateX(-.25f)), new float3(.11f, .07f, .012f), steel);
             }
             if ((m.Kit & MountSearch) != 0)
             {

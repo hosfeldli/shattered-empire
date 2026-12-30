@@ -35,7 +35,7 @@ namespace SE.Runtime.Effects
 
         /// <summary>The radius of the walls a building's fire burns on (CityRenderer.FireWalls): the headquarters' is its operations
         /// building, not its yard.</summary>
-        public static float FireRadius(string key, float fallback) => key != null && key.StartsWith("town") ? .26f : BuildingRadius(key, fallback);
+        public static float FireRadius(string key, float fallback) => key != null && key.StartsWith("town") ? .26f * SE.Runtime.Cities.CityRenderer.HqScale : BuildingRadius(key, fallback);
 
         /// <summary>
         /// A building type's footprint radius (map units) from the walls the city renderer recorded for it

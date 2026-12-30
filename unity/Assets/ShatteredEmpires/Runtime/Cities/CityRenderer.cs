@@ -786,7 +786,7 @@ namespace SE.Runtime.Cities
             // The authored HQ model gains its tier silhouette here (the recipe HQ grows by itself).
             if (authored && b.Type == "town" && stagedKey == null) HeadquartersTierDressing(ctx, siteTier);
             // R23: a tier or perimeter project under way stands the headquarters in scaffolding
-            if (b.Type == "town" && b.Upgrading > 0 && b.HasPosition && !b.Memory) UpgradeScaffold(new float2(cx, cz), yaw, .62f, .55f * HqTierScale(siteTier), b.Upgrading, ctx.Civ, 1f);
+            if (b.Type == "town" && b.Upgrading > 0 && b.HasPosition && !b.Memory) UpgradeScaffold(new float2(cx, cz), yaw, .62f * HqScale, .55f * HqScale * HqTierScale(siteTier), b.Upgrading, ctx.Civ, 1f);
             // Positioned structures outside a base stand on their own pad with a team ring.
             if (b.HasPosition && b.City <= 0 && ActionRts && !Showcase && b.Id >= 0) FieldStructurePad(b, cx, cz);
             // Modern skyline blocks provide their own roof plant and damaged shell.

@@ -103,7 +103,7 @@ namespace SE.Runtime.Cities
             for (int k = 0; k < 3; k++)
             {
                 float a0 = Hash(seed, 100 + k) * 6.283f, span = .9f + Hash(seed, 110 + k) * .9f;
-                GroundSector(origin, .60f, .80f + Hash(seed, 120 + k) * .2f, a0, a0 + span, -.0024f + k * .00005f, RazedSoot * (.95f + .1f * Hash(seed, 130 + k)) * memory, Yard(SurfaceKind.Soil), 10);
+                GroundSector(origin, HqApron - .02f, HqApron + .06f + Hash(seed, 120 + k) * .16f, a0, a0 + span, -.0024f + k * .00005f, RazedSoot * (.95f + .1f * Hash(seed, 130 + k)) * memory, Yard(SurfaceKind.Soil), 10);
             }
             for (int k = 0; k < 6; k++)
             {
@@ -260,7 +260,7 @@ namespace SE.Runtime.Cities
             string kind = type == "base" ? "town" : type == "outpost" ? "fort" : type;
             string key = StagedKey(kind ?? "", 1);
             if (key != null && ModelLibrary.Get("Bld_" + key + "_s3") != null)
-                PutStaged(key, 3, new float3(cx, c.GroundY, cz), yaw, new float3(kind == "town" ? .9f : 1f), c.Tint);
+                PutStaged(key, 3, new float3(cx, c.GroundY, cz), yaw, new float3(kind == "town" ? .9f / HqScale : 1f), c.Tint);   // (a lone ruin has no plaza: at its old size)
             else RubbleHeap(c);
         }
     }

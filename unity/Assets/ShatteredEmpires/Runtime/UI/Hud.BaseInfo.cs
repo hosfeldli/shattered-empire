@@ -66,7 +66,7 @@ namespace SE.Runtime.UI
                 if (s.Tier != shownTier)
                 {
                     shownTier = s.Tier;
-                    SetCardSub(head, $"Tier {Tier(s.Tier)} headquarters" + (s.Tier < 3 ? " · upgrade on the wheel's top" : ""));
+                    SetCardSub(head, $"Tier {Tier(s.Tier)} headquarters" + (s.Tier < 3 ? " · upgrade at the bottom of the wheel" : ""));
                 }
                 SetRow(production, ProductionText(siteId), null);
                 SetRow(research, ResearchText(siteId, hqId), null);

@@ -155,8 +155,11 @@ namespace SE.Runtime.Cities
             var data = InstanceData.TRS(p, MapSpace.Yaw(mapYaw), size, new float4(color, 0));
             current.Batches[slot].Add(data);
             instanceTap?.Add((slot, data));
-            float r = .75f * math.max(size.x, size.z);
-            bmin = math.min(bmin, p - new float3(r, 0, r)); bmax = math.max(bmax, p + new float3(r, 1.2f * size.y, r));
+            float r = .75f, top = 1.2f;
+            var mesh = HiMesh(slot);
+            if (mesh != null) { var mb = mesh.bounds; r = math.max(r, new Vector2(mb.extents.x, mb.extents.z).magnitude); top = math.max(top, mb.max.y); }   // the headquarters is wider and taller
+            r *= math.max(size.x, size.z);
+            bmin = math.min(bmin, p - new float3(r, 0, r)); bmax = math.max(bmax, p + new float3(r, top * size.y, r));
         }
 
         /// <summary>The cell's batches; staged models switch to their LOD meshes when the cell is far from the eye.</summary>

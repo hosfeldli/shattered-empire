@@ -676,11 +676,11 @@ namespace SE.Runtime.Cities
             {
                 var c = new Ctx { X = site.X, Z = site.Z, Yaw = site.Parcels[0].Yaw, Seed = site.Id * 31 + 7, Tint = new float3(memory),
                     Civ = team, Era = 1, Level = 1, Tier = tier, FixedGround = true, GroundY = Ground(site.X, site.Z) - .01f };
-                for (int k = 0; k < 4; k++)
+                for (int k = 1; k < 3; k++)   // the rear corners: the headquarters' own two flags stand at the front ones
                 {
                     float a = k * math.PI * .5f + math.PI * .25f;
                     math.sincos(a, out float s, out float co);
-                    Flag(c, s * .83f, co * .83f, .46f);
+                    Flag(c, s * .84f, co * .84f, .7f);
                 }
             }
         }

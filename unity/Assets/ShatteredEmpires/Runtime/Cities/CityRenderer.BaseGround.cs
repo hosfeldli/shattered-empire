@@ -85,13 +85,11 @@ namespace SE.Runtime.Cities
             float plaza = math.clamp(ring - .09f, .80f, 1.35f);
             { var e = GroundSectorSteps(origin, 0, plaza, 0, 2 * math.PI, -.0035f, ApronConcrete * memory, Yard2(SurfaceKind.Concrete)); while (e.MoveNext()) yield return false; }
             GroundSector(origin, plaza - .014f, plaza, 0, 2 * math.PI, -.0032f, KerbConcrete * .92f * memory, Yard2(SurfaceKind.Concrete));
-            // a drain round the HQ podium and a worn painted ring with a hint of the team
-            GroundSector(origin, .60f, .64f, 0, 2 * math.PI, -.0030f, ApronConcrete * .70f * memory, Yard2(SurfaceKind.Concrete));
-            GroundSector(origin, .735f, .750f, 0, 2 * math.PI, -.0015f, math.lerp(PaintWhite, team, .22f) * memory, Yard2(SurfaceKind.Plain));
+            // (2026-12-30: the drain and the painted ring round the old podium lay under the larger headquarters' apron)
             for (int k = 0; k < 8; k++)
             {
                 float a = k * math.PI * .25f + math.PI * .125f;
-                GroundLight(origin + Polar(a) * .87f, a, new float3(.026f, .010f, .026f), new float3(1f, .86f, .62f), .45f * glow);
+                GroundLight(origin + Polar(a) * (plaza - .03f), a, new float3(.026f, .010f, .026f), new float3(1f, .86f, .62f), .45f * glow);
             }
         }
 
@@ -105,7 +103,7 @@ namespace SE.Runtime.Cities
             var dir = math.normalizesafe(node - origin, new float2(0, 1));
             var side = new float2(-dir.y, dir.x);
             float yaw = math.atan2(dir.x, dir.y);
-            float r0 = .50f, r1 = math.distance(origin, node);
+            float r0 = HqApron - .01f, r1 = math.distance(origin, node);   // from the edge of the headquarters' own apron, outside its gate
             const float Half = .062f;
             int pieces = Mathf.Max(2, Mathf.CeilToInt((r1 - r0) / .12f));
             var asphalt = RoadAsphalt * memory;
@@ -126,19 +124,19 @@ namespace SE.Runtime.Cities
             GroundRect(node, yaw, 0, .064f, .19f, .128f, .0057f, asphalt, Yard2(SurfaceKind.Asphalt));
             // chevrons on the spoke, pointing out
             var paint = (live ? math.lerp(PaintWhite, team, .30f) : PaintWhite * .92f) * memory;
-            for (int k = 0; k < 2; k++)
+            int chevrons = r1 - .24f > r0 + .12f ? 2 : 1;   // a short spoke has room for one
+            for (int k = 0; k < chevrons; k++)
             {
-                var at = origin + dir * math.lerp(r0 + .10f, r1 - .24f, k);
+                var at = origin + dir * (chevrons == 1 ? r0 + .07f : math.lerp(r0 + .06f, r1 - .22f, k));
                 for (int s = -1; s <= 1; s += 2)
                     GroundRect(at - dir * .012f + side * (s * .018f), yaw - s * .75f, 0, 0, .010f, .05f, .0008f, paint, Yard2(SurfaceKind.Plain));
             }
             if (live && glow > 0) GroundLight(origin + dir * (r0 + .02f), yaw, new float3(.05f, .006f, .012f), math.lerp(team, new float3(1f), .3f), .25f * glow);
-            // the gate in the bunker wall: a steel blast door under a concrete lintel with a team stripe
-            var gate = origin + dir * .505f;
-            Put(Part.Siding, new float3(gate.x, hubY + .03f, gate.y), yaw, new float3(.12f, .105f, .05f), new float3(.27f, .28f, .26f) * memory);
-            Put(Part.Concrete, new float3(gate.x, hubY + .135f, gate.y), yaw, new float3(.14f, .02f, .058f), new float3(.50f, .495f, .47f) * memory);
-            Put(Part.Box, new float3(gate.x, hubY + .142f, gate.y + 0), yaw, new float3(.10f, .008f, .060f), math.lerp(team, new float3(.5f), .2f) * memory, .1f * glow);
+            // (2026-12-30: the blast doors of the old bunker wall are gone: the forward base's yard has its own gates)
         }
+
+        /// <summary>The headquarters' concrete apron: the inradius of its octagon (build_buildings.py headquarters, .61 drawn).</summary>
+        const float HqApron = .61f * .9239f * HqScale;
 
         /// <summary>A built plot in the scheme: a concrete apron with a kerb, a worn white lot line, the facility's accent as two
         /// ticks at the threshold corners, and the hazard threshold under the building's front.</summary>

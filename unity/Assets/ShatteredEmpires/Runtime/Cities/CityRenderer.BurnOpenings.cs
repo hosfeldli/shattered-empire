@@ -28,10 +28,16 @@ namespace SE.Runtime.Cities
         /// footprint (the yard wall). Keyed by the staged model.</summary>
         static readonly Dictionary<string, List<FootRect>> yardWalls = new Dictionary<string, List<FootRect>>
         {
-            ["town"] = new List<FootRect> { new FootRect { Z = -.03f, HalfW = .22f, HalfD = .135f, Top = .144f } },
-            ["town_t2"] = new List<FootRect> { new FootRect { Z = -.03f, HalfW = .22f, HalfD = .135f, Top = .268f }, new FootRect { Z = -.03f, HalfW = .125f, HalfD = .11f, Top = .386f } },
-            ["town_t3"] = new List<FootRect> { new FootRect { Z = -.03f, HalfW = .22f, HalfD = .135f, Top = .392f }, new FootRect { Z = -.03f, HalfW = .125f, HalfD = .11f, Top = .51f } },
+            // (drawn numbers of the recipe; Yard writes them at the model's size)
+            ["town"] = new List<FootRect> { Yard(.22f, .135f, .144f) },
+            ["town_t2"] = new List<FootRect> { Yard(.22f, .135f, .268f), Yard(.125f, .11f, .386f) },
+            ["town_t3"] = new List<FootRect> { Yard(.22f, .135f, .392f), Yard(.125f, .11f, .51f) },
         };
+
+        /// <summary>2026-12-30 (user: "the hq should take up more of the plot and be larger visually"): the headquarters models and their
+        /// layout are written this many times their recipe's drawn size (build_buildings.py HQ_SCALE).</summary>
+        public const float HqScale = 1.4f;
+        static FootRect Yard(float halfW, float halfD, float top) => new FootRect { Z = -.03f * HqScale, HalfW = halfW * HqScale, HalfD = halfD * HqScale, Top = top * HqScale };
 
         /// <summary>The name a building burns under: its type, or for the headquarters the model of its tier.</summary>
         public string FireKey(in BuildingRecord b) => b.Type == "town" && b.HasPosition && b.City > 0 ? StagedKey("town", SiteTier(b.City)) ?? "town" : b.Type;
@@ -45,7 +51,7 @@ namespace SE.Runtime.Cities
         {
             if (!yardWalls.TryGetValue(key, out var block)) return Footprints.TryGetValue(key, out rects) && rects.Count > 0;
             rects = new List<FootRect>(block);
-            if (Footprints.TryGetValue("town", out var yard)) foreach (var w in yard) { var r = w; r.Top = .13f; rects.Add(r); }
+            if (Footprints.TryGetValue("town", out var yard)) foreach (var w in yard) { var r = w; r.Top = .13f * HqScale; rects.Add(r); }
             return true;
         }
         static readonly Dictionary<string, List<Opening>> recordedOpenings = new Dictionary<string, List<Opening>>();

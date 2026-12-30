@@ -46,7 +46,7 @@ namespace SE.Runtime.Cities
         {
             switch (type)
             {
-                case "town": return .34f;
+                case "town": return .34f * HqScale;
                 case "barracks": return .26f;
                 case "depot": return .23f;
                 case "motor_works": return .29f;

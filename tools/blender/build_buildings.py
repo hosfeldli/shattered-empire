@@ -293,6 +293,8 @@ def ring_bags(a, x, y, z, r, rows=2, n=None, skip=None):
             if skip and abs((t - skip[0] + math.pi) % math.tau - math.pi) < skip[1]: continue
             a.sandbag((x + math.sin(t) * r, y + math.cos(t) * r, z + j * .02), t + math.pi / 2, .052, .032, .024, 'sandbag', bend=0, seed=k + j * 31)
 
+HQ_SCALE = 1.4   # 2026-12-30 (user: "the hq should take up more of the plot and be larger visually"); the client's CityRenderer.HqScale
+
 def headquarters(tier):
     """2026-12-30 (user picked it from three mockups): a forward operating base. A walled yard on the headquarters' old
     footprint holds a flat-roofed operations building in pale concrete, Nissen huts, a radio mast, a radar dome, guard
@@ -305,10 +307,13 @@ def headquarters(tier):
     Damage is hand placed (blast_override): s1 opens a roof corner, the yard wall and a hut; at s2 half the operations
     building has come down onto its floor slabs, the wall is breached twice, a tower, the dome and the mast are gone;
     s3 is a burnt-out shell: one corner of the building still stands over the mound, the dome is a broken bowl, the
-    mast lies across the yard. The yard wall's inradius stays .49 (the gates dock at .505)."""
+    mast lies across the yard. All numbers here are drawn on the old plot (yard wall at .49); the model and its layout are
+    written HQ_SCALE times as large, so the yard fills the plaza inside the ring road (wall .69, apron .85). The outline
+    recorded here (.70) keeps soldiers' figures out of the wall; the server's (actionFootprints.json, written by hand) is an
+    octagon of .63: measured with every plot built, the widest tank keeps a lane round the yard up to .66."""
     t = 'town' if tier == 1 else 'town_t%d' % tier
-    a = Rec('Bld_' + t, t, seed=9200 + tier)
-    a.prism(polygon(0, 0, .70, 8, math.pi / 8), 'z', -.08, .02, 'apron', bevel=.006, role='ground')
+    a = Rec('Bld_' + t, t, seed=9200 + tier); a.scale = HQ_SCALE
+    a.prism(polygon(0, 0, .61, 8, math.pi / 8), 'z', -.08, .02, 'apron', bevel=.006, role='ground')
     a.prism(polygon(0, 0, .545, 8, math.pi / 8), 'z', .018, .026, 'tarmac', bevel=0, role='ground')
     g = .026                                                       # the yard's surface
     for (x, y, w, d, ang) in ((.04, .27, .07, .05, .4), (-.06, .31, .06, .09, -1.2), (.30, .12, .05, .04, .2)):
@@ -419,11 +424,12 @@ def headquarters(tier):
     pallet_stack(a, -.12, .345, 3, tarp=True); pallet_stack(a, -.185, .34, 2); crates(a, -.13, .275, 2, g)
     bag_line(a, .07, .345, .16, .345, rows=2, bag=.045, z0=g); bag_line(a, .16, .345, .16, .285, rows=2, bag=.045, z0=g)
     drums(a, .12, .29, 4)
-    for s in (-1, 1): floodlight(a, s * .60, -.30, .32, role='steady')
+    for s in (-1, 1): floodlight(a, s * .534, -.221, .32, role='steady')                      # on the apron's corners
     a.mark(0, cy + bd / 2 + .004, low - .018, .11, .04, .006)
     a.mark(0, cy - bd / 2 - .004, low - .018, .11, .04, .006)
-    a.flag(-.42, .45, .5); a.flag(.42, .45, .5)
-    a.wall(0, 0, .98, .98); a.wall(0, 0, .98, .98, math.pi / 4)
+    a.flag(-.37, .393, .5); a.flag(.37, .393, .5)
+    for q in (0., math.pi / 4):                                       # the yard's octagon as four crossed bars (two crossed squares are a star)
+        a.wall(0, 0, .414, 1., q); a.wall(0, 0, 1., .414, q)
 
     from se_buildkit import Blast
     def at(k, z, r, rz, along=0., out=.485):
@@ -1105,11 +1111,11 @@ for r in ([] if NOBUILD else recs):
             with open(p0, 'rb') as fh: f = struct.unpack_from('<II', fh.read(12), 4)[1] // 3
         else:
             a = realize(r, stage)
-            v, f = a.export(p0, ao_radius=.07, ao_rays=12, atlas=BASE_ATLAS)
+            v, f = a.export(p0, ao_radius=.07, ao_rays=12, atlas=BASE_ATLAS, scale=r.scale)
         lo = '-'
         if f > LOD_TRIS:
             b = realize(r, stage, lod=True)
-            _, lo = b.export(os.path.join(OUT, b.name + '.bytes'), ao_radius=.07, ao_rays=8, atlas=BASE_ATLAS)
+            _, lo = b.export(os.path.join(OUT, b.name + '.bytes'), ao_radius=.07, ao_rays=8, atlas=BASE_ATLAS, scale=r.scale)
             if lo > f * .85:   # the cheap build saved nothing (coarser damage can add rubble): no level 1
                 os.remove(os.path.join(OUT, b.name + '.bytes')); lo = '-'
         else:
@@ -1117,7 +1123,7 @@ for r in ([] if NOBUILD else recs):
             if os.path.exists(p): os.remove(p)
         c = realize(r, stage, lod=True)
         se_lod.simplify_static(c, LOD2_LONG, LOD2_THIN, int(f * LOD2_SHARE), .5)
-        _, l2 = c.export(os.path.join(OUT, name + '_lod2.bytes'), ao_radius=.07, ao_rays=5, atlas=BASE_ATLAS)
+        _, l2 = c.export(os.path.join(OUT, name + '_lod2.bytes'), ao_radius=.07, ao_rays=5, atlas=BASE_ATLAS, scale=r.scale)
         row.append('%d/%s/%d' % (f, lo, l2))
     stats.append('%-26s ' % row[0] + '  '.join('s%d %-12s' % (i, c) for i, c in enumerate(row[1:])))
     layout += r.layout_lines({1: blasts_for(r, 1), 2: blasts_for(r, 2)})

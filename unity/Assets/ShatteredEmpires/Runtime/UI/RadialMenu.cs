@@ -1167,7 +1167,8 @@ namespace SE.Runtime.UI
             SetText(infoTime, seconds > 0 ? seconds + " s" : "");
             Show(infoTime, seconds > 0);
             SetText(infoKey, keyText);
-            Show(infoKey, !string.IsNullOrEmpty(keyText));
+            // materials, energy and time fill the line: the key is on the segment and in the side card, so it leaves the hub
+            Show(infoKey, !string.IsNullOrEmpty(keyText) && !(materials > 0 && energy > 0 && seconds > 0));
         }
 
         /// <summary>A refused click flashes its reason for 0.7 s (per frame only while flashing).</summary>

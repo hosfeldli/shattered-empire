@@ -203,6 +203,7 @@ class Rec:
         self.seed = seed if seed is not None else (sum(ord(ch) * (i + 1) for i, ch in enumerate(name)) & 0xffff)
         self.info = None            # PartInfo list from the intact realization
         self.blast_override = {}    # stage -> list of Blast (optional hand placement)
+        self.scale = 1.             # written size of the finished model and its layout records (the headquarters)
         self.protect = []           # roof emblem spots (x, y, top, half size): their roof survives stages 1 and 2
 
     def _add(self, kind, args, kw):
@@ -270,10 +271,20 @@ class Rec:
     def beacon(self, x, y, z, size, glow=1.2):
         self._rec('beacon %s %.4f %.4f %.4f %.4f %.3f' % (self.t, x, y, z, size, glow), [(x, y, z - .02)])
 
+    # how many of a record's numbers are lengths (the rest: glow, yaw); a scaled model may only use these records
+    LENGTHS = {'mount': 3, 'beacon': 4, 'mark': 6, 'flag': 3, 'wall': 4}
+
+    def _sized(self, text):
+        if self.scale == 1.: return text
+        f = text.split(' ')
+        for i in range(2, 2 + self.LENGTHS[f[0]]): f[i] = '%.4f' % (float(f[i]) * self.scale)
+        return ' '.join(f)
+
     def layout_lines(self, stages):
-        """Records with their stage visibility suffix (@N: drawn while stage <= N)."""
+        """Records with their stage visibility suffix (@N: drawn while stage <= N), at the model's written size."""
         out = []
         for text, anchors in self.records:
+            text = self._sized(text)
             if anchors is None: out.append(text); continue
             last = 0
             if text.split(' ')[0] in ('roof', 'mark', 'accent', 'flag', 'plate'): out.append(text + ' @2'); continue

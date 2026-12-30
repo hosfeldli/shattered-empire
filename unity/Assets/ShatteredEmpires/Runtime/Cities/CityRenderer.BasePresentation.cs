@@ -215,7 +215,7 @@ namespace SE.Runtime.Cities
         {
             var dir = math.normalizesafe(node - origin, new float2(0, 1));
             float yaw = math.atan2(dir.x, dir.y);
-            float r0 = .56f, r1 = math.max(r0 + .12f, math.distance(origin, node) - .14f);
+            float r0 = HqApron - .01f, r1 = math.max(r0 + .06f, math.distance(origin, node) - .14f);
             var stone = new float3(.47f, .465f, .44f) * memory;   // base-art 2026-12-13: dirty concrete, not the palest thing on the plaza
             const int Pieces = 3;
             float piece = (r1 - r0) / Pieces;
@@ -234,11 +234,7 @@ namespace SE.Runtime.Cities
                     Put(Part.Box, new float3(bar.x, y + .045f, bar.y), yaw - s * .75f, new float3(.008f, .003f, .045f), paint, (live ? .12f : 0f) * glow);
                 }
             }
-            // the gate in the bunker wall: a steel blast door under a concrete lintel with a team stripe
-            var gate = origin + dir * .505f;
-            Put(Part.Siding, new float3(gate.x, hubY + .03f, gate.y), yaw, new float3(.12f, .105f, .05f), new float3(.27f, .28f, .26f) * memory);
-            Put(Part.Concrete, new float3(gate.x, hubY + .135f, gate.y), yaw, new float3(.14f, .02f, .058f), new float3(.50f, .495f, .47f) * memory);
-            Put(Part.Box, new float3(gate.x, hubY + .142f, gate.y + 0), yaw, new float3(.10f, .008f, .060f), math.lerp(team, new float3(.5f), .2f) * memory, .1f * glow);
+            // (2026-12-30: no blast door here any more: the forward base's yard has its own gates)
         }
 
         /// <summary>A built socket's own ground: a rounded pad by type, a light kerb, an accent rim, team corner arcs, hazard threshold.</summary>

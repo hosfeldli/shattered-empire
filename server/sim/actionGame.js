@@ -514,7 +514,8 @@ export class ActionGame extends Game {
   /** Where a unit that came out of facility b without a rally point walks to: a few steps out in front of the door. */
   assemblyPoint(b, u) {
     const d = ACTION_UNITS[u.type], fx = Math.sin(b.yaw || 0), fz = Math.cos(b.yaw || 0);
-    const r = b.radius + ASSEMBLY.distance, side = ((u.id * 0.618034) % 1 - .5) * 2 * ASSEMBLY.spread;
+    // (the headquarters' troops gather where they did before its yard grew: farther out stand the base's facilities)
+    const r = (b.type === 'town' ? .51 : b.radius) + ASSEMBLY.distance, side = ((u.id * 0.618034) % 1 - .5) * 2 * ASSEMBLY.spread;
     return this.nav.nearest({ x: wrapX(b.x + fx * r + fz * side), z: b.z + fz * r - fx * side }, d, .6);
   }
 

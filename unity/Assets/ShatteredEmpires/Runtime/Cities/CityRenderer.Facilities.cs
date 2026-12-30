@@ -280,7 +280,7 @@ namespace SE.Runtime.Cities
                 case "sensor_post": height = .70f; return .30f;                        // the dish on the mast
                 case "artillery_post": height = .28f; return .50f;                     // berm .42, blast ring .47
                 case "repair_point": height = .38f; return .36f;
-                case "town": height = .80f; return .54f;
+                case "town": height = .80f * HqScale; return .54f * HqScale;
                 case "airfield": height = .30f; return .56f;
                 case "missile_silo": height = .32f; return .54f;
                 case "base_site": height = .30f; return .52f;
