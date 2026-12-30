@@ -251,8 +251,11 @@ Shader "SE/FireBody"
                     float e = (hvk - cy) / ry;
                     float w = e < 0 ? sqrt(saturate(1 - e * e)) : pow(saturate(1 - e), 1.15);
                     float Rv = R * .9 * w * clamp(1 + vari * 1.2 * (.4 + .6 * hk), .55, 1.3);
-                    float Rtv = sheet ? i.data5.z * saturate(1 - .3 * hvk) * smoothstep(-.1, .3, w) : Rv;
-                    float qq = across * across / max(Rv * Rv, 1e-6) + along * along / max(Rtv * Rtv, 1e-6);
+                    // fb/firelook step 4: a front keeps its length up its height (its tongues make its top) and is flat along it
+                    // (a fourth-power end), so neighbouring segments join into one line with no gap at their seams
+                    float Rtv = sheet ? i.data5.z * (worldField ? 1.05 : saturate(1 - .3 * hvk)) * smoothstep(-.1, .3, w) : Rv;
+                    float al2 = along * along / max(Rtv * Rtv, 1e-6);
+                    float qq = across * across / max(Rv * Rv, 1e-6) + (worldField ? al2 * al2 : al2);
                     float envk = 1 - min(qq, 3);
                     // solid in the bed, the noise biting deeper with height until only tongues are left at the top
                     dk = envk + (n - .5) * (.6 + 1.3 * hk) - (.08 + .5 * hk * hk);
@@ -297,7 +300,9 @@ Shader "SE/FireBody"
                 // the field's own streaks run through the colour too (brighter sheets, duller gaps), so no part is a flat fill
                 float core = saturate(d * 1.1);
                 float zone = 1 - smoothstep(.1, .95, hv);
-                heat = max(core * (.3 + .7 * zone) * (.6 + .4 * i.data.y) * (.72 + .5 * nv), clumpHeat * .8);
+                // fb/firelook step 4: a low fire is a smaller flame, hardly a cooler one (the front's and the crowns' low levels
+                // drew dull salmon blobs at night)
+                heat = max(core * (.3 + .7 * zone) * (.8 + .2 * i.data.y) * (.72 + .5 * nv), clumpHeat * .8);
                 col = lerp(float3(.25, .02, .003), float3(.85, .16, .015), saturate(heat / .3));
                 col = lerp(col, float3(1.0, .36, .04), saturate((heat - .3) / .25));
                 col = lerp(col, float3(1.0, .60, .16), saturate((heat - .55) / .25));
@@ -324,7 +329,7 @@ Shader "SE/FireBody"
             // the grass hardly smokes)
             float smoky = kind > .5 && kind < 2.5 || abs(kind - 5) < .5 ? 1 : abs(kind - 6) < .5 ? .6 : .25;   // fb/firelook: a forest front's tips smoke too
             float soot = smoky * thick * (smoothstep(-.35, -.02, d) * (1 - cov) * smoothstep(shaped ? .7 : .45, shaped ? 1.05 : .9, hv) + clumpSoot * (1 - cov));
-            float alpha = cov * (.35 + .45 * saturate(d * 2.5)) + soot * .3;
+            float alpha = cov * (.45 + .45 * saturate(d * 2.5)) + soot * .3;   // fb/firelook: the night showed through the body
             float3 rgb = MixFog(col * emis, i.data2.w) * cov;
             return half4((half3)rgb, (half)alpha);
         }

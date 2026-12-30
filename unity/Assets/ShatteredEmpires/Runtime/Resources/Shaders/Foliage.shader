@@ -525,9 +525,7 @@ Shader "SE/Foliage"
                     ember = fireV.g * saturate(ch * 3.0h) * smoothstep(.82h, .95h, field) * (.25h + .45h * flick);
                     if (!leaf && !grass) trunkEmber = SE_TrunkEmbers(i.positionWS, ch, fireV.g, albedo);   // fb/firelook
                     if (leaf) albedo = lerp(albedo, half3(.02h, .014h, .01h), crownRim * (1.0h - saturate(fireV.g * 3.0h)) * .85h);   // fb/firelook: black curled edges once out
-                    // fb/firelook step 4: a crown in its burning window glows from inside in slow-rising patches (the flame among
-                    // its leaves, EffectsRenderer.FrontBodies), so the flame above it does not hover over a dark crown
-                    if (leaf) trunkEmber = fireV.g * smoothstep(.02h, .12h, ch) * (1.0h - smoothstep(.45h, .66h, ch)) * smoothstep(.5h, .82h, (half)SE_FireLookNoise(i.positionWS * 9.0 + _Time.y * float3(0, -.3, 0))) * .6h;
+
                 }
                 // blightatmo (as InstancedLit): a tree standing where the Mire's slick has held dies back to grey
                 UNITY_BRANCH if (!rock && fireV.r > .01h)

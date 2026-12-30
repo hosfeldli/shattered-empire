@@ -445,7 +445,7 @@ namespace SE.Runtime.Effects
                 var b = bodies[i];
                 // fb/firelook step 4: the front's flame line lights the ground and trunks it is reaching (the hex's own light
                 // sits at its middle); short-ranged, so the line reads as lit ground, not an orange wash
-                if (b.Kind == BodyFront && b.Heat >= .05f) { SplatFire(b.Pos + new float3(0, b.Height * .5f, 0), .12f + b.Height * .5f, .5f * b.Heat, .9f + b.Height * 1.5f, minX, minZ, texel); continue; }
+                if (b.Kind == BodyFront && b.Heat >= .05f) { SplatFire(b.Pos + new float3(0, b.Height * .5f, 0), .12f + b.Height * .5f, .75f * b.Heat, 1.1f + b.Height * 1.6f, minX, minZ, texel); continue; }
                 if (b.Heat < .05f || (b.Kind != BodySeat && b.Kind != BodyHull && b.Kind != BodyCrown && b.Kind != BodySheet)) continue;
                 float s = math.max(b.Radius, b.Length) * 2f;
                 // a burning tree lights the trunks and the ash round it (the lead: "fire lights its surroundings ... strong at
@@ -609,7 +609,9 @@ namespace SE.Runtime.Effects
         /// tile), swelling now and then as if it might flare back.</summary>
         void SmoulderBody(int tile, float3 p, float s)
         {
-            if (math.frac(math.sin(tile * 91.17f) * 43758.5453f) > .27f) return;
+            // fb/firelook step 4: only on ground the front left a moment ago (its smoulder still high), and fewer: a flame on a
+            // quarter of every burnt hex read as flecks spread evenly over the whole burn
+            if (s < .6f || math.frac(math.sin(tile * 91.17f) * 43758.5453f) > .2f) return;
             float a = math.frac(math.sin(tile * 17.3f) * 9631.7f) * 6.283f;
             var at = p + new float3(math.cos(a) * .3f, 0, math.sin(a) * .3f);
             at.y = GroundOr(at);

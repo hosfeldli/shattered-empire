@@ -82,7 +82,7 @@ namespace SE.Runtime.Effects
             float emis = Shader.GetGlobalVector(FireGradeLightId).y;
             // by day the sun drowns a fire's light: under half of it shows (Atmosphere's gloom in _SE_BurnFront.w)
             float gloom = math.saturate(Shader.GetGlobalVector(BurnFrontLightId).w);
-            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.4f, .75f, gloom);   // fb/firelook (the lead: "strong at night: the burning building and the ground round it lit")   // (at night the dark ambient makes the same light read far stronger)
+            var c = FireColor * (emis > 0f ? emis : 1f) * math.lerp(.4f, 1.5f, gloom);   // fb/firelook step 4: .75 at night left the ground round a forest front unlit   // fb/firelook (the lead: "strong at night: the burning building and the ground round it lit")   // (at night the dark ambient makes the same light read far stronger)
             Shader.SetGlobalVector(FireLightColorId, new Vector4(c.x, c.y, c.z, fxClock));
         }
 
