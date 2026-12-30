@@ -148,6 +148,7 @@ namespace SE.Runtime.Effects
                     new float3(g, g * .96f, g * .92f), new float3(.3f, .29f, .28f), .4f + .15f * k, .5f, .05f, .5f, ground);
             }
             if (R() < .45f) FlameSpot(new float3(point.x, ground, point.z), .16f + .08f * k, .6f);
+            if (bigH > 0f) BuildingLight(key ^ 0x2A5, bigTop - new float3(0, bigH * .5f, 0), .45f + .4f * k, .6f);   // the hull and the ground round it lit (BurnSurface.cs)
             if (CloseView && R() < .06f + .06f * k)
                 Emit(bigTop - new float3(0, bigH * .5f, 0), new float3((R() - .5f) * .06f, .16f + R() * .1f, (R() - .5f) * .06f), .004f, .002f, .7f + R() * .5f,
                     new float3(1f, .75f, .35f), new float3(1f, .35f, .08f), .9f, true, 2f, .3f, .1f);   // a spark

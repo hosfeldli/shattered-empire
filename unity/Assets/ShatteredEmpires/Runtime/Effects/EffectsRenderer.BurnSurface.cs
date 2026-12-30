@@ -326,7 +326,7 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>fb/buildingfire rework (the research report's collapse row: a one-off build-up and dissipation, then a rubble
-        /// fire decaying to smoulder): 0-.8 s a gout of 3-5 tall flames over the fall rises to 1.2-1.9x the building's height,
+        /// fire decaying to smoulder): 0-.8 s a gout of 3-5 flames over the fall rises to .6-1.15x the building's height,
         /// dying back by 3.5 s into a dark burst of smoke; from 2.5 s the rubble burns as a low field of uneven flamelets over the
         /// footprint (6 near, 3 mid, 1 far), full at first and down to a third over a minute, out by 100 s; from 85 s two or
         /// three dull smouldering flames and grey threads until 150 s. Keys: the building's tag + 220 on.</summary>
@@ -346,7 +346,7 @@ namespace SE.Runtime.Effects
                 {
                     float a = Hash01(r.Id, 1100 + j) * 6.283f, d = r.Radius * (j == 0 ? .1f : .3f + .4f * Hash01(r.Id, 1110 + j));
                     var at = g + new float3(math.cos(a) * d, -.03f, math.sin(a) * d);
-                    float h = top * (j == 0 ? 1.9f : 1.2f + .5f * Hash01(r.Id, 1120 + j)) * (.4f + .6f * rise) + .03f;
+                    float h = top * (j == 0 ? 1.15f : .6f + .4f * Hash01(r.Id, 1120 + j)) * (.4f + .6f * rise) + .03f;   // (1.2-1.9x stood as a row of columns)
                     PutFlame(tag + 220 + j, ElFlamelet, BodySeat, at, up, math.clamp(r.Radius * (j == 0 ? .9f : .5f), .1f, .36f), h, fall);
                 }
                 if (age > .6f && R() < tick * 2f) Plume(g + new float3(0, top * .6f, 0), .6f, PlumeOil, 1f);
@@ -455,7 +455,7 @@ namespace SE.Runtime.Effects
                     continue;
                 }
                 var s = bldLightAt[i];
-                SplatCore(s.xyz, .13f * s.w * fade * night, .38f + .14f * s.w, minX, minZ, texel);
+                SplatCore(s.xyz, .2f * s.w * fade * night, .45f + .18f * s.w, minX, minZ, texel);   // (.13 was too faint to see at night)
             }
         }
 
