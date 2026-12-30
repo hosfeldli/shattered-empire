@@ -56,8 +56,7 @@ namespace SE.Runtime.Effects
             // slowly, and its ground is lit; the speckled particle cone is gone. -perf-off vehfire2: as firelook left it.
             if (id >= 0 && BodiesOn && !PerfFlags.OffVehFire2)
             {
-                HullFire(0x48000000 ^ (id * 4), point, yaw, type, k);
-                if (R() < .5f) FireSmoke6(point + new float3(0, .14f, 0), Wind * .12f + new float3(0, .14f, 0), .045f, .17f, 3f, new float3(.46f), new float3(.64f), .34f, .5f, .04f, .5f, ground);
+                HullFire(0x48000000 ^ (id * 8), point, yaw, type, k);
                 return;
             }
             bool still = speed < .02f && BodiesOn;
@@ -74,43 +73,99 @@ namespace SE.Runtime.Effects
             if (R() < .1f) FlameSpot(new float3(point.x, ground, point.z), .1f + .05f * k, .5f);
         }
 
-        /// <summary>fb/buildingfire (item 9, from real vehicle fires): a burning hull is not one cone. Fuel and ammunition burn
-        /// in the engine bay and pour out of the deck grilles, and the crew compartment burns out of the open hatches (a
-        /// tank's turret hatch, a car's cabin and its engine at the front). Each is a persistent flame body (FireBodies.cs) on
-        /// the hull, keyed by the vehicle so it travels with it, swelling and settling on its own slow curve (8-17 s); the
-        /// engine fire is a raymarched volume up close (High and Ultra). The fire lights the ground round the hull.
-        /// key: a tagged base (four keys from it); k: 0..1 how big the fire has got.</summary>
+        /// <summary>fb/buildingfire (item 9) and its rework (the research report's vehicle row: real vehicle fires burn as
+        /// compartment fires, the flames coming out of the openings, several tongues of different sizes, growing from one
+        /// compartment, under a black column): a burning hull is 2-4 tongues at its openings, never one body on the hull. A
+        /// tracked hull: the two engine-deck grilles at the back, the turret hatch, the driver's hatch; a wheeled one: the
+        /// engine grille at the front, the broken cabin windows each side, the wheel arches. The fire starts in one compartment
+        /// (the engine bay mostly, now and then the crew's) and spreads to the next over 4-20 s, more of them the worse the hull
+        /// is hurt; each tongue rooted inside the hull (no flat base shows), its own size and slow swell (8-17 s); a whole
+        /// involved hull reaches about .45 tall. Tongues stay keyed by the vehicle, so they travel with it. Black oily smoke
+        /// pours from the biggest; the fire lights the ground round it (the fire light map). The smoulder of a hit hull
+        /// (VehicleBurn, hp 35-70) is unchanged. key: a tagged base (eight keys from it); k: 0..1 how big the fire has got.</summary>
         void HullFire(int key, float3 point, float yaw, string type, float k)
         {
             bool tracked = type == null || type.Contains("tank") || type.Contains("ifv") || type.Contains("apc") || type.Contains("artillery") || type.Contains("spg");
-            // as drawn (WorldScale.Vehicle .235, tanks x1.1): a hull about .26 long, its deck about .075 up
-            float len = tracked ? .26f : .2f, deck = tracked ? .075f : .05f;
+            // as drawn (WorldScale.Vehicle .235, tanks x1.1): a hull about .26 long and .13 wide, its deck about .075 up
+            float len = tracked ? .26f : .2f, wid = tracked ? .13f : .1f, deck = tracked ? .075f : .05f;
             bool known = !float.IsNaN(yaw);
-            if (!known) { yaw = (key & 1023) * .37f; len *= .35f; }   // a wreck: no heading, keep the fires near its middle
+            if (!known) { yaw = (key & 1023) * .37f; len *= .45f; wid *= .6f; }   // a wreck: no heading, keep the fires near its middle
             var f = new float3(math.sin(yaw), 0, math.cos(yaw));
+            var sd = new float3(f.z, 0, -f.x);
             float ground = point.y;
             float seed = math.frac(math.sin(key * 1.731f) * 4375.85f);
+            int sk = (int)(seed * 1e5f);
             float Swell(int j) => .5f + .3f * math.sin(markClock * 6.283f / (8f + 9f * math.frac(seed * 7.3f + j * .37f)) + seed * 40f + j * 2.1f)
                 + .2f * math.sin(markClock * 6.283f / (17f + 5f * j) + seed * 13f);
-            // the engine bay: the biggest and steadiest (at the back of a tracked hull, the front of a wheeled one)
-            var engine = point + f * (tracked ? -.3f : .3f) * len + new float3(0, deck, 0);
-            float s0 = Swell(0);
-            KeepFlame(key, BodyHull, engine, .048f + .022f * k, (.2f + .12f * k) * (.85f + .25f * s0), (.6f + .35f * k) * (.75f + .3f * s0));
-            if (VolumesOn && k > .3f) RequestFireVolume(key ^ 3, engine - new float3(0, .01f, 0), .04f + .02f * k, (.18f + .1f * k) * (.8f + .3f * s0), .5f + .4f * k);
-            // the hatch or cabin: smaller, surging in and out
-            var hatch = point + f * (tracked ? .05f : -.04f) * len + new float3(0, deck + (tracked ? .03f : .015f), 0);
-            float s1 = Swell(1);
-            if (k > .15f || s1 > .55f) KeepFlame(key ^ 1, BodyHull, hatch, .03f + .014f * k, (.13f + .09f * k) * (.7f + .5f * s1), (.35f + .5f * k) * (.4f + .7f * s1));
-            // a big fire: a second deck grille or the far side of the cabin
-            if (k > .55f)
+            // how long it has burned (the fire spreads compartment to compartment)
+            if (!hullFireStart.TryGetValue(key, out float start)) { start = markClock; hullFireStart[key] = start; }
+            hullFireSeen[key] = markClock;
+            float burnt = markClock - start;
+            bool crewFirst = seed > .78f;
+            int most = k < .3f ? 2 : k < .65f ? 3 : 4, lod = FireLod(point), budget = math.min(most, SubFlames(lod) - (lod == 0 ? 1 : 0));
+            float spread = 1f / (.5f + k);   // a badly hurt hull spreads faster
+            float bigH = 0f; float3 bigTop = point;
+            for (int j = 0; j < 4 && j < budget; j++)
             {
-                var side = new float3(f.z, 0, -f.x) * (.18f * len * (seed < .5f ? 1f : -1f));
-                KeepFlame(key ^ 2, BodyHull, engine + side + f * .12f * len, .026f, (.1f + .06f * k) * (.7f + .5f * Swell(2)), (.35f + .35f * k) * (.5f + .6f * Swell(2)));
+                // the compartments in the order the fire reaches them
+                int slot = crewFirst ? (j + 2) & 3 : j;
+                float at = j == 0 ? 0f : (j == 1 ? 3f + 3f * Hash01(sk, 1) : j == 2 ? 8f + 6f * Hash01(sk, 2) : 15f + 9f * Hash01(sk, 3)) * spread;
+                float grow = math.smoothstep(at, at + 4f, burnt);
+                if (grow <= 0f) continue;
+                float3 p; float r, h; int shape = ElTongue;
+                if (tracked)
+                {
+                    switch (slot)
+                    {
+                        case 0: p = point - f * (.32f * len) + sd * (.22f * wid) + new float3(0, deck - .015f, 0); r = .042f + .02f * k; h = .2f + .24f * k; break;    // engine grille
+                        case 1: p = point - f * (.36f * len) - sd * (.24f * wid) + new float3(0, deck - .015f, 0); r = .036f + .016f * k; h = .16f + .18f * k; break;   // the other grille
+                        case 2: p = point + f * (.04f * len) + sd * (.12f * wid) + new float3(0, deck + .02f, 0); r = .026f + .01f * k; h = .14f + .14f * k; break;    // turret hatch
+                        default: p = point + f * (.34f * len) - sd * (.16f * wid) + new float3(0, deck - .02f, 0); r = .022f + .008f * k; h = .1f + .1f * k; break;   // driver's hatch
+                    }
+                }
+                else
+                {
+                    switch (slot)
+                    {
+                        case 0: p = point + f * (.38f * len) + new float3(0, deck * .85f, 0); r = .04f + .018f * k; h = .18f + .22f * k; break;                        // engine grille
+                        case 1: p = point + f * (.05f * len) + sd * (.46f * wid) + new float3(0, deck * .8f, 0); r = .022f + .008f * k; h = .12f + .12f * k; break;   // a cabin window
+                        case 2: p = point + f * (.05f * len) - sd * (.46f * wid) + new float3(0, deck * .8f, 0); r = .022f + .008f * k; h = .11f + .12f * k; break;   // the other
+                        default: p = point + f * ((seed < .5f ? .3f : -.3f) * len) + sd * ((seed < .3f || seed > .8f ? .5f : -.5f) * wid) + new float3(0, .025f, 0); r = .02f; h = .07f + .06f * k; break;   // a tyre in its arch
+                    }
+                }
+                float sw = Swell(j);
+                h *= (.8f + .4f * Hash01(sk, 10 + j)) * (.85f + .3f * sw) * (.45f + .55f * grow);
+                float lv = (.45f + .45f * k) * (.6f + .4f * sw) * (.5f + .5f * grow);
+                PutFlame(key + j, shape, BodyHull, p, sd, r * 2f * (.9f + .2f * Hash01(sk, 20 + j)), h, lv);
+                if (h > bigH) { bigH = h; bigTop = p + new float3(0, h * .85f, 0); }
+                if (j == 0 && VolumesOn && k > .3f && lod == 0) RequestFireVolume(key ^ 7, p - new float3(0, .01f, 0), r, h * .8f, .4f + .4f * k);
+            }
+            // the black column off the biggest tongue: oily, thin near the ground so the units round it stay readable
+            if (bigH > 0f && R() < .5f)
+            {
+                float g = .07f + R() * .04f;
+                FireSmoke6(bigTop, Wind * .12f + new float3((R() - .5f) * .02f, .16f + R() * .06f, (R() - .5f) * .02f), .03f + .02f * k, .14f + .08f * k, 3.4f + R() * 1.2f,
+                    new float3(g, g * .96f, g * .92f), new float3(.3f, .29f, .28f), .4f + .15f * k, .5f, .05f, .5f, ground);
             }
             if (R() < .45f) FlameSpot(new float3(point.x, ground, point.z), .16f + .08f * k, .6f);
             if (CloseView && R() < .06f + .06f * k)
-                Emit(engine + new float3(0, .04f, 0), new float3((R() - .5f) * .06f, .16f + R() * .1f, (R() - .5f) * .06f), .004f, .002f, .7f + R() * .5f,
+                Emit(bigTop - new float3(0, bigH * .5f, 0), new float3((R() - .5f) * .06f, .16f + R() * .1f, (R() - .5f) * .06f), .004f, .002f, .7f + R() * .5f,
                     new float3(1f, .75f, .35f), new float3(1f, .35f, .08f), .9f, true, 2f, .3f, .1f);   // a spark
+            if (markClock - hullSweepAt > 5f) SweepHullFires();
+        }
+
+        // when each burning hull caught (its compartments catch in turn); forgotten 10 s after its fire was last seen
+        readonly System.Collections.Generic.Dictionary<int, float> hullFireStart = new System.Collections.Generic.Dictionary<int, float>();
+        readonly System.Collections.Generic.Dictionary<int, float> hullFireSeen = new System.Collections.Generic.Dictionary<int, float>();
+        readonly System.Collections.Generic.List<int> hullSweep = new System.Collections.Generic.List<int>();
+        float hullSweepAt;
+
+        void SweepHullFires()
+        {
+            hullSweepAt = markClock;
+            hullSweep.Clear();
+            foreach (var kv in hullFireSeen) if (markClock - kv.Value > 10f || kv.Value > markClock) hullSweep.Add(kv.Key);
+            foreach (var key in hullSweep) { hullFireSeen.Remove(key); hullFireStart.Remove(key); }
         }
     }
 }

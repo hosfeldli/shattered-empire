@@ -106,15 +106,28 @@ namespace SE.Runtime.Effects
             if (BodiesOn && !PerfFlags.OffVehFire2) HullFire(0x20000000 ^ ((int)(seed * 1e6f) << 2), new float3(p.x, GroundOr(p), p.z), float.NaN, null, .8f);   // fb/buildingfire: from its deck and hatches (VehFx.cs)
             else if (BodiesOn) { KeepFlame(0x20000000 ^ (int)(seed * 1e6f), BodyHull, p - new float3(0, .01f, 0), .05f, .15f, .6f); if (R() < .3f) Fire(p, .12f); }
             else Fire(p, .19f);
-            // spilt fuel burning on the ground beside the hull (two fixed patches per wreck, flickering in and out)
-            if (R() < .45f)
+            // spilt fuel burning on the ground beside the hull (two fixed patches per wreck): fb/buildingfire rework, two low
+            // lasting flamelets (their roots in the ground) instead of short flames flickering in and out
+            if (BodiesOn && !PerfFlags.OffVehFire2)
+            {
+                int wk = 0x20000000 ^ ((int)(seed * 1e6f) << 2);
+                for (int s2 = 0; s2 < 2; s2++)
+                {
+                    float a = seed * 6.283f + s2 * 2.4f, d = .1f + seed * .06f;
+                    var g = new float3(p.x + math.cos(a) * d, 0, p.z + math.sin(a) * d);
+                    g.y = GroundOr(g) - .01f;
+                    PutFlame(0x24000000 ^ (wk + s2), ElFlamelet, BodyGround, g, new float3(0, 1, 0), .05f + .02f * s2, .07f + .03f * Surge(wk, 70 + s2), .55f + .25f * Surge(wk, 80 + s2));
+                }
+            }
+            else if (R() < .45f)
             {
                 float a = seed * 6.283f + (R() < .5f ? 0f : 2.4f), d = .1f + seed * .06f;
                 var g = new float3(p.x + math.cos(a) * d, 0, p.z + math.sin(a) * d);
                 g.y = GroundOr(g) + .01f;
                 Fire(g, .07f + R() * .03f, false);
             }
-            if (!EmitterNear(p, .25f)) Plume(p, .18f, BodiesOn ? PlumeAsh : PlumeOil);   // fb/firelook: white-grey over a vehicle fire
+            // fb/firelook: white-grey over a vehicle fire; the rework (the research report: a burning vehicle under a black column): oily black
+            if (!EmitterNear(p, .25f)) Plume(p, .18f, BodiesOn && PerfFlags.OffVehFire2 ? PlumeAsh : PlumeOil);
         }
     }
 }
