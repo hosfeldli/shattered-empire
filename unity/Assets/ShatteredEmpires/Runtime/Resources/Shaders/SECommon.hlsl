@@ -46,6 +46,68 @@ float4 SE_Fire(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sam
 // char, 2026-12-19): borrowing sampler_SE_GroundTex there fails to compile, and the pass then draws nothing
 SAMPLER(sampler_SE_FireTex);
 float4 SE_FireOwn(float3 positionWS) { return SAMPLE_TEXTURE2D_LOD(_SE_FireTex, sampler_SE_FireTex, SE_MapUV(positionWS), 0); }
+// fb/firelook checkpoint 2b: the fire's ARRIVAL FIELD (EffectsRenderer.FireFront.cs, FireField.cs), a window of cells round
+// the view in world xz (_SE_FrontRect: xy corner, z 1 / texel x, w 1 / texel z, 0 when not live; _SE_FrontInfo.xy its texels,
+// z the cells per texel): r the seconds to the front clamped to +-5 (burnt negative), g the front's heat, b the seconds since
+// it passed (negative ahead). Returns x the signed distance to the front (units, < 0 burnt), y the seconds since it passed, z
+// the heat, w how far the window covers (0 outside it, fading over its last 16 texels). Four loads, no sampler.
+TEXTURE2D(_SE_FrontTex);
+float4 _SE_FrontRect;
+float4 _SE_FrontInfo;
+float4 SE_FireField(float3 wp)
+{
+    if (_SE_FrontRect.w <= 0) return float4(9, -8, 0, 0);
+    float2 q = (wp.xz - _SE_FrontRect.xy) * _SE_FrontRect.zw - .5;
+    float2 n = _SE_FrontInfo.xy - 2;
+    if (any(q < 0) || any(q > n)) return float4(9, -8, 0, 0);
+    int2 c = (int2)floor(q); float2 f = q - c;
+    float4 a = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c, 0), b = LOAD_TEXTURE2D_LOD(_SE_FrontTex, int2(c.x + 1, c.y), 0);
+    float4 d = LOAD_TEXTURE2D_LOD(_SE_FrontTex, int2(c.x, c.y + 1), 0), e = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c + 1, 0);
+    float4 v = lerp(lerp(a, b, f.x), lerp(d, e, f.x), f.y);
+    float2 g = float2(lerp(b.x - a.x, e.x - d.x, f.y) * _SE_FrontRect.z, lerp(d.x - a.x, e.x - b.x, f.x) * _SE_FrontRect.w);
+    float edge = min(min(q.x, q.y), min(n.x - q.x, n.y - q.y));
+    return float4(v.x / max(length(g), 1e-3), v.z, v.y, saturate(edge / 16));
+}
+// the same, smoothed: a quadratic B-spline over 3x3 texels on the time itself (nine loads), so the burn's edge, its bays and its
+// islands are curves wherever the times say little (a front held for minutes, an island), never the cells' stair steps
+float4 SE_FireFieldSmooth(float3 wp)
+{
+    if (_SE_FrontRect.w <= 0) return float4(9, -8, 0, 0);
+    float2 q = (wp.xz - _SE_FrontRect.xy) * _SE_FrontRect.zw - .5;
+    float2 n = _SE_FrontInfo.xy - 2;
+    if (any(q < 1) || any(q > n - 1)) return SE_FireField(wp);
+    int2 c = (int2)round(q); float2 t = q - c;
+    float2 w0 = .5 * (.5 - t) * (.5 - t), w1 = .75 - t * t, w2 = .5 * (.5 + t) * (.5 + t);
+    float2 d0 = t - .5, d1 = -2 * t, d2 = t + .5;
+    float4 v = 0; float2 g = 0;
+    [unroll] for (int j = -1; j <= 1; j++)
+    {
+        float wy = j < 0 ? w0.y : (j == 0 ? w1.y : w2.y), dy = j < 0 ? d0.y : (j == 0 ? d1.y : d2.y);
+        [unroll] for (int i = -1; i <= 1; i++)
+        {
+            float wx = i < 0 ? w0.x : (i == 0 ? w1.x : w2.x), dx = i < 0 ? d0.x : (i == 0 ? d1.x : d2.x);
+            float4 s = LOAD_TEXTURE2D_LOD(_SE_FrontTex, c + int2(i, j), 0);
+            v += s * (wx * wy);
+            g += s.x * float2(dx * wy, wx * dy);
+        }
+    }
+    g *= _SE_FrontRect.zw;
+    float edge = min(min(q.x, q.y), min(n.x - q.x, n.y - q.y));
+    return float4(v.x / max(length(g), 1e-3), v.z, v.y, saturate(edge / 16));
+}
+// a tree's char (the fire texture's a) where the field covers: green until the front reaches it, charred over the ~35 s after;
+// back to the hex's own value minutes later (the burnt hex's snags)
+half SE_FieldChar(float3 wp, half hexChar)
+{
+    float4 ff = SE_FireField(wp);
+    if (ff.w <= 0) return hexChar;
+    float c = ff.x < 0 ? smoothstep(0, 35, ff.y) : 0;
+    return (half)lerp(hexChar, c, ff.w * (1 - smoothstep(150, 220, ff.y)));
+}
+// fb/firelook (2026-12-29): x 1 = the burn front look (the terrain's glowing front line and smoulder spots), y the fire's
+// emissive for the time of day (as Billboard's _SE_FireGrade.y), z 1 = the crown burn-away and ember-speckled trunks
+// (Foliage.shader). 0 when unset: the look before. Set by Atmosphere.
+float4 _SE_BurnFront;
 // blightatmo (2026-12-22): corruption of the land (Horde/MireCorruption.cs). r = how long the Mire's slick has held the hex
 // (0 clean .. 1 dead grey ground and trees), one texel per hex in map UV; _SE_BlightParams.x 1 while a Blight match draws
 // it, 0 everywhere else (both helpers return 0 without a texture read). No sampler of its own: SE_Corruption borrows the
@@ -310,6 +372,49 @@ half3 SE_FxLights(float3 positionWS, half3 normalWS)
     return sum;
 }
 
+// fb/firelook (2026-12-29): the fire light map (EffectsRenderer.FireLightMap.cs): all fires near the view splatted top-down
+// into a small texture (r: the summed fx-light falloff), a window in world xz (_SE_FireLightRect: xy its corner, z 1 / its
+// size, w 1 while live), lit in the fire's colour (_SE_FireLightColor rgb, w the particle clock for the flicker). Bilinear by
+// four loads (no sampler slot). 0 when off.
+TEXTURE2D(_SE_FireLightTex);
+float4 _SE_FireLightRect;
+float4 _SE_FireLightColor;
+// fb/firelook (redirect C): the light map's raw strength at a point (0 away from every fire .. under 1 in the flames; no
+// colour, no flicker): how hard a fire burns right here, for things that char and glow where they burn (InstancedLit)
+half SE_FireHeat(float3 positionWS)
+{
+    if (_SE_FireLightRect.w < .5) return 0;
+    float2 uv = (positionWS.xz - _SE_FireLightRect.xy) * _SE_FireLightRect.z;
+    if (any(uv <= 0) || any(uv >= 1)) return 0;
+    float2 q = uv * 128.0 - .5;
+    int2 c = (int2)floor(q);
+    float2 f = q - c;
+    int2 c1 = min(c + 1, 127); c = max(c, 0);
+    return (half)lerp(lerp(LOAD_TEXTURE2D(_SE_FireLightTex, c).r, LOAD_TEXTURE2D(_SE_FireLightTex, int2(c1.x, c.y)).r, f.x),
+                      lerp(LOAD_TEXTURE2D(_SE_FireLightTex, int2(c.x, c1.y)).r, LOAD_TEXTURE2D(_SE_FireLightTex, c1).r, f.x), f.y);
+}
+half3 SE_FireLight(float3 positionWS, half3 normalWS)
+{
+    if (_SE_FireLightRect.w < .5) return 0;
+    float2 uv = (positionWS.xz - _SE_FireLightRect.xy) * _SE_FireLightRect.z;
+    if (any(uv <= 0) || any(uv >= 1)) return 0;
+    float2 q = uv * 128.0 - .5;
+    int2 c = (int2)floor(q);
+    float2 f = q - c;
+    int2 c1 = min(c + 1, 127); c = max(c, 0);
+    float k = lerp(lerp(LOAD_TEXTURE2D(_SE_FireLightTex, c).r, LOAD_TEXTURE2D(_SE_FireLightTex, int2(c1.x, c.y)).r, f.x),
+                   lerp(LOAD_TEXTURE2D(_SE_FireLightTex, int2(c.x, c1.y)).r, LOAD_TEXTURE2D(_SE_FireLightTex, c1).r, f.x), f.y);
+    float2 e = min(uv, 1 - uv);
+    k *= saturate(min(e.x, e.y) * 14.0);
+    // the flames' flicker, varying across the fire
+    float t = _SE_FireLightColor.w;
+    // fb/firelook: at the flames' own slow tempo (about half a pulse to a pulse a second), not a fast flicker
+    k *= .78 + .14 * sin(t * 3.6 + positionWS.x * 1.7 + positionWS.z * .9) + .08 * sin(t * 5.9 + positionWS.z * 2.3);
+    // the fires are low: lit from beside and above (as the fx lights' wrapped .7 ndl + .3)
+    half facing = saturate(normalWS.y * .4h + .6h);
+    return (half3)_SE_FireLightColor.rgb * (half)k * facing;
+}
+
 half3 SE_Shade(half3 albedo, float3 positionWS, half3 normalWS, half emission)
 {
     // The caller supplies linear reflectance, including decoded colour textures.
@@ -328,6 +433,7 @@ half3 SE_Shade(half3 albedo, float3 positionWS, half3 normalWS, half emission)
     LIGHT_LOOP_END
     #endif
     if (_SE_FxLightCount > 0) light += SE_FxLights(positionWS, normalWS);
+    light += SE_FireLight(positionWS, normalWS);   // fb/firelook: the fire light map
     half3 ambient = SE_Ambient(normalWS);
     half3 color = albedo * (light + ambient) + albedo * emission;
     return color;

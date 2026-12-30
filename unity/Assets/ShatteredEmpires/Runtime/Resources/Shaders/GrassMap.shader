@@ -89,7 +89,7 @@ Shader "SE/GrassMap"
             #pragma target 4.5
             #pragma vertex vert
             #pragma fragment frag
-            struct SELane { float4 ab; float4 info; };   // ab: ends a, b (Unity xz); info: x half width, y trodden away (0/1), z flatten
+            struct SELane { float4 ab; float4 info; };   // ab: ends a, b (Unity xz); info: x half width, y trodden away (0/1), z flatten, w worn-track level (1-3; 0 a plain band)
             StructuredBuffer<SELane> _SE_GrassLanes;
             struct V { float4 positionCS : SV_POSITION; float2 xz : TEXCOORD0; nointerpolation uint lane : TEXCOORD1; };
             V vert(uint vid : SV_VertexID, uint iid : SV_InstanceID)
@@ -113,11 +113,35 @@ Shader "SE/GrassMap"
                 o.positionCS = c;
                 return o;
             }
+            float LaneHash(float2 p) { p = frac(p * float2(.1031, .1030)); p += dot(p, p.yx + 33.33); return frac((p.x + p.y) * p.x); }
+            float LaneNoise(float2 p)
+            {
+                float2 c = floor(p), f = p - c;
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(lerp(LaneHash(c), LaneHash(c + float2(1, 0)), f.x), lerp(LaneHash(c + float2(0, 1)), LaneHash(c + 1.0), f.x), f.y);
+            }
             float4 frag(V i) : SV_Target
             {
                 SELane l = _SE_GrassLanes[i.lane];
                 float2 a = l.ab.xy, b = l.ab.zw;
                 float2 ab = b - a;
+                if (l.info.w > .5)
+                {
+                    // a piece of a worn track's ribbon (WornTracks.Strip: ruts at .2 of its width either side of the middle); the
+                    // pieces overlap a little, so a bend leaves no gap at the outer rut
+                    float len = max(length(ab), 1e-4);
+                    float2 dir = ab / len, off = i.xz - a;
+                    float s = dot(off, dir);
+                    if (s < -.04 || s > len + .04) return 0;
+                    float w = l.info.x * 2.0, d = abs(dot(off, float2(-dir.y, dir.x)));
+                    float texel = max(fwidth(i.xz.x), fwidth(i.xz.y));
+                    float n = LaneNoise(i.xz * 13.0) * .6 + LaneNoise(i.xz * 31.0 + 7.3) * .4 - .5;   // ragged edges
+                    float rut = max(w * .075, texel);
+                    float ruts = 1.0 - smoothstep(rut * .6, rut * 1.5, abs(d - w * .2) + n * rut * .9);
+                    float road = 1.0 - smoothstep(w * .30, w * .43, d + n * w * .16);
+                    float beside = 1.0 - smoothstep(w * .32, w * .54, d + n * w * .14);
+                    return float4(lerp(ruts, road, saturate(l.info.w - 2.0)) * l.info.y, beside * l.info.z, 0, 0);
+                }
                 float k = saturate(dot(i.xz - a, ab) / max(dot(ab, ab), 1e-6));
                 float r = length(i.xz - (a + ab * k)) / max(l.info.x, 1e-4);
                 float core = 1.0 - smoothstep(.55, 1.0, r);

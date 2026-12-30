@@ -273,6 +273,7 @@ Shader "SE/InstancedLit"
                     o.fireI = (half4)SE_FireOwn(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w));
                     // blightatmo: r (the fire's ash, unused by trees) carries the Mire's corruption at the root (SECommon SE_CorruptionOwn)
                     o.fireI.r = (half)SE_CorruptionOwn(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w));
+                    o.fireI.a = SE_FieldChar(float3(fi.row0.w + _SE_ImageOffset.x, fi.row1.w, fi.row2.w), o.fireI.a);   // fb/firelook checkpoint 2b: charred as the front passes
                 }
                 // vertex colour tints parts of a mesh (windows, tracks, roofs); white keeps the instance colour
                 // Bark keeps its own warm albedo rather than inheriting a green canopy tint.
@@ -489,7 +490,8 @@ Shader "SE/InstancedLit"
                     UNITY_BRANCH if (heat > .01h)
                     {
                         half flick = .6h + .4h * (half)sin(_Time.y * 5.3 + i.positionWS.x * 40.0 + i.positionWS.z * 31.0 + nA * 6.0);
-                        wreckGlow = heat * smoothstep(.6h, .8h, nA * .5h + nC * .5h) * (1.0h - hgt * .75h) * flick;
+                        // fb/firelook: sparser, smaller (broad bands of glow striped the hull like planks)
+                        wreckGlow = heat * smoothstep(.7h, .86h, nA * .5h + nC * .5h) * (1.0h - hgt * .75h) * flick * .75h;
                     }
                 }
                 else if (_SE_Wreck > .5)
@@ -509,6 +511,36 @@ Shader "SE/InstancedLit"
                     albedo = lerp(burnt, faded, low * smoothstep(.45h, .75h, nB) * .65h) * i.team.rgb;
                     smoothness = .03h;
                 }
+                // fb/firelook (2026-12-29, redirect C: the burning object itself burns): a building, prop or hull standing in a
+                // fire (the fire light map's raw strength here, SE_FireHeat: it falls off from each fire's seat, so the burn
+                // spreads out from where the fire is as it grows) chars to charcoal in ragged patches and soot streaks, and
+                // its windows glow deep orange from the fire inside. Spatial, from the live fires: no per-object material or
+                // state. Off with -perf-off burnfront.
+                half burnGlow = 0;
+                UNITY_BRANCH if (!vegetation && _Skinned < .5 && _SE_Wreck < .5 && i.surface != 6u && i.surface != 8u && _SE_BurnFront.x > .5)
+                {
+                    half fk = SE_FireHeat(i.positionWS);
+                    UNITY_BRANCH if (fk > .12h)
+                    {
+                        // the lead's nine changes (from real structure fires): char spreads from the fire by a noise threshold in
+                        // the model's own space (it stays on the building as it is), soot streaks running up the walls, no glowing
+                        // veins; the windows glow a deep orange from inside with a slow flicker, at the fire's own tempo
+                        float3 mp = i.materialPos;
+                        half bn = (half)SE_CloudNoise(mp.xz * 9.0 + mp.y * float2(2.1, -1.7)) * .6h + (half)SE_CloudNoise(mp.xy * 23.0 + mp.z * float2(.7, 1.3) + 5.3) * .4h;
+                        half streak = (half)SE_CloudNoise(float2((mp.x + mp.z) * 31.0, mp.y * 4.0) + 2.3);   // soot streaks: stretched up the wall
+                        half burn = fk + (bn - .5h) * .28h + (streak - .5h) * .12h * (1.0h - saturate(n.y));
+                        half charK = smoothstep(.38h, .55h, burn);
+                        half3 charCol = lerp(half3(.055h, .048h, .042h), half3(.13h, .12h, .11h), bn * saturate(n.y));   // ash grey on the roofs
+                        albedo = lerp(albedo, charCol, charK * .9h);
+                        half slow = .75h + .15h * (half)sin(_Time.y * 5.6 + mp.x * 3.0) + .1h * (half)sin(_Time.y * 3.1 + mp.z * 4.0);   // ~.5-.9 Hz
+                        if (i.surface == 9u)
+                        {
+                            albedo *= .4h;   // the glass goes dark; the light is the fire inside
+                            burnGlow = smoothstep(.28h, .5h, fk) * 1.25h * slow;
+                        }
+                        burnGlow += charK * smoothstep(.62h, .8h, burn) * smoothstep(.75h, .9h, bn) * .35h * slow;   // a few deep embers in the worst char
+                    }
+                }
                 half ember = 0;
                 UNITY_BRANCH if (vegetation && fireV.a > .01h)
                 {
@@ -519,7 +551,12 @@ Shader "SE/InstancedLit"
                     half3 scorched = albedo * half3(.68h, .50h, .34h) + dot(albedo, half3(.30h, .59h, .11h)) * half3(.10h, .06h, .02h);
                     albedo = lerp(albedo, scorched, saturate(ch * 2.2h));
                     // flame2 pass 2: char keeps a little more of the leaf colour so a charred crown still shows its light and shade
-                    albedo = lerp(albedo, albedo * .22h + .022h, saturate(ch * 1.6h - .45h));
+                    // fb/firelook: charcoal grey keeping the detail, ash on the upper side, some crowns rust-brown (not black cut-outs)
+                    half lumC = dot(albedo, half3(.30h, .59h, .11h));
+                    half rustK = smoothstep(.55h, .75h, (half)SE_CloudNoise(i.positionWS.xz * .7 + 3.1));
+                    half3 charc = lerp(lumC * half3(.5h, .48h, .46h) + half3(.09h, .085h, .08h), half3(.3h, .15h, .07h) + lumC * half3(.3h, .18h, .1h), rustK);
+                    charc += saturate(n.y) * half3(.06h, .06h, .058h);
+                    albedo = lerp(albedo, charc, saturate(ch * 1.6h - .45h));
                     half flick = .5h + .5h * (half)sin(_Time.y * 7.0 + i.positionWS.x * 13.0 + i.positionWS.z * 9.0);
                     // embers: small, soft glowing specks in the crown (a smooth interference field, no square cells), never a
                     // fill over the whole tree
@@ -560,6 +597,7 @@ Shader "SE/InstancedLit"
                 if (ownKit) albedo *= .6h;
                 half3 color = SE_Shade(SRGBToLinear(saturate(albedo)) * photoVariation, i.positionWS, n, vegetation || _SE_Wreck > 1.5 ? 0 : i.color.a * _SE_CityPower);
                 color += half3(1.0h, .30h, .05h) * wreckGlow * 1.8h;   // fb/wrecks: the fire still glowing in a burning hull
+                color += half3(1.0h, .26h, .035h) * burnGlow * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);   // fb/firelook: a burning building's windows and embers, deep orange
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 if (_Wind > .5)

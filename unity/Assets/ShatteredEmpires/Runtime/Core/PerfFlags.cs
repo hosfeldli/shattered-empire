@@ -259,6 +259,17 @@ namespace SE.Runtime
         /// <summary>fb/wrecks (2026-12-28): -perf-off wreck2: the burnt live-model wrecks as fb/terrainlook left them (crew aboard,
         /// gun level, tracks and wheels on, the camouflage-like burn) instead of the stripped, damaged and blackened hulls.</summary>
         public static bool OffWreck2;
+        /// <summary>fb/firelook (2026-12-29), each also under -perf-off firelook: firegrade (the fire colour as before: no ACES
+        /// retune, no per-time-of-day emissive), flameflow (the flame flipbook's plain crossfade instead of the motion-vector
+        /// blend), firesmoke6 (fire smoke as flat puffs instead of six-way lit), burnfront (the hex-blocky burn on the ground
+        /// instead of the feathered front, ember band and smoulder), crownburn (burning trees without the crown burn-away and
+        /// ember-speckled trunks), firelightmap (no fire light map: fires light only through the 32 fx lights), burnstages
+        /// (building and vehicle fires as before), firefar (no far-zoom fire cards and big wind-driven embers), burndeath
+        /// (infantry killed by fire play the plain die_burn: no runner, flailer, engulfing flames or charring), flamespread (a
+        /// squad's flamethrower men are its first men, and each jet goes straight at the target whichever way he faces),
+        /// firesheet (no flame sheets or fronts: KeepSheet and KeepFront draw nothing, callers keep their bodies), fireshape
+        /// (fire bodies keep the plain column: no sub-flames, curved lean, saw-tooth top, budding clumps or zone colour), firestrip (no baked front strips or ground front line at combat zoom: the volume fronts at every zoom), firefield (the fronts on the burning hexes' edges as before, not on the arrival field's contour; the ground's burn per hex).</summary>
+        public static bool OffFireGrade, OffFlameFlow, OffFireSmoke6, OffBurnFront, OffCrownBurn, OffFireLightMap, OffBurnStages, OffFireFar, OffBurnDeath, OffFlameSpread, OffFlameProc, OffFlameTongue, OffFireVolume, OffFireBody, OffFireSheet, OffFireShape, OffFireStrip, OffFireField;
         /// <summary>fb/treelook (2026-12-29), the old tree look back for before/after shots and cost checks (-perf-off treelook: all):
         /// impostors (the cross-card band past 36 and the specks past 150 instead of the baked impostors), treefade (hard per-chunk
         /// LOD switches instead of the dithered per-tree crossfade), canopyshade (no crown shade on the ground past the tree shadow
@@ -409,6 +420,25 @@ namespace SE.Runtime
                 if (dp3 || k == "deftrim") OffDefTrim = true;
                 if (dp3 || k == "samradar") OffSamRadar = true;
                 if (k == "wreck2") OffWreck2 = true;
+                bool fl = k == "firelook";
+                if (fl || k == "firegrade") OffFireGrade = true;
+                if (fl || k == "flameflow") OffFlameFlow = true;
+                if (fl || k == "firesmoke6") OffFireSmoke6 = true;
+                if (fl || k == "burnfront") OffBurnFront = true;
+                if (fl || k == "crownburn") OffCrownBurn = true;
+                if (fl || k == "firelightmap") OffFireLightMap = true;
+                if (fl || k == "burnstages") OffBurnStages = true;
+                if (fl || k == "firefar") OffFireFar = true;
+                if (fl || k == "burndeath") OffBurnDeath = true;
+                if (fl || k == "flamespread") OffFlameSpread = true;
+                if (fl || k == "flameproc") OffFlameProc = true;
+                if (fl || k == "flametongue") OffFlameTongue = true;
+                if (fl || k == "firevolume") OffFireVolume = true;
+                if (fl || k == "firebody") OffFireBody = true;
+                if (fl || k == "firesheet") OffFireSheet = true;
+                if (fl || k == "fireshape") OffFireShape = true;
+                if (fl || k == "firestrip") OffFireStrip = true;
+                if (fl || k == "firefield") OffFireField = true;
                 bool tl = k == "treelook";
                 if (tl || k == "impostors") OffImpostors = true;
                 if (tl || k == "treefade") OffTreeFade = true;
@@ -442,7 +472,8 @@ namespace SE.Runtime
             (OffTrees ? "trees," : "") + (OffRiverFar ? "riverfar," : "") + (OffWildfire ? "wildfire," : "") + (OffTreeShadows ? "treeshadows," : "") + (OffMirePile ? "mirepile," : "") + (OffContact ? "contact," : "") + (OffFxLights ? "fxlights," : "") + (OffFireGlow ? "fireglow," : "") + (OffSsao ? "ssao," : "") + (OffAoFix ? "aofix," : "") + (OffDetailSoft ? "detailsoft," : "") + (OffTightCascade ? "tightcascade," : "") + (OffRoadFix ? "roadfix," : "") +
             (OffConstruct ? "construct," : "") + (OffBlightSky ? "blightsky," : "") + (OffSporeHaze ? "sporehaze," : "") + (OffCorruption ? "corruption," : "") + (OffNightLights ? "nightlights," : "") + (OffBlightAudio ? "blightaudio," : "") + (OffAirTerrain ? "airterrain," : "") + (OffBlightFx ? "blightfx," : "") + (OffMireAlign ? "mirealign," : "") + (OffCounters ? "counters," : "") + (OffMatchReport ? "matchreport," : "") + (OffTurretUi ? "turretui," : "") + (OffAirCtl ? "airctl," : "") + (OffReadable ? "readable," : "") + (OffIconSmooth ? "iconsmooth," : "") + (OffExplosionFx ? "explosions," : "") + (OffBattleFx ? "battlefx," : "") + (OffBodycam ? "bodycam," : "") + (OffBodycamFx ? "bodycamfx," : "") + (OffFoliage2 ? "foliage2," : "") + (OffDeaths ? "deaths," : "") + (OffMaster ? "master," : "") + (OffCamFloor ? "camfloor," : "") + (OffSoldier2 ? "soldier2," : "") + (OffClothFlag ? "clothflag," : "") + (OffLensFx ? "lensfx," : "") + (OffSmokeLight ? "smokelight," : "") + (OffBlast2 ? "blast2," : "") + (OffGround2 ? "ground2," : "") + (OffVehFx ? "vehfx," : "") + (OffBldCollapse ? "bldcollapse," : "") + (OffRubble ? "rubble," : "") + (OffMireWet ? "mirewet," : "") + (OffSplash ? "splash," : "") + (OffGrade2 ? "grade2," : "") + (OffTactical ? "tactical," : "") + (OffPlumes ? "plumes," : "") + (OffWreckFx ? "wreckfx," : "") + (OffRuinFx ? "ruinfx," : "") + (OffHaze2 ? "haze2," : "") + (OffCraterFx ? "craterfx," : "") + (OffFxWeak ? "fxweak," : "") + (OffFieldSmoke ? "fieldsmoke," : "") + (OffCraters ? "craters," : "") + (OffBaseGround ? "baseground," : "") + (OffFlames ? "flames," : "") + (OffGunLay ? "gunlay," : "") + (OffShellTrail ? "shelltrail," : "") + (OffGunBlast ? "gunblast," : "") + (OffShafts ? "shafts," : "") + (OffShroudFull ? "shroudfull," : "") + (OffTilt ? "tilt," : "") + (OffGates ? "gates," : "") + (OffDoors ? "doors," : "") + (OffSoftHigh ? "softhigh," : "") + (OffAudioReverb ? "audioreverb," : "") +
             (OffMireLight ? "mirelight," : "") + (OffRubble2 ? "rubble2," : "") + (OffArtyFlash ? "artyflash," : "") + (OffShellTrail2 ? "shelltrail2," : "") + (OffFlameCards ? "flamecards," : "") + (OffFlameReach ? "flamereach," : "") + (OffSpringClear ? "springclear," : "") + (OffWinterTone ? "wintertone," : "") + (OffFoam ? "foam," : "") + (OffSiteFerns ? "siteferns," : "") + (OffWalls2 ? "walls2," : "") + (OffRelief ? "relief," : "") + (OffSiteTrucks ? "sitetrucks," : "") + (OffUnitWrecks ? "unitwrecks," : "") + (OffTrench2 ? "trench2," : "") + (OffDefTrim ? "deftrim," : "") + (OffSamRadar ? "samradar," : "") + (OffWreck2 ? "wreck2," : "") +
-            (OffImpostors ? "impostors," : "") + (OffTreeFade ? "treefade," : "") + (OffCanopyShade ? "canopyshade," : "") + (OffTreeShape ? "treeshape," : "") + (OffTreePush ? "treepush," : "") + (OffXray ? "xray," : "") + (OffCanopyCut ? "canopycut," : "") + (OffWornTracks ? "worntracks," : "") + (OffTreeFell ? "treefell," : "") + (OffTideCrowd ? "tidecrowd," : "") + (OffTideDust ? "tidedust," : "") + (OffTideCollide ? "tidecollide," : "") + (OffTideGpu ? "tidegpu," : "") + (OffTideFlock ? "tideflock," : "") + (OffStrainRing ? "strainring," : "") + (OffGroundFix ? "groundfix," : "") + (OffTrackLine ? "trackline," : "") + (OffJetFlight ? "jetflight," : "") + (OffGunNose ? "gunnose," : "") + (OffAirBlast ? "airblast," : "") + (OffBroadleaf ? "broadleaf," : "") + (OffGrassGpu ? "grassgpu," : "") + (OffGrassTrample ? "grasstrample," : "") + (OffBombChevron ? "bombchevron," : "") + (OffInfantryAnim ? "infantryanim," : "") + (OffFoxholes ? "foxholes," : "") + (OffFootMarks ? "footmarks," : "") + (OffTreePass ? "treepass," : "");
+            (OffImpostors ? "impostors," : "") + (OffTreeFade ? "treefade," : "") + (OffCanopyShade ? "canopyshade," : "") + (OffTreeShape ? "treeshape," : "") + (OffTreePush ? "treepush," : "") + (OffXray ? "xray," : "") + (OffCanopyCut ? "canopycut," : "") + (OffWornTracks ? "worntracks," : "") + (OffTreeFell ? "treefell," : "") + (OffTideCrowd ? "tidecrowd," : "") + (OffTideDust ? "tidedust," : "") + (OffTideCollide ? "tidecollide," : "") + (OffTideGpu ? "tidegpu," : "") + (OffTideFlock ? "tideflock," : "") + (OffStrainRing ? "strainring," : "") + (OffGroundFix ? "groundfix," : "") + (OffTrackLine ? "trackline," : "") + (OffJetFlight ? "jetflight," : "") + (OffGunNose ? "gunnose," : "") + (OffAirBlast ? "airblast," : "") + (OffBroadleaf ? "broadleaf," : "") + (OffGrassGpu ? "grassgpu," : "") + (OffGrassTrample ? "grasstrample," : "") + (OffBombChevron ? "bombchevron," : "") + (OffInfantryAnim ? "infantryanim," : "") + (OffFoxholes ? "foxholes," : "") + (OffFootMarks ? "footmarks," : "")
+            + (OffFireGrade ? "firegrade," : "") + (OffFlameFlow ? "flameflow," : "") + (OffFireSmoke6 ? "firesmoke6," : "") + (OffBurnFront ? "burnfront," : "") + (OffCrownBurn ? "crownburn," : "") + (OffFireLightMap ? "firelightmap," : "") + (OffBurnStages ? "burnstages," : "") + (OffFireFar ? "firefar," : "") + (OffBurnDeath ? "burndeath," : "") + (OffFlameSpread ? "flamespread," : "") + (OffFlameProc ? "flameproc," : "") + (OffFlameTongue ? "flametongue," : "") + (OffFireVolume ? "firevolume," : "") + (OffFireBody ? "firebody," : "") + (OffFireSheet ? "firesheet," : "") + (OffFireShape ? "fireshape," : "") + (OffFireStrip ? "firestrip," : "") + (OffFireField ? "firefield," : "") + (OffTreePass ? "treepass," : "");
 
         public static void Parse(string list)
         {

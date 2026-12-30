@@ -126,8 +126,11 @@ namespace SE.Runtime.Effects
             if (budget > 0)
             {
                 for (int i = 0; i < flashCount; i++) LightCandidate(flashAt[i].xyz, flashTint[i], flashAt[i].w, flashShape[i].x);
+                if (!FireMapOn)   // fb/firelook: the fire light map lights them instead (EffectsRenderer.FireLightMap.cs)
+                {
                 SubmitFireLights();
                 SubmitFlameSpotLights();   // fb/flames: building, wreck, ground and jet fires (EffectsRenderer.Flames.cs)
+                }
             }
             int n = math.min(budget, candCount);
             // partial selection: the n best to the front (n <= 32, candidates <= 160)

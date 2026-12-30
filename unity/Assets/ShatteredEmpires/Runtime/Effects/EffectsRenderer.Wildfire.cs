@@ -58,6 +58,7 @@ namespace SE.Runtime.Effects
         // set changes; no allocation after the arrays grow.
         int[] fireTile = new int[64];
         byte[] fireEdges = new byte[64];
+        byte[] fireFuel = new byte[64];   // fb/firelook: which of those edges face standing trees (the front runs on; the rest die down)
         float2[] fireOut = new float2[64];
         readonly Dictionary<int, int> fireIndex = new Dictionary<int, int>(256);
         HexGrid fireGrid;
@@ -73,13 +74,13 @@ namespace SE.Runtime.Effects
             if (revision == fireRevision) return;
             fireRevision = revision;
             fireCount = 0;
-            if (burning == null || grid == null || burning.Length == 0) return;
+            if (burning == null || grid == null || burning.Length == 0) { ObserveFireField(grid); return; }   // fb/firelook checkpoint 2b: the arrival field (FireFront.cs)
             if (firePos.Length < burning.Length)
             {
                 int n = firePos.Length;
                 while (n < burning.Length) n *= 2;
                 firePos = new float3[n]; fireLevel = new float[n];
-                fireTile = new int[n]; fireEdges = new byte[n]; fireOut = new float2[n];
+                fireTile = new int[n]; fireEdges = new byte[n]; fireOut = new float2[n]; fireFuel = new byte[n];
             }
             foreach (var b in burning)
             {
@@ -90,6 +91,7 @@ namespace SE.Runtime.Effects
                 fireCount++;
             }
             FireFront(grid);
+            ObserveFireField(grid);   // fb/firelook checkpoint 2b
         }
 
         /// <summary>Which edges of each burning hex face forest still to burn (the front), and the smoke plumes' clusters.</summary>
@@ -100,7 +102,7 @@ namespace SE.Runtime.Effects
             for (int i = 0; i < fireCount; i++) fireIndex[fireTile[i]] = i;
             for (int i = 0; i < fireCount; i++)
             {
-                int t = fireTile[i], edges = 0;
+                int t = fireTile[i], edges = 0, fuel = 0;
                 float ox = 0f, oz = 0f;
                 for (int d = 0; d < 6; d++)
                 {
@@ -108,10 +110,13 @@ namespace SE.Runtime.Effects
                     if (n < 0 || fireIndex.ContainsKey(n)) continue;
                     // ground that burnt a moment ago is behind the fire, not ahead of it
                     if (smoulderLevel != null && n < smoulderLevel.Length && smoulderLevel[n] > 0f) continue;
+                    if (HexAsh != null && HexAsh(n) >= .3f) continue;   // fb/firelook: nor is ground that burnt out (its smoulder over)
                     edges |= 1 << d;
+                    // fb/firelook: does the fire have trees to take there?
+                    if (TreesNear == null || TreesNear(grid.CenterX(n), grid.CenterZ(n), .9f, treeBuf) > 0) fuel |= 1 << d;
                     ox += grid.DxWrap(grid.CenterX(t), grid.CenterX(n)); oz += grid.CenterZ(n) - grid.CenterZ(t);
                 }
-                fireEdges[i] = (byte)edges;
+                fireEdges[i] = (byte)edges; fireFuel[i] = (byte)fuel;
                 float l = math.sqrt(ox * ox + oz * oz);
                 fireOut[i] = l > 1e-3f ? new float2(ox / l, oz / l) : float2.zero;
             }
@@ -179,6 +184,10 @@ namespace SE.Runtime.Effects
                 if (d > reach) continue;
                 p.y = GroundOr(p);
                 bool front = fireEdges[i] != 0, near = d < ViewDistance * .6f;
+                // fb/firelook: far out a hex is one big flame card and a few big wind-blown embers (EffectsRenderer.FireFar.cs)
+                // fb/firelook: persistent flame bodies at every zoom, not particle flames (EffectsRenderer.FireBodies.cs)
+                if (BodiesOn) { budget -= ForestBodies(i, p, front ? fireLevel[i] : fireLevel[i] * .55f, front, near); continue; }
+                if (FarFireOn) { budget -= FarFire(i, p, fireLevel[i], front); continue; }
                 // behind the front the stand burns lower (the mass of the fire is its leading edge)
                 budget -= ForestFlames(p, front ? fireLevel[i] : fireLevel[i] * .55f, near, front);
                 if (front && FlameLook) budget -= FrontFire(i, p, near);
@@ -233,8 +242,8 @@ namespace SE.Runtime.Effects
                 float g = R() * .05f, k = 1f + wide * .5f;
                 // a narrow, fast-rising column that spreads only high up (a broad dark mass over the fire cost fill and hid the map)
                 var v = Wind * (.2f + R() * .08f) + new float3((R() - .5f) * .04f, .65f + .25f * strength + R() * .12f, (R() - .5f) * .04f);
-                Emit(at, v, (.16f + .12f * strength) * k, (.5f + .5f * strength) * k, 6f + R() * 2.5f, SmokeFoot + g, SmokeTop + g,
-                    (.16f + .1f * strength) * (.75f + .25f * wide), false, 0, .15f, .06f);
+                FireSmoke6(at, v, (.16f + .12f * strength) * k, (.5f + .5f * strength) * k, 6f + R() * 2.5f, SmokeFoot + g, SmokeTop + g,
+                    (.16f + .1f * strength) * (.75f + .25f * wide), .15f, .06f, .3f * strength, at.y - .5f);   // fb/firelook: six-way lit
             }
         }
 
@@ -259,6 +268,7 @@ namespace SE.Runtime.Effects
                 fireLightAt[at] = new float4(p.x, GroundOr(p), p.z, fireLevel[i]);
                 if (fireLightCount < FireLightCount) fireLightCount++;
             }
+            PlaceFireLightsOnFront();   // fb/firelook checkpoint 2b (FireFront.cs)
         }
 
         /// <summary>This frame's fire lights as candidates (EffectsRenderer.Lights.cs FlushLights): up among the flames so
@@ -317,7 +327,12 @@ namespace SE.Runtime.Effects
                 // over its downhill side and met the ground in a straight edge)
                 // a per-hex seed in the yaw: the shader's flicker and the texture's patches differ from hex to hex
                 float yaw = math.frac(math.sin(p.x * 12.9898f + p.z * 78.233f) * 43758.5453f) * 6.2832f;
-                fireGlow.Add(GlowOnGround(p, yaw, size, .035f, new float4(1f, .36f, .09f, (.25f + level * .5f) * zoomFade * (front ? 1.15f : .75f))));
+                // fb/firelook (user: "there shouldn't be that orange/yellow texture on the ground"): with the fire light map
+                // lighting the ground round a fire, the bed is only the small, deep-red ember heart right under the flames
+                bool bedOnly = FireMapOn && !PerfFlags.OffBurnFront;
+                if (bedOnly) continue;   // fb/firelook: the fire light map lights the ground; the additive bed read as a broad orange wash
+                fireGlow.Add(GlowOnGround(p, yaw, size, .035f, bedOnly ? new float4(1f, .24f, .04f, (.12f + level * .22f) * zoomFade * (front ? 1f : .6f))
+                                                                     : new float4(1f, .36f, .09f, (.25f + level * .5f) * zoomFade * (front ? 1.15f : .75f))));
             }
             if (spots) AddFlameSpotGlow(reach2);
             fireGlow.Upload();
@@ -459,8 +474,8 @@ namespace SE.Runtime.Effects
                 if (level > .6f && R() < .15f * level)
                 {
                     var at = p + new float3((R() - .5f) * 1f, .3f + R() * .25f, (R() - .5f) * 1f);
-                    Emit(at, Wind * .14f + new float3(0, .2f + R() * .1f, 0), .13f + R() * .08f, .45f + R() * .35f, 2.4f + R() * 1.4f,
-                        SmokeFoot, new float3(.30f, .29f, .28f), .42f * (1f - .6f * FireFar), false, 0, .4f, .1f);
+                    FireSmoke6(at, Wind * .14f + new float3(0, .2f + R() * .1f, 0), .13f + R() * .08f, .45f + R() * .35f, 2.4f + R() * 1.4f,
+                        SmokeFoot, new float3(.30f, .29f, .28f), .42f * (1f - .6f * FireFar), .4f, .1f, .8f * level, GroundOr(at));   // fb/firelook: six-way lit
                     spent++;
                 }
                 // heat shimmer over the strongest hexes
@@ -483,15 +498,16 @@ namespace SE.Runtime.Effects
             {
                 if (far > .5f || R() > .25f) return;
                 var w = p + new float3((R() - .5f) * .8f, .15f, (R() - .5f) * .8f);
-                Emit(w, Wind * .12f + new float3(0, .18f, 0), .08f, .18f, 2f + R(), new float3(.26f, .25f, .24f), SmokeTop, .12f, false, 0, .5f, .05f);
+                FireSmoke6(w, Wind * .12f + new float3(0, .18f, 0), .08f, .18f, 2f + R(), new float3(.26f, .25f, .24f), SmokeTop, .12f, .5f, .05f, .2f, p.y);   // fb/firelook
                 return;
             }
             if (R() > (.4f + .6f * level) * math.lerp(1f, .35f, far)) return;
             var at = p + new float3((R() - .5f) * .45f, .4f + R() * .15f, (R() - .5f) * .45f);
             float alpha = (.30f + .12f * level) * math.lerp(1f, .3f, far);
             var foot = math.lerp(SmokeFoot, new float3(.30f, .29f, .28f), far);
-            Emit(at, Wind * (.16f + R() * .08f) + new float3(0, .5f + R() * .2f * level, 0), .16f + .10f * level, (.45f + level * .45f) * math.lerp(1f, .8f, far),
-                (3.2f + R() * 2f) * math.lerp(1f, .7f, far), foot + g, SmokeTop + g, alpha, false, 0, .3f, .12f);
+            // fb/firelook: six-way lit, its foot glowing over the fire; born narrower (the low column stays thin near the ground)
+            FireSmoke6(at, Wind * (.16f + R() * .08f) + new float3(0, .5f + R() * .2f * level, 0), (.16f + .10f * level) * (PerfFlags.OffFireSmoke6 ? 1f : .7f), (.45f + level * .45f) * math.lerp(1f, .8f, far),
+                (3.2f + R() * 2f) * math.lerp(1f, .7f, far), foot + g, SmokeTop + g, alpha, .3f, .12f, .3f * level * (1f - far), p.y);   // fb/firelook: less underglow (it browned the whole haze)
         }
 
         // ground that burnt out a moment ago: faint wisps and ember glints, near the view only
@@ -510,13 +526,14 @@ namespace SE.Runtime.Effects
                 float dx = p.x - ViewFocus.x, dz = p.z - ViewFocus.z;
                 if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);
                 if (dx * dx + dz * dz > reach * reach) continue;
+                if (BodiesOn) SmoulderBody(t, p, s);   // fb/firelook (FireBodies.cs)
                 var at = p + new float3((R() - .5f) * 1.3f, 0, (R() - .5f) * 1.3f);
                 at.y = GroundOr(at);
                 if (R() < .35f * s)
                 {
                     float g = R() * .05f;
-                    Emit(at + new float3(0, .03f, 0), Wind * .07f + new float3(0, .1f + R() * .06f, 0), .05f + R() * .03f, .22f + R() * .15f, 2.5f + R() * 1.5f,
-                        new float3(.24f + g, .23f + g, .22f + g), new float3(.46f, .45f, .43f), .14f * s, false, 0, .6f, .04f);
+                    FireSmoke6(at + new float3(0, .03f, 0), Wind * .07f + new float3(0, .1f + R() * .06f, 0), .05f + R() * .03f, .22f + R() * .15f, 2.5f + R() * 1.5f,
+                        new float3(.24f + g, .23f + g, .22f + g), new float3(.46f, .45f, .43f), .14f * s, .6f, .04f, .12f * s, at.y);   // fb/firelook
                 }
                 if (R() < .12f * s)   // a rare tiny glint, mostly hidden in the ash
                     Emit(at + new float3(0, .005f, 0), new float3(0, .008f, 0), .007f + R() * .007f, 0, .4f + R() * .5f,
@@ -527,6 +544,7 @@ namespace SE.Runtime.Effects
         void ClearWildfire()
         {
             fireCount = 0; fireRevision = int.MinValue; fireLightCount = 0; spotCount = 0;
+            ResetFireField();   // fb/firelook checkpoint 2b
             fireGlow?.Clear();
         }
 

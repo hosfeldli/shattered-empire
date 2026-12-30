@@ -1576,7 +1576,73 @@ namespace SE.Runtime.App
                 var flHome = P(fbStage?["home"]);
                 var flFoes = new System.Collections.Generic.List<Vector3>();
                 if (fbStage?["hostile"] is JArray flHostile) foreach (var h in flHostile) { var hp = UnitAt((int)h); if (hp.HasValue) flFoes.Add(hp.Value); }
+                // fb/firelook: a motion clip (the user judges the fire's tempo): a fixed camera, the game clock locked to 30 frames a
+                // second so the frames play back in real time whatever the capture costs (every shot is 2 frames: 15 a second), 6 s
+                IEnumerator FireVideo(string tag, Vector3 at, float dist, float yaw, float pitch)
+                {
+                    Time.captureFramerate = 30;
+                    for (int vf = 0; vf < 90; vf++) { Cam(at, dist, yaw, pitch); yield return Shot(tag + vf.ToString("000")); }
+                    Time.captureFramerate = 0;
+                }
                 IEnumerator FreshTurret(int id) { float s0 = Time.realtimeSinceStartup; while ((!turretFlameAt.TryGetValue(id, out var ft) || time - ft > .12f) && Time.realtimeSinceStartup - s0 < 6f) yield return null; }
+                // fb/firelook: the forest fire first, before it burns out
+                if (fbStage?["fire"] is JObject flFire)
+                {
+                    var fp = P(flFire);
+                    Cam(fp, 2.2f, 20f, 30f); yield return Settle(2f); Cam(fp, 2.2f, 20f, 30f); yield return Shot("flames_wildfire_close");
+                    yield return FireVideo("flames_vidfire_", fp, 2.6f, 20f, 26f);
+                    // fb/firelook: the forest fire by night while it still burns (taken with the other night shots it had burnt out)
+                    {
+                        int fireTod = atmosphere.TimeOfDay;
+                        atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
+                        Cam(fp, 2.2f, 20f, 30f); yield return Settle(2f); yield return Shot("flames_wildfire_close_night");
+                        yield return FireVideo("flames_vidfirenight_", fp, 2.6f, 20f, 26f);
+                        Cam(fp, 12f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_operational_night");
+                        atmosphere.TimeOfDay = fireTod; atmosphere.GameplayMood();
+                    }
+                    Cam(fp, 4.5f, -20f); yield return Settle(1.5f); yield return Shot("flames_wildfire_battle");
+                    // fixall: the front and its smoke column from the wider zooms
+                    Cam(fp, 12f, -20f, -1f); yield return Settle(3f); yield return Shot("flames_wildfire_operational");
+                    Cam(fp, 40f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_strategic");
+                    Cam(fp, 85f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_far");   // fb/firelook: the far cards
+                    // fb/firelook: a low orbit round the forest fire (flames_orbitfire_###, for a video: do they read as sprites?)
+                    Cam(fp, 1.7f, 0f, 18f); yield return Settle(1.5f);
+                    for (int orbF = 0; orbF < 36; orbF++) { Cam(fp, 1.7f, orbF * 10f, 18f); yield return Shot("flames_orbitfire_" + orbF.ToString("000")); }
+                }
+                // fb/firelook (2026-12-29): the burning deaths. The staging's third flame squad burns an ordinary enemy squad; wait
+                // for a man to fall burning, then follow him: stills at the run, the collapse and the char, and a frame sequence
+                // (flames_burnvid_###, for a short video)
+                if (fbStage?["victims"] is JArray flVic && flVic.Count > 0 && fbStage?["burners"] is JArray flBur && flBur.Count > 0)
+                {
+                    var bvp = Between((int)flBur[0], (int)flVic[0]);
+                    if (bvp.HasValue) { Cam(bvp.Value, 2.4f, 80f, 30f); yield return Settle(1f); }
+                    for (int bround = 0; bround < 2; bround++)
+                    {
+                        int bseen = units.BurnDeaths; float bs0 = Time.realtimeSinceStartup;
+                        while (units.BurnDeaths == bseen && Time.realtimeSinceStartup - bs0 < 40f) yield return null;
+                        if (units.BurnDeaths == bseen) break;
+                        var bAt = new Vector3(units.LastBurnAt.x, 0, units.LastBurnAt.z); float tb = Time.realtimeSinceStartup;
+                        float bYaw = 80f + bround * 120f;
+                        if (bround == 0)
+                        {
+                            float bt0 = Time.realtimeSinceStartup; int bfno = 0;
+                            while (Time.realtimeSinceStartup - bt0 < 7f && bfno < 90)
+                            {
+                                Cam(bAt, .75f, bYaw, 40f);
+                                yield return Shot("flames_burnvid_" + bfno.ToString("000")); bfno++;
+                            }
+                        }
+                        else
+                        {
+                            foreach (var (bt, btag) in new[] { (.35f, "run"), (1.3f, "fall"), (3.2f, "down"), (7f, "char") })
+                            {
+                                while (Time.realtimeSinceStartup - tb < bt) yield return null;
+                                Cam(bAt, .75f, bYaw, 40f); yield return Shot("flames_burndeath_" + btag);
+                            }
+                        }
+                    }
+                    if (bvp.HasValue) { Cam(bvp.Value, 3.2f, 80f, 32f); yield return Shot("flames_burndeath_squad"); }
+                }
                 foreach (var key in new[] { "ai1", "ai2", "ai3" })
                 {
                     if (!(fbStage?[key] is JObject tj)) continue;
@@ -1608,22 +1674,18 @@ namespace SE.Runtime.App
                 {
                     var bp = P(flBurn[0]);
                     Cam(bp, 2.2f, 200f, 30f); yield return Settle(2f); Cam(bp, 2.2f, 200f, 30f); yield return Shot("flames_building_close");
+                    yield return FireVideo("flames_vidbld_", bp, 2.2f, 200f, 28f);
                     Cam(bp, 5.5f, 200f, -1f); yield return Settle(1f); yield return Shot("flames_building_tactical");
+                    // fb/firelook: a low orbit round the burning building (flames_orbitbld_###)
+                    Cam(bp, 1.6f, 0f, 20f); yield return Settle(1.5f);
+                    for (int orbB = 0; orbB < 36; orbB++) { Cam(bp, 1.6f, orbB * 10f, 20f); yield return Shot("flames_orbitbld_" + orbB.ToString("000")); }
                 }
                 if (fbStage?["wrecks"] is JArray flWreck && flWreck.Count > 0)
                 {
                     var wp = P(flWreck[0]);
                     Cam(wp, 1.5f, 140f, 32f); yield return Settle(2f); Cam(wp, 1.5f, 140f, 32f); yield return Shot("flames_wreck_close");
+                    yield return FireVideo("flames_vidwreck_", wp, 1.5f, 140f, 32f);
                     Cam(wp, 4f, 140f, -1f); yield return Settle(1f); yield return Shot("flames_wreck_tactical");
-                }
-                if (fbStage?["fire"] is JObject flFire)
-                {
-                    var fp = P(flFire);
-                    Cam(fp, 2.2f, 20f, 30f); yield return Settle(2f); Cam(fp, 2.2f, 20f, 30f); yield return Shot("flames_wildfire_close");
-                    Cam(fp, 4.5f, -20f); yield return Settle(1.5f); yield return Shot("flames_wildfire_battle");
-                    // fixall: the front and its smoke column from the wider zooms
-                    Cam(fp, 12f, -20f, -1f); yield return Settle(3f); yield return Shot("flames_wildfire_operational");
-                    Cam(fp, 40f, -20f, -1f); yield return Settle(2f); yield return Shot("flames_wildfire_strategic");
                 }
                 Cam(flHome, 9f, 30f, -1f); yield return Settle(2f); yield return Shot("flames_base_mid");
                 Cam(flHome, 15f, 30f, -1f); yield return Settle(1.5f); yield return Shot("flames_base_operational");
@@ -1632,6 +1694,10 @@ namespace SE.Runtime.App
                     int keepTod = atmosphere.TimeOfDay;
                     atmosphere.TimeOfDay = 3; atmosphere.GameplayMood();
                     Cam(flHome, 9f, 30f, -1f); yield return Settle(3f); yield return Shot("flames_base_night");
+                    // fb/firelook: the forest fire, a burning building and a burning tank by night
+
+                    if (fbStage?["burning"] is JArray nb && nb.Count > 0) { Cam(P(nb[0]), 2.2f, 200f, 30f); yield return Settle(1.5f); yield return Shot("flames_building_close_night"); }
+                    if (fbStage?["wrecks"] is JArray nw && nw.Count > 0) { Cam(P(nw[0]), 1.5f, 140f, 32f); yield return Settle(1.5f); yield return Shot("flames_wreck_close_night"); }
                     if (fbStage?["ai3"] is JObject n3)
                     {
                         yield return FreshTurret((int)n3["id"]); yield return Wait(.45f);

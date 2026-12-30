@@ -9,7 +9,7 @@ using UnityEngine;
 namespace SE.Runtime.Cities
 {
     /// <summary>One solid wall-height box of a building, in the building's own frame (x right, z forward).</summary>
-    public struct FootRect { public float X, Z, HalfW, HalfD, Yaw; }
+    public struct FootRect { public float X, Z, HalfW, HalfD, Yaw, Top; }   // Top (fb/firelook): the box's height, where a roof fire burns
 
     /// <summary>
     /// Building collision footprints recorded from what is actually drawn. While a positioned building
@@ -45,7 +45,7 @@ namespace SE.Runtime.Cities
             float dx = x - recordX, dz = z - recordZ;
             // inverse of the building frame: world = (lx*cs + lz*sn, -lx*sn + lz*cs)
             float lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-            var r = new FootRect { X = lx, Z = lz, HalfW = size.x * .5f, HalfD = size.z * .5f, Yaw = Mathf.Repeat(worldYaw - recordYaw + Mathf.PI, 2 * Mathf.PI) - Mathf.PI };
+            var r = new FootRect { X = lx, Z = lz, HalfW = size.x * .5f, HalfD = size.z * .5f, Yaw = Mathf.Repeat(worldYaw - recordYaw + Mathf.PI, 2 * Mathf.PI) - Mathf.PI, Top = size.y + lift };
             long key = ((long)recordingType.GetHashCode() << 32) ^ ((long)Mathf.RoundToInt(lx * 50) * 73856093) ^ ((long)Mathf.RoundToInt(lz * 50) * 19349663)
                 ^ ((long)Mathf.RoundToInt(r.HalfW * 100) * 83492791) ^ Mathf.RoundToInt(r.HalfD * 100);
             if (footKeys.Add(key)) recording.Add(r);

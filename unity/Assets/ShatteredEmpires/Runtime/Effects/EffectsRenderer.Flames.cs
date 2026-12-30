@@ -99,10 +99,10 @@ namespace SE.Runtime.Effects
             float g = R() * .04f;
             var v = Wind * .09f + new float3((R() - .5f) * .04f, .18f + R() * .1f, (R() - .5f) * .04f);
             if (Intensity >= .7f && !PerfFlags.OffExplosionFx)
-                EmitBlast(top, v, size * (1.1f + R() * .4f), size * 1.3f, 2.2f + R() * 1.4f, FlameSootFoot + g, FlameSootTop + g, alpha, .3f, .45f, .05f,
-                    24f + R() * 10f, false, .5f, groundY - .05f);
-            else
-                Emit(top, v, size * .7f, size * 1.2f, 1.8f + R() * 1.2f, FlameSootFoot + g, FlameSootTop + g, alpha * .7f, false, 0, .45f, .06f);
+                EmitBlast(top, v, size * (1.1f + R() * .4f), size * 1.3f, 2.2f + R() * 1.4f, FlameSootFoot + g, FlameSootTop + g, alpha,
+                    PerfFlags.OffFireSmoke6 ? .3f : -.75f, .45f, .05f, 24f + R() * 10f, false, .5f, groundY - .05f);   // fb/firelook: lit from the fire below
+            else   // fb/firelook: six-way lit on the lower tiers too (EffectsRenderer.FireSmoke6.cs)
+                FireSmoke6(top, v, size * .7f, size * 1.2f, 1.8f + R() * 1.2f, FlameSootFoot + g, FlameSootTop + g, alpha * .7f, .45f, .06f, .7f, groundY);
         }
 
         /// <summary>A fire's heat on the ground and its surroundings for <paramref name="hold"/> seconds: a flickering ground
@@ -156,7 +156,8 @@ namespace SE.Runtime.Effects
                 float fade = math.saturate((spotUntil[i] - fxClock) / .4f);
                 float size = s.w * 2.2f;
                 float yaw = math.frac(math.sin(p.x * 12.9898f + p.z * 78.233f) * 43758.5453f) * 6.2832f;
-                fireGlow.Add(GlowOnGround(p, yaw, size, .015f, new float4(1f, .38f, .1f, .32f * fade)));
+                bool bedOnly = FireMapOn && !PerfFlags.OffBurnFront;   // fb/firelook: a small ember heart (the light map lights round it)
+                fireGlow.Add(GlowOnGround(p, yaw, bedOnly ? size * .3f : size, .015f, bedOnly ? new float4(1f, .26f, .05f, .12f * fade) : new float4(1f, .38f, .1f, .32f * fade)));
             }
         }
 
@@ -245,7 +246,7 @@ namespace SE.Runtime.Effects
                 Emit(p + new float3(R() - 0.5f, 0.1f, R() - 0.5f) * size, ev, 0.004f, 0, 1.2f + R(), new float3(1f, 0.6f, 0.2f), new float3(0.8f, 0.2f, 0.05f), 1f, true, 2f, 0.3f, 0.2f, Streak, default, true);
             }
             // smoke rolling off the flame tips (fire-lit, greying as it climbs); light enough that many fires do not stack into a black sheet
-            if (!detail) { if (R() < .4f) Emit(p + new float3(0, top + size * .2f, 0), Wind * .09f + new float3(0, .2f, 0), size * .3f, size * .5f, 1.8f + R(), FlameSootFoot, FlameSootTop, .18f, false, 0, .45f, .06f); }
+            if (!detail) { if (R() < .4f) FireSmoke6(p + new float3(0, top + size * .2f, 0), Wind * .09f + new float3(0, .2f, 0), size * .3f, size * .5f, 1.8f + R(), FlameSootFoot, FlameSootTop, .18f, .45f, .06f, .6f, groundY); }   // fb/firelook: six-way lit
             else
                 FlameSoot(p + new float3((R() - .5f) * size * .3f, top + size * .2f, (R() - .5f) * size * .3f), size * .42f, .26f, groundY);
         }

@@ -1217,6 +1217,16 @@ export function stageFlames(game) {
     if (u) troopers.push(u);
   }
   for (const [k, u] of troopers.entries()) { u.mode = 'guard'; u.attack = targets[k % Math.max(1, targets.length)]?.id ?? null; u.coverReady = 1e9; }
+  // fb/firelook (2026-12-29): a third flame squad burning an ordinary enemy squad to death (not made to last: its men die
+  // burning, one by one, over the run; the client's 'flames' group films the burning deaths)
+  const victims = [], burners = [];
+  {
+    const v = foe && place(foe, 'rifle_squad', at(1.4, 3.6));
+    if (v) { v.maxHp *= 4; v.hp = v.maxHp; v.mode = 'guard'; v.stance = 'holdFire'; victims.push(v); }
+    const u = place(me, 'rifle_squad', at(0, 3.6));
+    if (u && flameLine >= 0) setMods(u, upgradeMods(rifle));
+    if (u) { u.mode = 'guard'; u.attack = v?.id ?? null; u.coverReady = 1e9; burners.push(u); }
+  }
   // burning wrecks beside the troopers (made to burn the whole run)
   const wrecks = [];
   for (const [along, side] of [[.4, 2.2], [1.1, 2.6], [.2, -2.4]]) {
@@ -1255,9 +1265,21 @@ export function stageFlames(game) {
       for (let d = 0; d < 6; d++) { const n = NB[t * 6 + d]; if (n >= 0 && !seen.has(n) && fuelOf(game, n) > 0) { seen.add(n); queue.push(n); } }
     }
   }
+  // fb/firelook (2026-12-29): a second forest fire, lit at one hex in the deepest stand within reach, so it spreads as a
+  // front through unburnt forest (the first, eight hexes by the base, is penned in by a river)
+  let fire2 = -1, deep = 0;
+  for (let t = 0; t < N; t++) {
+    if (fuelOf(game, t) <= 0) continue;
+    const d = distance(centerOf(t), home);
+    if (d < 7 || d > 16) continue;
+    let k = 0;
+    for (const n of disk(t, 3)) if (fuelOf(game, n) > 0) k++;
+    if (k > deep) { deep = k; fire2 = t; }
+  }
+  if (fire2 >= 0) { igniteTile(game, fire2); for (let d = 0; d < 2; d++) { const n = NB[fire2 * 6 + d]; if (n >= 0 && fuelOf(game, n) > 0) igniteTile(game, n); } }
   game.world.touch?.(home.tile);
   game.refreshVisibility();
-  Object.assign(fb, { troopers: troopers.map((u) => u.id), targets: targets.map((u) => u.id), wrecks, burning, fire: fire >= 0 ? centerOf(fire) : null, lit: lit.length, flameField: field });
+  Object.assign(fb, { victims: victims.map((u) => u.id), burners: burners.map((u) => u.id), troopers: troopers.map((u) => u.id), targets: targets.map((u) => u.id), wrecks, burning, fire: fire >= 0 ? centerOf(fire) : null, lit: lit.length, flameField: field, fire2: fire2 >= 0 ? centerOf(fire2) : null });
   staged.reply.scenario.name = 'fbflames';
   return staged;
 }

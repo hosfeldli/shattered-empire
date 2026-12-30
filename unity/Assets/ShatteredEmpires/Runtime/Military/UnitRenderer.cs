@@ -330,8 +330,22 @@ namespace SE.Runtime.Military
         /// squad (<see cref="Detail.FlameRifle"/>, the wand stowed on his pack); he swaps to the wand only while his squad's
         /// flamer volleys are coming (<paramref name="flaming"/>, <see cref="NoteFlame"/>), and back to the rifle after.
         /// </summary>
-        static Detail ManTorso(Detail torso, int equipment, int man, bool flaming = false)
-            => torso == Detail.Rifle && man < ((equipment >> KitFlameShift) & 3) ? (flaming ? Detail.Flamer : Detail.FlameRifle) : torso;
+        static Detail ManTorso(Detail torso, int equipment, int man, bool flaming = false, int full = 0)
+            => torso == Detail.Rifle && FlameMan(man, (equipment >> KitFlameShift) & 3, full) ? (flaming ? Detail.Flamer : Detail.FlameRifle) : torso;
+
+        /// <summary>fb/firelook (2026-12-29, user: "space the flame throwers out in the unit"): which of a squad's men carry the
+        /// flamethrowers. They were men 0..n-1, the front knot of the formation; now they are spread across it (the first, the
+        /// last and the middle man of the <paramref name="full"/> places). full 0 (unknown) or -perf-off flamespread: the
+        /// first n as before.</summary>
+        static bool FlameMan(int man, int flameMen, int full)
+        {
+            if (flameMen <= 0) return false;
+            if (full <= flameMen || PerfFlags.OffFlameSpread) return man < flameMen;
+            if (flameMen == 1) return man == 0;
+            for (int k = 0; k < flameMen; k++)
+                if (man == (int)math.round(k * (full - 1) / (float)(flameMen - 1))) return true;
+            return false;
+        }
 
         /// <summary>Seconds a squad's flame troopers keep the wand in hand after a flamer volley (the cooldown is 1.7 s, so
         /// steady flaming keeps it there; a pause puts the rifles back up).</summary>
@@ -745,7 +759,7 @@ namespace SE.Runtime.Military
                 {
                     ContactShadow(kind, s, x, ground, z, yaw[s], close);   // grounding blob (UnitRenderer.ContactShadows.cs)
                     TeamPool(kind, s, x, ground, z, team, foe ? 3 : IsOwn == null || IsOwn(u.Owner) ? 1 : 2, camDist);   // fb/readable: the team ring on the ground at mid zoom
-                    TreeLookUnit(kind, s, x, ground, z, team, selectedUnit, !foe && (IsOwn == null || IsOwn(u.Owner)), yaw[s]);   // fb/treelook: pushes trees, canopy cutout, x-ray
+                    TreeLookUnit(kind, s, x, ground, z, team, selectedUnit, !foe && (IsOwn == null || IsOwn(u.Owner)), yaw[s], level, vehicleScale, view);   // fb/treelook: pushes trees, canopy cutout, x-ray
                     GrassTrampleUnit(kind, s, x, z, yaw[s]);   // fb/grassgpu: presses the blade field flat (UnitRenderer.GrassTrample.cs)
                 }
                 if (level == 0)
@@ -1278,6 +1292,12 @@ namespace SE.Runtime.Military
                     int fi = slot * MaxFigures + f;
                     hitAge = FlinchStep(ref figHitSeen[fi], ref figFlinchAt[fi], ref figFlinchW[fi], time, hitAge, hitAmt[slot], blasted, seed, Trait(seed, 24), out hitW);
                 }
+                // fb/firelook: a flame trooper turns to face what he is burning (his jet leaves along his facing: Horde.cs Flamer)
+                if (flaming && FlameMan(f, flameMen, full) && lastShot.TryGetValue(id, out var flShot) && flShot.point.HasValue)
+                {
+                    float tdx = HexMath.DxWrap(fx, flShot.point.Value.x, view.Period, view.Wrap != 0), tdz = flShot.point.Value.y - fz;
+                    if (tdx * tdx + tdz * tdz > 1e-6f) figureFacing = Mathf.Atan2(tdx, tdz);
+                }
                 // turned at an eased, limited rate; along his own path when free to (UnitRenderer.Infantry.cs)
                 figureFacing = SteerFigure(slot, f, seed, figureFacing, pose == PoseAuto && !fighting && stand < .5f && !(mortar && setup > .05f) && holeW < .5f,
                     pose == PoseKneel || pose == PoseDeploy, dt, time, ref gait);
@@ -1289,7 +1309,7 @@ namespace SE.Runtime.Military
                         figureFacing += PovBodyTurn;   // bodycam2: the mouse look turned his body past what his head turns
                         RecordFigurePov(slot, foot, figureFacing, facing, scale, gait, pose, shotAge);
                         // bodycam2: his arms and weapon at his own animation frame, the camera on his head (UnitRenderer.CloseSoldier.cs)
-                        var povTorso = ManTorso(torsoOf[slot], equipment, f, flaming);
+                        var povTorso = ManTorso(torsoOf[slot], equipment, f, flaming, full);
                         if (PovArmsFor(povTorso))
                         {
                             povArmsDraw = true;
@@ -1302,10 +1322,10 @@ namespace SE.Runtime.Military
                     else
                     {
                     if (stand < .5f) FigureContactShadow(foot, scale);   // not for a man down in a trench (UnitRenderer.ContactShadows.cs)
-                    AddFigure(ManTorso(torsoOf[slot], equipment, f, flaming), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
+                    AddFigure(ManTorso(torsoOf[slot], equipment, f, flaming, full), foot, figureFacing, scale, body, rigStride, Mathf.Max(spread[slot], stand * .6f),
                         rigPhase, shotAge, equipment, view, assisting, reloadCycle, seed, pose, poseTime, gait, slot * MaxFigures + f, hitAge, hitW);
                     }
-                    if (f < flameMen && wandSet.N < 3)
+                    if (FlameMan(f, flameMen, full) && wandSet.N < 3)
                     {
                         var wp = new float4(foot, figureFacing);
                         if (wandSet.N == 0) wandSet.A = wp; else if (wandSet.N == 1) wandSet.B = wp; else wandSet.C = wp;
@@ -1324,6 +1344,13 @@ namespace SE.Runtime.Military
                 {
                     AddSimpleFigure(model, foot, figureFacing + j * 0.1f, scale, SimpleFigureColor(body, figureTeam), gait);
                     SimpleKit(foot, figureFacing + j * 0.1f, scale, equipment, ManTorso(torsoOf[slot], equipment, f));   // UnitRenderer.UpgradeKit.cs
+                    // fb/firelook: further out the simple figures' jets leave the flame men too (not the squad's centre)
+                    if (f < flameMen && wandSet.N < 3)
+                    {
+                        var wp = new float4(foot, figureFacing + j * 0.1f);
+                        if (wandSet.N == 0) wandSet.A = wp; else if (wandSet.N == 1) wandSet.B = wp; else wandSet.C = wp;
+                        wandSet.N++;
+                    }
                 }
             }
             if (flameMen > 0 && wandSet.N > 0) { wandSet.At = time; wands[id] = wandSet; }
