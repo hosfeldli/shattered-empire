@@ -214,6 +214,8 @@ namespace SE.Runtime.Effects
             }
             int st = frontStep;
             int i0 = field.ColumnOf(ViewFocus.x) - FieldRes / 2 * st, jTop = field.RowOf(ViewFocus.z) + FieldRes / 2 * st;
+            // on whole steps, so a pan reads the same cells every time (every other cell, now the odd, now the even, moved the burn's edge)
+            i0 &= -st; jTop &= -st;
             field.FillWindow(frontPx, i0, jTop, FieldRes, FieldRes, st, markClock);
             long ts = EffectsRenderer.StripStats ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             SplatFlames(i0, jTop, st);

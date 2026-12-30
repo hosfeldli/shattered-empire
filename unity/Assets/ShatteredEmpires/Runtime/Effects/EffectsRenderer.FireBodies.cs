@@ -157,15 +157,18 @@ namespace SE.Runtime.Effects
         static void SubFlame(in FireBody b, int k, out float3 off, out float r, out float h, out float seed)
         {
             off = default; r = b.Radius; h = b.Height; seed = b.Seed;
-            if ((b.Kind == BodyGround || b.Kind == BodySmoulder) && b.Radius > b.Height * .8f)
+            float wide = Wide(b);
+            if (wide > 0f)
             {
                 // a wide low body (burning grass and litter, a smoulder bed): three narrower, taller tongues spread across it, so
                 // it reads as a ragged band of flames rather than one flat blob
-                int j = k - 1;
+                // (the middle one is the main flame, narrowing into it as the body lowers; the outer two grow in, DrawBodies)
+                int j = k == 0 ? 0 : k == 1 ? -1 : 1;
                 float a0 = b.Seed * 2.3f;
                 off = new float3(math.cos(a0), 0, math.sin(a0)) * (j * b.Radius * .62f);
                 h = math.max(b.Height * 1.5f, b.Radius * .9f) * (.75f + .5f * math.frac(b.Seed * (3.1f + j)));
                 r = b.Radius * .42f; seed = b.Seed + j * 13.1f;
+                if (k == 0) { h = math.lerp(b.Height, h, wide); r = math.lerp(b.Radius, r, wide); }
                 return;
             }
             if (k == 0) return;
@@ -189,11 +192,15 @@ namespace SE.Runtime.Effects
             seed = b.Seed + k * 13.1f;
         }
 
+        /// <summary>How far a ground flame or a smoulder is spread into its three tongues, 0..1: by degrees, as it sinks from
+        /// taller than wide to low and wide (switched at .8, a smoulder's own proportions, embers changed shape in one frame).</summary>
+        static float Wide(in FireBody b) => b.Kind == BodyGround || b.Kind == BodySmoulder ? math.smoothstep(.6f, .8f, b.Radius / math.max(b.Height, 1e-3f)) : 0f;
+
         /// <summary>How many flames a body is drawn as (at most; <see cref="DrawBodies"/> draws fewer far from the view).</summary>
         static int SubFlames(in FireBody b)
         {
             if (b.Kind == BodySheet || b.Kind == BodyFront) return 1;
-            if ((b.Kind == BodyGround || b.Kind == BodySmoulder) && b.Radius > b.Height * .8f) return 3;
+            if (Wide(b) > 0f) return 3;
             if (PerfFlags.OffFireShape) return b.Kind == BodyCrown || b.Kind == BodySeat && b.Radius > .12f ? 2 : 1;
             // a burning crown: one large body and three edge flames; a building's seat and a hull: two or three
             return b.Kind == BodyCrown ? 4 : b.Kind == BodySeat ? (b.Radius > .1f ? 4 : 3) : b.Kind == BodyHull ? 3 : 1;
@@ -365,6 +372,7 @@ namespace SE.Runtime.Effects
                 float reach = ViewDistance + .5f * math.sqrt(cx * cx + cz * cz);
                 int subs = math.min(SubFlames(b), reach < 8f ? 5 : reach < 22f ? 3 : 1);
                 float midW = 1f - math.smoothstep(18f, 22f, reach), nearW = 1f - math.smoothstep(6f, 8f, reach);
+                if (b.Kind == BodyGround || b.Kind == BodySmoulder) midW *= Wide(b);   // its outer tongues grow in as it widens
                 // fb/buildingfire anti-flash (end)
                 for (int k = 0; k < subs; k++)
                 {
