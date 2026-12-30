@@ -3,7 +3,7 @@
 // facilities on fire:
 //   * 'cycle': burns through every damage band (100 % down to 4 % over 96 s, then back to 100 %: the stages video);
 //   * 'held': three facilities held at 70 %, 45 % and 20 % (bands 1, 2, 3) while they burn, for the stills;
-//   * 'doomed': held at 15 % until `doomAfter` seconds, then left to the fire, which brings it down (the collapse); the
+//   * 'doomed': held at 14.5 % until `doomAfter` seconds, then brought down over 14 s and felled (the collapse); the
 //     rework: `doomGap` seconds after it falls a new one is raised on its plot, burning, held, and doomed again, so the
 //     captures can film a collapse by day and another by night whenever they get there;
 // and out on open ground three of your vehicles held still: a tank at 55 % (the smoulder), a tank and an armoured car at
@@ -17,6 +17,7 @@ import { addFacility, openSlots } from './actionBases.js';
 import { addWreck } from './battlefield.js';
 import { addDevTask, stageTurrets } from './devFeedbackScenario.js';
 import { stopUnit } from './actionOrders.js';
+import { damageBuilding } from './military.js';
 
 export function stageBuildingFire(game) {
   const staged = stageTurrets(game, 'fbbldfire');
@@ -44,11 +45,12 @@ export function stageBuildingFire(game) {
   take('band1', .7);
   take('band2', .45);
   take('band3', .2);
-  // held at 15 %, then brought down over 14 s (left to the fire alone it sometimes stood for minutes) and let fall
-  const doomRamp = (from) => (t) => t < from ? .15 : t < from + 14 ? Math.max(.005, .15 - (t - from) * (.145 / 14)) : null;
+  // held at 14.5 %, then brought down over 14 s and felled (rework10: let go at .5 % the base's repair brought it back to
+  // full health, so it never fell, and the collapse clips filmed nothing)
+  const doomRamp = (from) => (t) => t < from ? .145 : t < from + 14 ? Math.max(.005, .145 - (t - from) * (.14 / 14)) : 'fall';
   take('doomed', doomRamp(doomAfter));
-  // the next collapse: raised doomGap after the last fell, held at 15 % for doomHold, then brought down the same way
-  const doomGap = 90, doomHold = 25, doomType = roles.doomed?.type || 'barracks';
+  // the next collapse: raised doomGap after the last fell, held at 14.5 % for doomHold, then brought down the same way
+  const doomGap = 60, doomHold = 20, doomType = roles.doomed?.type || 'barracks';
   let doomId = roles.doomed?.id ?? null, doomAt = doomAfter, fellAt = null;
   // open dry ground about five units out from the headquarters for the vehicles
   const dry = (p) => { const t = tileAt(p.x, p.z); return t >= 0 && !isWater(w.terr[t]) && !w.river[t] && !w.lake?.[t] && w.terr[t] !== T.FOREST && !game.buildingAtTile?.(t); };
@@ -95,6 +97,7 @@ export function stageBuildingFire(game) {
       if (!b) continue;
       const f = typeof frac === 'function' ? frac(t) : frac;
       if (f === null) continue;
+      if (f === 'fall') { hold.set(id, null); damageBuilding(game, b, b.hp + 1, null, 'fire'); continue; }
       b.hp = b.maxHp * f; b.fire = Math.max(b.fire, 100);
     }
     for (const [u, frac] of keep) if (game.units.get(u.id) === u) { u.hp = u.maxHp * frac; u.attack = null; }
@@ -107,7 +110,7 @@ export function stageBuildingFire(game) {
         const nb = addFacility(game, me, home, doomType, tile, { instant: true });
         hold.delete(doomId);
         doomId = nb.id; doomAt = t + doomHold; fellAt = null;
-        nb.fire = 1e5; nb.hp = nb.maxHp * .15;
+        nb.fire = 1e5; nb.hp = nb.maxHp * .145;
         hold.set(nb.id, doomRamp(doomAt));
       }
     }
