@@ -52,7 +52,7 @@ namespace SE.Runtime.Effects
         static readonly int StripLookId = Shader.PropertyToID("_SE_StripLook");
         readonly StripGpu[] stripGpu = new StripGpu[MaxStrips];
         int stripCount;
-        float3 stripCam, stripFwd;   // the camera (Unity world): how end-on each strip is seen, the draw order
+        float3 stripCam, stripFwd, stripRight, stripUp;   // the camera (Unity world): how end-on each strip is seen, the draw order
         const float PieceW = .3f;   // an end-on strip's pieces: each this share of the strip's length and of the bake's frame
         GraphicsBuffer stripBuffer;
         Material stripMaterial;
@@ -98,6 +98,8 @@ namespace SE.Runtime.Effects
             var cam = Camera.main;
             stripCam = cam != null ? (float3)cam.transform.position : float3.zero;
             stripFwd = cam != null ? (float3)cam.transform.forward : new float3(0, 0, 1);
+            stripRight = cam != null ? (float3)cam.transform.right : new float3(1, 0, 0);
+            stripUp = cam != null ? (float3)cam.transform.up : new float3(0, 1, 0);
             float mix = 1f - math.smoothstep(5.5f, 7.5f, ViewDistance);
             if (mix < .002f) mix = 0f; else if (mix > .998f) mix = 1f;
             Shader.SetGlobalFloat(FrontStripMixId, mix);
@@ -136,8 +138,8 @@ namespace SE.Runtime.Effects
         }
 
         /// <summary>A front body's strip, once a frame (AdvanceBodies), on or off screen (2026-12-30, the user saw flames flash,
-        /// jump and clip): its root and its two ends (map) glide toward this frame's targets (at most .6 unit/s, easing over
-        /// ~.3 s), its card height over ~.3 s and its tempo over ~1 s, so a walked end that snaps, a marker that steps or goes off
+        /// jump and clip): its root and its two ends (map) glide toward this frame's targets (the root at most .6 unit/s, easing
+        /// over ~.3 s, the ends .25 over ~.6 s), its card height over ~.3 s and its tempo over ~1 s, so a walked end that snaps, a marker that steps or goes off
         /// the line never jumps the strip; each end goes to the target nearer it (when the line's direction turns over, its
         /// ends never pass through each other, so its flames neither shrink to nothing nor mirror); and its frame PHASE is
         /// integrated here (dt x frames a second), never time x a rate that changes (which played the bake at -240..+290 frames
@@ -154,7 +156,10 @@ namespace SE.Runtime.Effects
             }
             if (dt <= 0f) return;
             if (math.length(MapDelta(b.GA, tb)) + math.length(MapDelta(b.GB, ta)) < math.length(MapDelta(b.GA, ta)) + math.length(MapDelta(b.GB, tb))) { var sw = ta; ta = tb; tb = sw; }
-            b.GR = Glide(b.GR, b.Pos, dt); b.GA = Glide(b.GA, ta, dt); b.GB = Glide(b.GB, tb, dt);
+            // the ends slower than the root: an end whose walk along the line turned back (a bay closing) drew its strip in within
+            // a third of a second, squeezing its flames sideways
+            float tau = b.Quick ? .3f : .6f, most = b.Quick ? .6f : .25f;
+            b.GR = Glide(b.GR, b.Pos, dt, .3f, .6f); b.GA = Glide(b.GA, ta, dt, tau, most); b.GB = Glide(b.GB, tb, dt, tau, most);
             b.CardH += math.clamp((cardH - b.CardH) * (1f - math.exp(-dt / .3f)), -.6f * dt, .6f * dt);
             // a front catching, or dying where nothing is left to burn, takes about a second: from its heat alone (.02 to .3) a new
             // strip stood at full height within ten frames, a flash beside a line that had been dark
@@ -172,13 +177,14 @@ namespace SE.Runtime.Effects
             return d;
         }
 
-        float3 Glide(float3 cur, float3 tgt, float dt)
+        /// <summary>A point eased toward its target over tau seconds, at most <paramref name="most"/> units a second.</summary>
+        float3 Glide(float3 cur, float3 tgt, float dt, float tau, float most)
         {
             float3 d = MapDelta(cur, tgt);
             // further than this is another flame (a body is keyed by its flame, so not expected), not a slide across the ground
             if (math.lengthsq(d) > 2.5f * 2.5f) return tgt;
-            d *= 1f - math.exp(-dt / .3f);
-            float l = math.length(d), cap = .6f * dt;
+            d *= 1f - math.exp(-dt / tau);
+            float l = math.length(d), cap = most * dt;
             return cur + (l > cap ? d * (cap / l) : d);
         }
 
@@ -193,11 +199,16 @@ namespace SE.Runtime.Effects
             float cardH = b.Quick ? b.CardH : b.CardH * (.4f + .6f * b.Vis), fps = b.Fps;   // it rises from the ground as it catches, and sinks as it dies
             float len = math.max(math.length(c.xz - a.xz), .05f);
             float fade = b.Quick ? b.Vis : math.smoothstep(0f, 1f, b.Vis);   // checkpoint 2b: a dying front fades, it does not pop
-            // how end-on the strip is seen (its line against the horizontal view at its middle): the whole strip as it lies fades
-            // out as three pieces standing on the line fade in
-            float2 ah = c.xz - a.xz, vh = math.normalizesafe(stripCam.xz - rt.xz, new float2(0f, 1f));
+            // how end-on the strip is seen (how steeply its two halves climb the screen, so a slope counts, and a strip bent into
+            // the view, whose tongues smeared into one diagonal streak): the whole strip as it lies fades out as three pieces
+            // standing on the line fade in
+            float2 vh = math.normalizesafe(stripCam.xz - rt.xz, new float2(0f, 1f));
+            float3 e0 = rt - a, e1 = c - rt;
+            float ux = math.abs(math.dot(e0, stripUp)) + math.abs(math.dot(e1, stripUp));
+            float sl = math.length(new float2(math.dot(e0, stripRight), math.dot(e0, stripUp))) + math.length(new float2(math.dot(e1, stripRight), math.dot(e1, stripUp)));
+            float steep = sl > 1e-4f ? ux / sl : 0f;   // the sine of its angle on the screen
             // (eased over ~.3 s: a short strip whose ends turned, or a line turning end-on, crossfaded to its pieces in a frame)
-            b.K += (math.smoothstep(.5f, .85f, math.abs(math.dot(ah / len, vh))) - b.K) * (1f - math.exp(-stripDt / .3f));
+            b.K += (math.smoothstep(.42f, .74f, steep) - b.K) * (1f - math.exp(-stripDt / .3f));
             float k = b.K;
             if (k < .98f)
             {

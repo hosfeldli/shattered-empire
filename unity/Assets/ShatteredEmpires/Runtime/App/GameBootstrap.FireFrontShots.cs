@@ -65,22 +65,42 @@ namespace SE.Runtime.App
                 const int W = 1920, HH = 1080;
                 var v = view(0f); cam(at, v.d, v.yaw, -1f); yield return settle(3f);
                 var csv = new System.Text.StringBuilder("frame,dt,server\n");
+                // 30 frames a second in real time: paced by the frame cap, read back without waiting for the GPU
+                int sync0 = QualitySettings.vSyncCount, rate0 = Application.targetFrameRate;
+                QualitySettings.vSyncCount = 0; Application.targetFrameRate = 30;
+                int msaa = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline is UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset urp ? Mathf.Max(1, urp.msaaSampleCount) : 1;
+                var target = new RenderTexture(W, HH, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = msaa };
+                var pool = new System.Collections.Concurrent.ConcurrentBag<byte[]>();
+                for (int w = 0; w < 10; w++) yield return null;
                 float t0 = Time.realtimeSinceStartup; int k = 0, open = 0;
                 while (Time.realtimeSinceStartup - t0 < seconds)
                 {
                     v = view((Time.realtimeSinceStartup - t0) / seconds); cam(at, v.d, v.yaw, -1f);
                     yield return null;
-                    var px = RenderShot(W, HH);
+                    var done = RenderTexture.GetTemporary(W, HH, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 1);
+                    float aspect = rts.Cam.aspect; rts.Cam.aspect = W / (float)HH;
+                    UnityEngine.Rendering.RenderPipeline.SubmitRenderRequest(rts.Cam, new UnityEngine.Rendering.RenderPipeline.StandardRequest { destination = target });
+                    rts.Cam.aspect = aspect;
+                    Graphics.Blit(target, done);
                     string path = Path.Combine(cd, $"f_{k:000}.jpg");
                     csv.Append(k).Append(',').Append(Time.unscaledDeltaTime.ToString("0.0000")).Append(',').Append(session.ServerTime.ToString("0.000")).Append('\n');
                     System.Threading.Interlocked.Increment(ref open);
-                    System.Threading.Tasks.Task.Run(() => { try { File.WriteAllBytes(path, ImageConversion.EncodeArrayToJPG(px, UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB, W, HH, 0, 92)); } catch (Exception e) { Debug.Log("FB-SHOTS clip frame: " + e.Message); } finally { System.Threading.Interlocked.Decrement(ref open); } });
+                    UnityEngine.Rendering.AsyncGPUReadback.Request(done, 0, TextureFormat.RGBA32, req =>
+                    {
+                        RenderTexture.ReleaseTemporary(done);
+                        if (req.hasError) { Debug.Log("FB-SHOTS clip frame: no readback"); System.Threading.Interlocked.Decrement(ref open); return; }
+                        var data = req.GetData<byte>(); if (!pool.TryTake(out var px)) px = new byte[W * HH * 4];
+                        Unity.Collections.NativeArray<byte>.Copy(data, px, px.Length);
+                        System.Threading.Tasks.Task.Run(() => { try { File.WriteAllBytes(path, ImageConversion.EncodeArrayToJPG(px, UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB, W, HH, 0, 92)); } catch (Exception e) { Debug.Log("FB-SHOTS clip frame: " + e.Message); } finally { pool.Add(px); System.Threading.Interlocked.Decrement(ref open); } });
+                    });
                     k++;
                     if (open > 60) break;   // the encoders fell behind: never fill the memory with frames
                 }
                 float took = Time.realtimeSinceStartup - t0;
+                QualitySettings.vSyncCount = sync0; Application.targetFrameRate = rate0;
                 File.WriteAllText(Path.Combine(cd, "times.csv"), csv.ToString());
                 while (open > 0) yield return null;
+                target.Release(); Destroy(target);
                 Debug.Log($"FB-SHOTS firelate clip {name}: {k} frames in {took:0.00} s ({k / took:0.0} a second), match time {session.ServerTime:0}");
             }
             IEnumerator Stills(string tod)
