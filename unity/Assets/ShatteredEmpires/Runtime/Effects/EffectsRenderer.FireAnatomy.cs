@@ -11,9 +11,10 @@ namespace SE.Runtime.Effects
     ///     splash line, a pool's downwind edge); normal: the way it faces, width: its length along the line;
     ///   * a flamelet (<see cref="ElFlamelet"/>): one flame of a low field (a roof breach, burning rubble, a napalm pool).
     /// The placement code never knows what draws an element: everything goes through <see cref="PutFlame"/>. Today every element
-    /// is a persistent FireBody (firelook's KeepFlame) and a sheet is one to three bodies along its line, rooted on it;
-    /// when firelook's KeepSheet lands a sheet becomes that one call, and if the A/B goes to baked elements tongues and flamelets
-    /// switch here, with nothing in the building, vehicle or ground code changing. Each element's tempo follows its own drawn
+    /// is a persistent FireBody: a tongue or flamelet firelook's KeepFlame, a sheet firelook's KeepSheet (a flame stuck to the
+    /// wall, leaning out at the top; one to three segments along a longer line, their heights uneven), or with -perf-off
+    /// firesheet one to three plain bodies along its line. If the A/B goes to baked elements, tongues and flamelets switch
+    /// here, with nothing in the building, vehicle or ground code changing. Each element's tempo follows its own drawn
     /// width (the shader's puffing law), so the spread of widths below gives neighbouring elements their own rates.
     /// Distance budget (<see cref="FireLod"/>): near up to 5 sub-flames a fire, mid 3, far 1 plus its sheet.
     /// </summary>
@@ -28,9 +29,23 @@ namespace SE.Runtime.Effects
         void PutFlame(int key, int shape, int fuel, float3 mapRoot, float3 normal, float width, float height, float level)
         {
             if (level <= .01f || height <= .005f) return;
+            if (shape == ElSheet && SheetsOn)
+            {
+                // segments about .3 long (a window is one), overlapping a little, each its own height and heat so the top is
+                // ragged and neighbours puff at their own rates (a sheet's rate follows its width)
+                var tg = math.normalizesafe(new float3(normal.z, 0, -normal.x), new float3(1, 0, 0));
+                int ns = math.clamp((int)math.round(width / .3f), 1, 3);
+                for (int j = 0; j < ns; j++)
+                {
+                    float hj = Hash01(key, 40 + j), along = ns == 1 ? 0f : ((j + .5f) / ns - .5f) * width;
+                    float wj = width / ns * (ns == 1 ? 1f : 1.08f) * (.92f + .16f * Hash01(key, 60 + j));
+                    KeepSheet(key + j, mapRoot + tg * along, normal, wj, height * (ns == 1 ? 1f : .8f + .4f * hj), level * (.85f + .15f * hj));
+                }
+                return;
+            }
             if (shape == ElSheet)
             {
-                // (until KeepSheet: one body across a window, two or three side by side along a longer line, hugging it, their
+                // (-perf-off firesheet: one body across a window, two or three side by side along a longer line, hugging it, their
                 // heights uneven so the top is ragged, never a row of equal columns. As wide as the line: the body's puff rate
                 // follows its width (firelook's 1.5 / sqrt(D)), so a window flame keeps the window's ~1.2 Hz instead of the
                 // ~2 Hz of a narrow strip)
