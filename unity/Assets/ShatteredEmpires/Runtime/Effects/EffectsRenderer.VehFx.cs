@@ -128,24 +128,26 @@ namespace SE.Runtime.Effects
                     switch (slot)
                     {
                         case 0: p = point + f * (.38f * len) + new float3(0, deck * .85f, 0); r = .04f + .018f * k; h = .18f + .22f * k; break;                        // engine grille
-                        case 1: p = point + f * (.05f * len) + sd * (.46f * wid) + new float3(0, deck * .8f, 0); r = .022f + .008f * k; h = .12f + .12f * k; break;   // a cabin window
-                        case 2: p = point + f * (.05f * len) - sd * (.46f * wid) + new float3(0, deck * .8f, 0); r = .022f + .008f * k; h = .11f + .12f * k; break;   // the other
-                        default: p = point + f * ((seed < .5f ? .3f : -.3f) * len) + sd * ((seed < .3f || seed > .8f ? .5f : -.5f) * wid) + new float3(0, .025f, 0); r = .02f; h = .07f + .06f * k; break;   // a tyre in its arch
+                        case 1: p = point + f * (.05f * len) + sd * (.3f * wid) + new float3(0, deck * .85f, 0); r = .022f + .008f * k; h = .12f + .12f * k; break;   // a cabin window
+                        case 2: p = point + f * (.05f * len) - sd * (.3f * wid) + new float3(0, deck * .85f, 0); r = .022f + .008f * k; h = .11f + .12f * k; break;   // the other
+                        default: p = point + f * ((seed < .5f ? .3f : -.3f) * len) + sd * ((seed < .3f || seed > .8f ? .42f : -.42f) * wid) + new float3(0, .025f, 0); r = .02f; h = .07f + .06f * k; break;   // a tyre in its arch
                     }
                 }
                 float sw = Swell(j);
                 h *= (.8f + .4f * Hash01(sk, 10 + j)) * (.85f + .3f * sw) * (.45f + .55f * grow);
                 float lv = (.45f + .45f * k) * (.6f + .4f * sw) * (.5f + .5f * grow);
-                PutFlame(key + j, shape, BodyHull, p, sd, r * 2f * (.9f + .2f * Hash01(sk, 20 + j)), h, lv);
+                PutFlame(key + j, shape, BodyHull, p, sd, r * 1.6f * (.9f + .2f * Hash01(sk, 20 + j)), h, lv);   // (2r: with its edge flames the fire stood wider than the hull, off its sides)
                 if (h > bigH) { bigH = h; bigTop = p + new float3(0, h * .85f, 0); }
-                if (j == 0 && VolumesOn && k > .3f && lod == 0) RequestFireVolume(key ^ 7, p - new float3(0, .01f, 0), r, h * .8f, .4f + .4f * k);
+                // (no raymarched volume over the grille as well: its box cut the tongue with a straight side, and it doubled it)
             }
-            // the black column off the biggest tongue: oily, thin near the ground so the units round it stay readable
+            // the black column off the biggest tongue: oily, thin near the ground so the units round it stay readable, billowing
+            // out as it climbs and leaning off downwind (lit warm only low down: lit all its life, a thin column read as an
+            // orange beam standing over the wreck)
             if (bigH > 0f && R() < .5f)
             {
-                float g = .07f + R() * .04f;
-                FireSmoke6(bigTop, Wind * .12f + new float3((R() - .5f) * .02f, .16f + R() * .06f, (R() - .5f) * .02f), .03f + .02f * k, .14f + .08f * k, 3.4f + R() * 1.2f,
-                    new float3(g, g * .96f, g * .92f), new float3(.3f, .29f, .28f), .4f + .15f * k, .5f, .05f, .5f, ground);
+                float g = .06f + R() * .04f;
+                FireSmoke6(bigTop, Wind * .16f + new float3((R() - .5f) * .05f, .15f + R() * .07f, (R() - .5f) * .05f), .035f + .02f * k, .26f + .14f * k + R() * .08f, 3.8f + R() * 1.6f,
+                    new float3(g, g * .96f, g * .92f), new float3(.27f, .26f, .25f), .42f + .15f * k, .45f, .05f, .12f, ground);
             }
             if (R() < .45f) FlameSpot(new float3(point.x, ground, point.z), .16f + .08f * k, .6f);
             if (bigH > 0f) BuildingLight(key ^ 0x2A5, bigTop - new float3(0, bigH * .5f, 0), .45f + .4f * k, .6f);   // the hull and the ground round it lit (BurnSurface.cs)

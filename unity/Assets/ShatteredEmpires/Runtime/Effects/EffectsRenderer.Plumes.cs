@@ -99,24 +99,30 @@ namespace SE.Runtime.Effects
         /// A burning wreck the server keeps (persistent: the fire loop calls it while the hull burns): a bigger fire, fuel
         /// burning on the ground round it, and its oily column (unless the kill's own emitter is still pouring one).
         /// </summary>
-        public void WreckBurn(float3 p, float seed)
+        public void WreckBurn(float3 p, float seed, float yaw = float.NaN, string type = null)
         {
             if (PerfFlags.OffPlumes) { Fire(p, .15f); return; }
             // fb/firelook: the hull burns as one persistent smooth flame from its hatches and deck (FireBodies.cs)
-            if (BodiesOn && !PerfFlags.OffVehFire2) HullFire(0x20000000 ^ ((int)(seed * 1e6f) << 2), new float3(p.x, GroundOr(p), p.z), float.NaN, null, .8f);   // fb/buildingfire: from its deck and hatches (VehFx.cs)
+            // fb/buildingfire: from its own deck and hatches by its heading and type (VehFx.cs); a guessed heading put the
+            // flames beside the hull, hanging over the ground
+            if (BodiesOn && !PerfFlags.OffVehFire2) HullFire(0x20000000 ^ ((int)(seed * 1e6f) << 2), new float3(p.x, GroundOr(p), p.z), yaw, type, .8f);
             else if (BodiesOn) { KeepFlame(0x20000000 ^ (int)(seed * 1e6f), BodyHull, p - new float3(0, .01f, 0), .05f, .15f, .6f); if (R() < .3f) Fire(p, .12f); }
             else Fire(p, .19f);
-            // spilt fuel burning on the ground beside the hull (two fixed patches per wreck): fb/buildingfire rework, two low
-            // lasting flamelets (their roots in the ground) instead of short flames flickering in and out
+            // spilt fuel burning on the ground beside the hull: fb/buildingfire rework, one low lasting flamelet (its root in the
+            // ground) against the hull's side by its rear, only where the heading is known (round a guessed one it stood off
+            // in the air beside the wreck)
             if (BodiesOn && !PerfFlags.OffVehFire2)
             {
-                int wk = 0x20000000 ^ ((int)(seed * 1e6f) << 2);
-                for (int s2 = 0; s2 < 2; s2++)
+                if (!float.IsNaN(yaw) && seed > .35f)
                 {
-                    float a = seed * 6.283f + s2 * 2.4f, d = .1f + seed * .06f;
-                    var g = new float3(p.x + math.cos(a) * d, 0, p.z + math.sin(a) * d);
-                    g.y = GroundOr(g) - .01f;
-                    PutFlame(0x24000000 ^ (wk + s2), ElFlamelet, BodyGround, g, new float3(0, 1, 0), .05f + .02f * s2, .07f + .03f * Surge(wk, 70 + s2), .55f + .25f * Surge(wk, 80 + s2));
+                    int wk = 0x20000000 ^ ((int)(seed * 1e6f) << 2);
+                    bool tracked = type == null || type.Contains("tank") || type.Contains("ifv") || type.Contains("apc") || type.Contains("artillery") || type.Contains("spg");
+                    float len = tracked ? .26f : .2f, wid = tracked ? .13f : .1f;
+                    var f = new float3(math.sin(yaw), 0, math.cos(yaw));
+                    var sd = new float3(f.z, 0, -f.x);
+                    var g = new float3(p.x, 0, p.z) - f * (len * (.2f + .2f * seed)) + sd * ((seed > .67f ? 1f : -1f) * wid * .62f);
+                    g.y = GroundOr(g) - .015f;
+                    PutFlame(0x24000000 ^ wk, ElFlamelet, BodyGround, g, new float3(0, 1, 0), .06f, .05f + .025f * Surge(wk, 70), .5f + .2f * Surge(wk, 80));
                 }
             }
             else if (R() < .45f)

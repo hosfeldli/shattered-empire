@@ -1674,7 +1674,11 @@ namespace SE.Runtime.App
                         fx.Smoke(sp, atmosphere.WindMap, s.Steam, s.Size);
                     }
                 }
-                foreach (var p in warzone.BurningWrecks) if (Near(p, reach)) fx.WreckBurn(p, math.frac(p.x * 13.17f + p.z * 7.71f));   // fb/battlefx: fuel fires and an oily column (Plumes.cs)
+                for (int wi = 0; wi < warzone.BurningWrecks.Count; wi++)   // fb/battlefx: fuel fires and an oily column (Plumes.cs); fb/buildingfire: from its own heading and type
+                {
+                    var p = warzone.BurningWrecks[wi];
+                    if (Near(p, reach)) fx.WreckBurn(p, math.frac(p.x * 13.17f + p.z * 7.71f), wi < warzone.BurningWreckYaws.Count ? warzone.BurningWreckYaws[wi] : float.NaN, wi < warzone.BurningWreckTypes.Count ? warzone.BurningWreckTypes[wi] : null);
+                }
                 // fb/rubble: burnt-out wrecks smoulder a while (a thin grey thread), and fresh rubble drifts dust as it settles
                 foreach (var p in warzone.SmoulderingWrecks) if (UnityEngine.Random.value < .35f && Near(p, Mathf.Min(reach, 50f))) { if (SE.Runtime.PerfFlags.OffPlumes) fx.Smoke(p, atmosphere.WindMap, false, .16f); else fx.Plume(p, .16f, EffectsRenderer.PlumeThread); }
                 // fb/battlefx: fresh ruins smoke and drift masonry dust for their first four minutes (WarzoneRenderer.Rubble.cs SmokingRubble)
