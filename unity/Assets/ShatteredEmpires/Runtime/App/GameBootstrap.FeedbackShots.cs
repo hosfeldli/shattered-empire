@@ -1196,6 +1196,7 @@ namespace SE.Runtime.App
             if (only.Contains(",grassfull,")) yield return GrassFullShots(Cam, Shot, Settle);   // fb/grassfix: views full of grass (GameBootstrap.GrassShots.cs)
             if (only.Contains(",treepass,")) yield return TreePassShots(Cam, Shot, Settle);   // fb/treepass: today's oak and bush beside the new ones (GameBootstrap.TreePassShots.cs)
             if (only.Contains(",treeseason,")) yield return TreeSeasonShots(Cam, Shot, Settle);   // fb/treepass: a real wood through the seasons
+            if (only.Contains(",treefire,")) yield return TreeFireShots(Cam, Shot, Settle);   // fb/treepass: the crowns as a forest fire passes (the default staging)
             if (only.Contains(",grassgpu,")) yield return GrassShots(dir, Cam, Shot, Settle);   // fb/grassgpu (GameBootstrap.GrassShots.cs), any staging
             if (only.Contains(",wrecks,")) yield return WreckShots(Cam, Shot, Settle);   // fb/wrecks (GameBootstrap.WreckShots.cs), the 'fbveh' staging
             if (Want("walls"))

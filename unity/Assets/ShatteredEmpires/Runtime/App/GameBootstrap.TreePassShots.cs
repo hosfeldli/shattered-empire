@@ -95,14 +95,34 @@ namespace SE.Runtime.App
                         var fp = new Vector3((float)fe["x"], 0, (float)fe["z"]); var op = new Vector3((float)fe["ox"], 0, (float)fe["oz"]);
                         float into = Mathf.Atan2(g.DxWrap(op.x, fp.x), op.z - fp.z) * Mathf.Rad2Deg;
                         units.Selected.Clear(); foreach (var id in us) units.Selected.Add((int)id);
-                        cam(Vector3.Lerp(fp, op, .1f), 4f, into + 180f, 34f); yield return settle(2.5f);
-                        yield return shot("ts_cutout");
+                        for (int k = 0; k < 6; k++)
+                        {
+                            // from the wood's side: some of these look at the squad through broadleaf crowns
+                            cam(Vector3.Lerp(fp, op, .1f), 3.2f, into + 30f + k * 60f, 34f); yield return settle(2f);
+                            yield return shot("ts_cutout" + k);
+                        }
                         units.Selected.Clear();
                     }
                 }
             }
             terrain.SetMapStyle(keepSeason, keepHeight, keepLook);
             atmosphere.Biome = keepLook; atmosphere.Season = keepSeason; atmosphere.GameplayMood();
+            rts.PitchOverride = -1f;
+        }
+
+        /// <summary>--only=treefire on the default staging: one burning wood, close and at combat zoom, as the front reaches its trees, torches crowns, chars them and burns out.</summary>
+        IEnumerator TreeFireShots(Action<Vector3, float, float, float> cam, Func<string, IEnumerator> shot, Func<float, IEnumerator> settle)
+        {
+            if (!(fbStage?["fire"] is Newtonsoft.Json.Linq.JObject f)) { Debug.Log("FB-SHOTS treefire: no fire staged"); yield break; }
+            var at = new Vector3((float)f["x"], 0, (float)f["z"]);
+            float t0 = Time.realtimeSinceStartup;
+            for (int k = 0; k < 6; k++)
+            {
+                cam(at, 1.8f, 20f, 26f); yield return settle(1.5f); yield return shot("tf_close_" + k);
+                cam(at, 5.5f, 20f, -1f); yield return settle(1.5f); yield return shot("tf_combat_" + k);
+                Debug.Log($"FB-SHOTS treefire {k}: {Time.realtimeSinceStartup - t0:0} s");
+                yield return settle(17f);
+            }
             rts.PitchOverride = -1f;
         }
 

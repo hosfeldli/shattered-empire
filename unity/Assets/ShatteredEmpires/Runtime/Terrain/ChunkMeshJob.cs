@@ -657,7 +657,7 @@ namespace SE.Runtime.Landscape
             float pick = Hash(i * 43 + t, Seed + 14), h = Hash(i * 83 + t, Seed + 26);
             float3 c = species == 2 ? (pick < .45f ? new float3(.60f, .40f, .17f) : pick < .80f ? new float3(.66f, .49f, .19f) : new float3(.55f, .30f, .15f))
                 : species == 3 || Look == BiomeLook.Boreal ? (pick < .75f ? new float3(.78f, .64f, .20f) : new float3(.68f, .60f, .24f))
-                : pick < .36f + tone * .2f ? new float3(.76f, .58f, .18f) : pick < .72f + tone * .1f ? new float3(.76f, .42f, .14f) : new float3(.62f, .21f, .12f);
+                : pick < .36f + tone * .2f ? new float3(.76f, .58f, .18f) : pick < .72f + tone * .1f ? new float3(.76f, .42f, .14f) : new float3(.64f, .27f, .14f);
             return h > .90f ? math.lerp(green, c, .25f) : math.lerp(green, c, .72f + h * .22f);
         }
 
@@ -723,7 +723,7 @@ namespace SE.Runtime.Landscape
                     // Autumn: hazel gold, bramble russet, spindle and dogwood crimson, some still green
                     float w = 0f, pick = Hash(i * 89 + t, Seed + 82);
                     if (Season == 2) { if (h < .52f) w = -1f; c = h < .52f ? new float3(.42f, .36f, .30f) : h < .84f ? new float3(.27f + g * .04f, .35f + g * .04f, .25f) : new float3(.46f, .36f, .24f); }
-                    else if (h < (Season == 1 ? .82f : .5f)) c = math.lerp(c, pick < .42f ? new float3(.68f, .55f, .20f) : pick < .78f ? new float3(.64f, .40f, .17f) : new float3(.58f, .22f, .15f), .60f + g * .30f);
+                    else if (h < (Season == 1 ? .82f : .5f)) c = math.lerp(c, pick < .42f ? new float3(.68f, .55f, .20f) : pick < .78f ? new float3(.64f, .40f, .17f) : new float3(.55f, .27f, .17f), .60f + g * .30f);
                     if (dense) c *= .8f;
                     return WithSnow(new float4(c, w));
                 }

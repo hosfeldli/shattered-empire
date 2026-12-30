@@ -128,7 +128,7 @@ Shader "SE/Foliage"
         bool SE_SpraySet(float set) { return set < .5 || set > 1.5; }   // the impostor sets baked from F4 models (TreeImpostors: every one but the fir)
         // a bare tree's or bush's cards show the winter twigs of their branchlet (build_trees4.py TWIGS: cell 0, the birch's cell 1)
         float2 SE_TwigUV(float2 uv) { return float2(uv.x > .25 && uv.y < .75 ? .15625 : 0.0, .34375) + frac(uv * 4.0) * .15625; }
-        half3 SE_TwigColor(float2 twigUV) { return twigUV.x > .15625 ? half3(.45h, .37h, .34h) : half3(.52h, .45h, .37h); }   // sRGB
+        half3 SE_TwigColor(float2 twigUV) { return twigUV.x > .15625 ? half3(.39h, .345h, .335h) : half3(.435h, .405h, .37h); }   // sRGB
         // woods lie darker than the meadow they stand in, the more so from afar, where the gaps between the leaves are no longer drawn
         half SE_SprayTone(float3 positionWS, half ao)
         {
@@ -180,7 +180,7 @@ Shader "SE/Foliage"
         {
             float3 q = positionWS * 23.0;
             half lump = (half)(sin(q.x + sin(q.z * 1.3) * 1.7) * sin(q.z * .9 + q.y * 1.4) * .5 + .5);
-            half k = smoothstep(.22h, .72h, up * .80h + (ao - .5h) * .45h + (lump - .5h) * .30h + (paint - .6h) * .30h) * amount;
+            half k = smoothstep(.36h, .80h, up * .85h + (ao - .5h) * .40h + (lump - .5h) * .16h + (paint - .6h) * .16h) * amount;
             return lerp(albedo, lerp(half3(.60h, .66h, .75h), half3(.82h, .85h, .89h), saturate(up * .6h + lump * .5h)), k * .92h);
         }
         // ---------------------------------------------------------------- end fb/treepass
@@ -734,7 +734,7 @@ Shader "SE/Foliage"
                                 half fleck = step(.82h, (half)SE_NHash(bq.xz * 1.31 + bq.y * 7.7)) * dotK * smoothstep(.45h, .75h, ao2);
                                 fleck = lerp(fleck, .10h * smoothstep(.45h, .75h, ao2), far);
                                 half3 bloom = variant < .3h ? half3(.84h, .82h, .76h) : variant < .5h ? half3(.92h, .76h, .16h) : half3(.80h, .46h, .66h);
-                                detail = lerp(detail, bloom / max(albedo, .03h), fleck * .80h);
+                                detail = lerp(detail, bloom / max(albedo, .03h), fleck * (spray ? .55h : .80h));
                             }
                         }
                         half warmT = saturate((i.color.r - i.color.g * 1.05h) * 6.0h);
@@ -914,6 +914,7 @@ Shader "SE/Foliage"
                 o.rootS = 0;
                 if ((uint)v.surface.x == 16u || SE_FadeIncoming(instanceID)) { o.positionCS = float4(2, 2, 2, 1); o.uv = 0; o.surface = 0; return o; }   // fb/treelook
                 SE_NatureTransform(instanceID, v.positionOS, v.normalOS, (uint)v.surface.x == 12u, p, n, c, root, s);
+                if (_TreePass > .5 && _Rock < .5 && _Wind < 1.5 && (uint)v.surface.x == 13u) n = 0;   // fb/treepass: no normal bias on trunk and limbs (it is wider than a twig, turned them inside out and gave a bare crown a solid shadow)
                 o.positionCS = SE_ShadowPositionCS(p, n); o.uv = v.uv; o.surface = (uint)v.surface.x; o.rootS = float4(root, s.y); return o;
             }
             half4 frag(DepthVaryings i) : SV_Target

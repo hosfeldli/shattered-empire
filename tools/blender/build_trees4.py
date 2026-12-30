@@ -549,9 +549,13 @@ def bush(name, sp, seed, lo=False, far=False):
     nb = len(m.v)
     blobs = leaf_shell(m, r, sp, puffs, lo, ground=True)
     if nb: shade_bark(m, 0, nb, blobs)
+    # rooted a little into the ground (its ragged lower edge hung clear of a slope), the top where it was
+    top = max(p[0][1] for p in m.v); k = (top + SINK) / top
+    m.v = [((p[0], p[1] * k - SINK, p[2]),) + tuple(rest) for p, *rest in m.v]
     return m
 
 
+SINK = .045
 BARK = (.62, .56, .48)
 # tiers: (masses, ring radius, height, mass radius, height jitter), the crown from the top down
 OAK4 = dict(trunk_h=.17, trunk_r=.031, flare=.55, lean=.030, env_c=(0, .47, 0), env_r=(.40, .29, .38), env_ymin=.20, attractors=420, step=.030,
