@@ -445,7 +445,7 @@ def leaf_shell(m, r, sp, puffs, lo, ground=False):
         hor = norm((d[0] + out[0] * .5, .001, d[2] + out[2] * .5))
         side = cross(hor, (0, 1, 0))
         twig = norm(add(add(add(mul(hor, 1.), (0, .55 * max(0., d[1]) - sp['hang'], 0)), side, r.gauss(0, .55)), j(.16)))
-        if d[1] > .80: a = r.uniform(0, math.tau); twig = norm((math.cos(a), .22, math.sin(a)))      # the very top: every way
+        if d[1] > .80: a = r.uniform(0, math.tau); twig = norm((math.cos(a), sp.get('top', .22), math.sin(a)))      # the very top: every way (a bush: draped over it, never a loose flake)
         if abs(dot(twig, face)) > .9: twig = norm(add(twig, side, .9))
         size = r.uniform(*sp['size']) * (sp['lo_size'] if lo else 1.) * .5
         t2 = norm(sub(twig, mul(norm(face), dot(twig, norm(face)))))
@@ -454,11 +454,17 @@ def leaf_shell(m, r, sp, puffs, lo, ground=False):
         cards.append((root, twig, face, size, r.choice(sp['cells']), r.random() < .5, k, r.gauss(0, 1), r.gauss(0, 1)))
     cards = fewest_cards(cards, want, puffs, sq, sp, lo, ground)
     # young shoots standing up out of the top (a hazel's or an elder's outline is never a smooth dome)
+    stood = []
     for q in range(int(round(sp.get('shoots', 0) * (.6 if lo else 1.)))):
-        k = r.choices(range(len(puffs)), [max(.02, c[1] - bottom) for c, _ in puffs])[0]; c, rad = puffs[k]
-        a = r.uniform(0, math.tau); off = rad * r.uniform(.05, .75); lean = r.uniform(.05, .45)
+        best = None
+        for _ in range(24):                  # spread over the masses, never a tuft: the place furthest from the shoots before it
+            k = r.choices(range(len(puffs)), [max(.02, c[1] - bottom) ** .5 for c, _ in puffs])[0]; c, rad = puffs[k]
+            a = r.uniform(0, math.tau); off = rad * r.uniform(.05, .70); at = (c[0] + math.cos(a) * off, c[2] + math.sin(a) * off)
+            s = min([math.hypot(at[0] - u, at[1] - v) for u, v in stood], default=9.) + r.uniform(0, .05)
+            if best is None or s > best[0]: best = (s, k, a, off, at)
+        _, k, a, off, at = best; c, rad = puffs[k]; stood.append(at); lean = r.uniform(.15, .60)
         twig = norm((math.cos(a) * lean, 1., math.sin(a) * lean)); b = r.uniform(0, math.tau)
-        size = r.uniform(*sp['size']) * r.uniform(.60, 1.) * .5 * (1.2 if lo else 1.)
+        size = r.uniform(*sp['size']) * r.uniform(.50, .85) * .5 * (1.2 if lo else 1.)
         p = (c[0] + math.cos(a) * off, c[1] + rad * sq * math.sqrt(max(0., 1 - (off / rad) ** 2)), c[2] + math.sin(a) * off)
         for turn in (0., math.pi / 2):       # a crossed pair, so a shoot has body from every side
             cards.append((add(p, twig, -size * .55), twig, norm((math.cos(b + turn), .30, math.sin(b + turn))), size, r.choice(sp['cells']), r.random() < .5, k, r.gauss(0, 1), r.gauss(.5, 1)))
@@ -531,7 +537,7 @@ OAK4 = dict(trunk_h=.17, trunk_r=.031, flare=.55, lean=.030, env_c=(0, .47, 0), 
             tiers=[(1, .02, .635, .200, .01), (1, .0, .46, .20, .0), (5, .175, .560, .158, .025), (7, .268, .410, .145, .035), (5, .228, .290, .112, .02)], uneven=.10, squash=.82,
             bark=BARK, cards=210, over=3.6, under=.45, size=(.135, .180), cells=['oak'], up=.55, scatter=.24, hang=.30, sink=.30, back=1.05, arch=.20, droop=.30,
             blob=.92, opacity=.80, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.30, lo_size=1.55, heart=1)
-BUSH4 = dict(stems=6, lean=0., bark=(.54, .47, .39), tiers=[(1, .05, .44, .20, .02), (1, .0, .24, .24, .0), (3, .19, .33, .19, .05), (7, .335, .165, .160, .045)], uneven=.16, squash=.92, heart=1, cards=126, shoots=8, over=3.2, under=.45,
+BUSH4 = dict(stems=6, lean=0., bark=(.54, .47, .39), tiers=[(1, .03, .42, .21, .03), (1, .0, .24, .24, .0), (4, .235, .345, .180, .06), (7, .345, .165, .160, .045)], uneven=.16, squash=.92, heart=1, cards=124, shoots=10, top=-.30, over=3.2, under=.45,
              size=(.20, .28), cells=['hazel'], up=.42, scatter=.40, hang=.22, sink=.35, back=1.05, arch=.22, droop=.30,
              blob=.92, opacity=.75, n_env=.35, n_bough=.62, n_card=.22, lo_cards=.36, lo_size=1.50)
 

@@ -51,12 +51,12 @@ Shader "SE/Foliage"
         // fb/treepass (FoliageSprays.cs): the leaf sprays of the F4 trees and bushes
         _TreePass ("Leaf sprays (FoliageAtlas3 top left: small leaves with their own normals)", Float) = 0
         _LeafNTex ("Leaf spray normal xy, thinness (FoliageLeafN)", 2D) = "bump" {}
-        _TPLeaf ("Sprays: crown normal, leaf normal, leaf detail, edge-on erosion", Vector) = (1, .75, .80, .72)
-        _TPLight ("Sprays: wrap, sun left in the heart, shadow lift (tree heights), scatter", Vector) = (.30, .40, .18, .045)
-        _TPAmbLow ("Sprays: sky light in the heart", Vector) = (.42, .46, .36, 0)
-        _TPAmbHigh ("Sprays: sky light on the shell", Vector) = (.95, .98, .88, 0)
+        _TPLeaf ("Sprays: crown normal, leaf normal, leaf detail, edge-on erosion", Vector) = (1, .85, .85, .72)
+        _TPLight ("Sprays: wrap, sun left in the heart, shadow lift (tree heights), scatter", Vector) = (.30, .22, .14, .045)
+        _TPAmbLow ("Sprays: sky light in the heart", Vector) = (.62, .66, .52, 0)
+        _TPAmbHigh ("Sprays: sky light on the shell", Vector) = (1.05, 1.08, .96, 0)
         _TPThru ("Sprays: colour of light through a leaf, w toward a low sun", Vector) = (1.10, 1.06, .42, .45)
-        _TPMisc ("Sprays: light from behind, ground bounce, rim, sheen", Vector) = (.40, .22, .25, .02)
+        _TPMisc ("Sprays: light from behind, ground bounce, rim, sheen", Vector) = (.40, .26, .25, .02)
     }
     SubShader
     {
@@ -743,6 +743,7 @@ Shader "SE/Foliage"
                 half3 ambient = SE_Ambient(n);
                 if (leaf && v2) ambient *= lerp(half3(.22h, .26h, .32h), half3(1.04h, 1.04h, 1.0h), canopyAO);   // foliage round 2: canopy occlusion, cool in the shade
                 if (spray) ambient = SE_SprayAmbient(SE_Ambient(n), nc, canopyAO, sun.color, sun.direction.y);   // fb/treepass
+                else if (barkV2 && _TreePass > .5) ambient = ambient * half3(1.45h, 1.25h, .90h) + half3(.10h, .10h, .05h) * sun.color * saturate(sun.direction.y);   // fb/treepass: bark in the shade stays brown (light off the ground and the leaves)
                 half3 color = albedo * (light + ambient);
                 half3 viewDir = (half3)normalize(GetWorldSpaceViewDir(i.positionWS));
                 if (grass)
