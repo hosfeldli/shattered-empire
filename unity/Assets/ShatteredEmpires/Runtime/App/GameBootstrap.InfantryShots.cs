@@ -239,7 +239,7 @@ namespace SE.Runtime.App
             // posture changes, hits and dig level, his flinch starting (with the stance he is in), his setting off and pulling up
             // side: the camera this many degrees off the squad's live front (either way, whichever is clearer), so he is seen
             // from the side-front whichever way the squad has turned
-            IEnumerator Man(string name, int id, float s, float side, float d = .24f, float pitch = 15f)
+            IEnumerator Man(string name, int id, float s, float side, float d = .24f, float pitch = 15f, bool byHole = false)
             {
                 if (units == null || !units.TryGetPosition(session.Units, id, out var c2)) { Debug.Log("FB-SHOTS infantry: no squad " + id + " for " + name); yield break; }
                 var centre = new Vector3(c2.x, 0, c2.y);
@@ -249,12 +249,18 @@ namespace SE.Runtime.App
                 float sx = Mathf.Sin(yaw * Mathf.Deg2Rad), sz = -Mathf.Cos(yaw * Mathf.Deg2Rad);   // the look direction on the map
                 cam(centre, d, yaw, pitch); Light(yaw);
                 yield return settle(.4f);   // in view, so its men are drawn (and placed) man for man
+                // the man nearest the camera (byHole: the one whose foxhole-to-be is, the squad digging in where it stands, as
+                // UnitRenderer.DugHole lays them out: nobody digs in between him and the camera)
                 int man = -1; float best = float.MinValue;
+                Vector2 hole = default;
+                float fsn = Mathf.Sin(facing), fcs = Mathf.Cos(facing);
                 for (int f = 0; f < 12; f++)
                 {
                     if (!units.TryGetMan(session.Units, id, f, out var mf, out _)) continue;
-                    float toward = -((mf.x - c2.x) * sx + (mf.y - c2.y) * sz);
-                    if (toward > best) { best = toward; man = f; }
+                    var o = SE.Runtime.Military.UnitRenderer.DugSpot(f, 12, id);
+                    var at = byHole ? new Vector2(c2.x + o.x * fcs + o.y * fsn, c2.y - o.x * fsn + o.y * fcs) : mf;
+                    float toward = -((at.x - c2.x) * sx + (at.y - c2.y) * sz);
+                    if (toward > best) { best = toward; man = f; hole = at; }
                 }
                 if (man < 0) { Debug.Log("FB-SHOTS infantry: no man drawn in " + id + " for " + name); yield break; }
                 // the focus on the ground beyond his feet where the view ray passes his middle (.03 up), so his middle is mid-frame:
@@ -267,7 +273,7 @@ namespace SE.Runtime.App
                     return new Vector3(m.x + sx * aimA, 0, m.y + sz * aimA);
                 }
                 units.TryGetMan(session.Units, id, man, out var m0, out _);
-                Vector3 focus = Aim(m0);
+                Vector3 focus = Aim(byHole ? hole : m0);
                 cam(focus, d, yaw, pitch); Light(yaw);
                 yield return settle(.3f);
                 Debug.Log($"FB-SHOTS infantry {Full(name)}: man {man} of squad {id}, yaw {yaw:0} (front {front:0}, side {side:0}), {LightNote()}");
@@ -402,7 +408,7 @@ namespace SE.Runtime.App
 
             // one man close (the staging's clock: the dig squad's first holes about 18.5 s in, deeper about 48.5 s in; the walk
             // squad sets off every 8 s; the stance round every 24 s): digging in, setting off and pulling up
-            yield return Man("man_dig", digSquad, Mathf.Max(20f, 31f - Since()), 60f);
+            yield return Man("man_dig", digSquad, Mathf.Max(20f, 31f - Since()), 60f, .24f, 15f, true);
             yield return Man("man_walk", walkSquad, 15f, 75f);
             // the dig squad's holes deepening (about 48.5 s), the squad at close zoom
             View(digAt, .55f, face + 25f, 24f); yield return settle(.3f);
