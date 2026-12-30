@@ -1,6 +1,6 @@
 // fb/treelook (2026-12-29, research report: readability under canopy): the silhouette of an own ground unit where something
 // stands between it and the camera (mostly crowns): a proxy volume round the unit (a box round a vehicle, an ellipsoid round a
-// squad; UnitRenderer.TreeLook.cs), drawn after the opaque and cutout geometry with ZTest Greater, so only its hidden part
+// squad, a man's outline per soldier close in; UnitRenderer.TreeLook.cs), drawn after the opaque and cutout geometry with ZTest Greater, so only its hidden part
 // shows, as a soft team-colour fill with a brighter rim. Instanced from the InstanceBatch buffer (no per-unit material).
 // Off with -perf-off xray.
 Shader "SE/XRay"
@@ -26,7 +26,7 @@ Shader "SE/XRay"
             float4 _SE_ImageOffset;
             float _SE_SoftParticles;   // 1 when the camera depth texture is there (as Billboard.shader)
             struct Attributes { float3 positionOS : POSITION; float3 normalOS : NORMAL; };
-            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float3 positionWS : TEXCOORD1; nointerpolation float4 color : TEXCOORD2; };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float3 positionWS : TEXCOORD1; nointerpolation float4 color : TEXCOORD2; nointerpolation float ground : TEXCOORD3; };
             Varyings vert(Attributes v, uint instanceID : SV_InstanceID)
             {
                 SEInstance inst = _Instances[instanceID];
@@ -36,6 +36,7 @@ Shader "SE/XRay"
                 o.normalWS = normalize(mul((float3x3)m, v.normalOS));
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.color = inst.color;
+                o.ground = inst.row1.w - .5 * abs(inst.row1.y);   // the volume's foot
                 return o;
             }
             half4 frag(Varyings i) : SV_Target
@@ -52,6 +53,10 @@ Shader "SE/XRay"
                     float scene = LinearEyeDepth(SampleSceneDepth(GetNormalizedScreenSpaceUV(i.positionCS)), _ZBufferParams);
                     float here = LinearEyeDepth(i.positionCS.z, _ZBufferParams);
                     a *= (half)smoothstep(.07, .17, here - scene);
+                    // fb/xraymen (2026-12-30): and only what stands clearly taller than a man (.07): grass blades and the men in front
+                    // of him do not hide a unit. The point the camera sees lies on the same ray, at the ratio of the two depths.
+                    float seen = _WorldSpaceCameraPos.y + (i.positionWS.y - _WorldSpaceCameraPos.y) * scene / max(here, 1e-4);
+                    a *= (half)smoothstep(.10, .14, seen - i.ground);
                 }
                 clip(a - .004h);
                 return half4(team * (.75h + .6h * rim), a);

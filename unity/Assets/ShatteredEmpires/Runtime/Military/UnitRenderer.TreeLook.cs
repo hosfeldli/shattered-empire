@@ -10,11 +10,15 @@ namespace SE.Runtime.Military
     ///     tracks are the gameplay lane's, forestdrive);
     ///   - the crowns between a selected unit and the camera dissolve (TreeInteraction.Cut);
     ///   - an own ground unit hidden by trees (or anything else) shows as a team-colour silhouette (SE/XRay: a box round a
-    ///     vehicle, an ellipsoid round a squad, two instanced draws a frame).
+    ///     vehicle; a squad man by man close in, one ellipsoid from further out; three instanced draws a frame).
     /// </summary>
     public sealed partial class UnitRenderer
     {
-        InstanceBatch xrayBoxes, xraySquads;
+        InstanceBatch xrayBoxes, xraySquads, xrayMen;
+        // fb/xraymen: the own squads whose men are drawn one by one this frame (their places are known once the figure jobs are done)
+        struct XraySquad { public int Slot; public float X, Z, Ground, SlopeX, SlopeZ, Scale; public float4 Color; }
+        readonly System.Collections.Generic.List<XraySquad> xrayFoot = new System.Collections.Generic.List<XraySquad>();
+        const int XrayMenMax = 2048;
         Material xrayMaterial;
         bool xrayTried;
 
@@ -22,6 +26,8 @@ namespace SE.Runtime.Military
         {
             xrayBoxes?.Clear();
             xraySquads?.Clear();
+            xrayMen?.Clear();
+            xrayFoot.Clear();
         }
 
         bool EnsureXray()
@@ -33,11 +39,12 @@ namespace SE.Runtime.Military
             xrayMaterial = new Material(shader) { name = "SE unit x-ray", enableInstancing = true };
             xrayBoxes = new InstanceBatch(XrayBox(), xrayMaterial, 64) { Shadows = UnityEngine.Rendering.ShadowCastingMode.Off, ReceiveShadows = false, AutoBounds = true, Buffering = 3 };
             xraySquads = new InstanceBatch(XraySphere(), xrayMaterial, 64) { Shadows = UnityEngine.Rendering.ShadowCastingMode.Off, ReceiveShadows = false, AutoBounds = true, Buffering = 3 };
+            xrayMen = new InstanceBatch(XrayMan(), xrayMaterial, 256) { Shadows = UnityEngine.Rendering.ShadowCastingMode.Off, ReceiveShadows = false, AutoBounds = true, Buffering = 3 };
             return true;
         }
 
         /// <summary>One ground unit at level > 0 (map space x, ground, z).</summary>
-        void TreeLookUnit(Kind kind, int slot, float x, float ground, float z, float4 team, bool selected, bool own, float mapYaw)
+        void TreeLookUnit(Kind kind, int slot, float x, float ground, float z, float4 team, bool selected, bool own, float mapYaw, int level, in SE.Core.World.TerrainView view)
         {
             float d = slot < ringSize.Length && ringSize[slot] > 0 ? ringSize[slot] : .30f;
             bool foot = IsFoot(kind);
@@ -59,20 +66,60 @@ namespace SE.Runtime.Military
             if (selected) TreeInteraction.Cut(MapSpace.W(new float3(x, ground + math.min(d, .4f) * .2f, z)), math.clamp(d * .5f, .10f, .30f));
             if (!own || PerfFlags.OffXray || !EnsureXray()) return;
             var c = new float4(math.saturate(team.xyz * 1.15f + .08f), selected ? .62f : .46f);
-            if (foot) xraySquads.Add(InstanceData.TRS(MapSpace.W(new float3(x, ground + d * .17f, z)), 0f, new float3(d * .72f, d * .36f, d * .72f), c));
+            // fb/xraymen (2026-12-30): one ellipsoid round the squad turned a tree standing among the men into a solid blue dome
+            if (foot && level >= 2)
+            {
+                const float E = .12f;
+                float g0 = view.GroundHeight(x, z), sx = 0f, sz = 0f;
+                if (math.abs(g0 - ground) < .02f) { sx = (view.GroundHeight(x + E, z) - g0) / E; sz = (view.GroundHeight(x, z + E) - g0) / E; }   // not on a bridge or afloat
+                xrayFoot.Add(new XraySquad { Slot = slot, X = x, Z = z, Ground = ground, SlopeX = math.clamp(sx, -1f, 1f), SlopeZ = math.clamp(sz, -1f, 1f),
+                    Scale = WorldScale.Soldier * (kind == Kind.Exo ? 1.2f : 1f), Color = c });
+            }
+            else if (foot) xraySquads.Add(InstanceData.TRS(MapSpace.W(new float3(x, ground + d * .17f, z)), 0f, new float3(d * .72f, d * .36f, d * .72f), c));
             else xrayBoxes.Add(InstanceData.TRS(MapSpace.W(new float3(x, ground + d * .22f, z)), MapSpace.Yaw(mapYaw), new float3(d * .70f, d * .46f, d * 1.10f), c));
         }
 
         void DrawTreeLook()
         {
             if (xrayBoxes == null) return;
+            AddXrayMen();
             xrayBoxes.Draw();
             xraySquads.Draw();
+            xrayMen.Draw();
+        }
+
+        /// <summary>fb/xraymen: each man of the close own squads where he is drawn (figPx/figPz, written by the figure jobs), upright,
+        /// kneeling or lying as his stance is.</summary>
+        void AddXrayMen()
+        {
+            int total = 0;
+            foreach (var q in xrayFoot)
+            {
+                if (q.Slot >= figFrame.Length || figFrame[q.Slot] < frameNo - 4) continue;   // sliced squads are rebuilt every 2nd to 4th frame
+                int men = math.min(figKnown[q.Slot], MaxFigures);
+                for (int f = 0; f < men && total < XrayMenMax; f++)
+                {
+                    int i = q.Slot * MaxFigures + f;
+                    float dx = figPx[i] - q.X, dz = figPz[i] - q.Z;
+                    if (dx * dx + dz * dz > .5f) continue;
+                    int stance = figStance[i];
+                    float s = q.Scale, g = q.Ground + dx * q.SlopeX + dz * q.SlopeZ;
+                    var turn = quaternion.RotateY(MapSpace.Yaw(figHead[i]));
+                    if (stance == 2) xrayMen.Add(InstanceData.TRS(MapSpace.W(new float3(figPx[i], g + s * .10f, figPz[i])), math.mul(turn, quaternion.RotateX(math.PI * .5f)), new float3(s, s, s * .7f), q.Color));
+                    else
+                    {
+                        float h = stance == 1 ? s * .70f : s;
+                        xrayMen.Add(InstanceData.TRS(MapSpace.W(new float3(figPx[i], g + h * .5f, figPz[i])), turn, new float3(s, h, s * .8f), q.Color));
+                    }
+                    total++;
+                }
+            }
+            xrayFoot.Clear();
         }
 
         void DisposeTreeLook()
         {
-            xrayBoxes?.Dispose(); xraySquads?.Dispose();
+            xrayBoxes?.Dispose(); xraySquads?.Dispose(); xrayMen?.Dispose();
             if (xrayMaterial != null) Object.Destroy(xrayMaterial);
         }
 
@@ -92,6 +139,39 @@ namespace SE.Runtime.Military
                 for (int k = 0; k < 4; k++) n.Add(nf);
                 t.AddRange(new[] { o, o + 1, o + 2, o, o + 2, o + 3 });
             }
+            m.SetVertices(v); m.SetNormals(n); m.SetTriangles(FixWinding(v, n, t), 0);
+            m.RecalculateBounds();
+            return m;
+        }
+
+        /// <summary>A man's outline turned on a lathe (legs, shoulders, neck, helmet), 1 high round the origin.</summary>
+        static Mesh XrayMan()
+        {
+            var m = new Mesh { name = "SE x-ray man" };
+            var v = new System.Collections.Generic.List<Vector3>();
+            var n = new System.Collections.Generic.List<Vector3>();
+            var t = new System.Collections.Generic.List<int>();
+            const int seg = 8;
+            float[] y = { 0f, .02f, .45f, .70f, .80f, .84f, .90f, .96f, 1f };
+            float[] w = { 0f, .12f, .15f, .22f, .17f, .08f, .115f, .10f, 0f };
+            for (int r = 0; r < y.Length; r++)
+            {
+                int a = Mathf.Max(0, r - 1), b = Mathf.Min(y.Length - 1, r + 1);
+                var slope = new Vector2(y[b] - y[a], -(w[b] - w[a])).normalized;   // outward, up
+                for (int s = 0; s <= seg; s++)
+                {
+                    float ph = 2f * Mathf.PI * s / seg, cs = Mathf.Cos(ph), sn = Mathf.Sin(ph);
+                    v.Add(new Vector3(w[r] * cs, y[r] - .5f, w[r] * sn));
+                    n.Add(new Vector3(slope.x * cs, slope.y, slope.x * sn));
+                }
+            }
+            for (int r = 0; r < y.Length - 1; r++)
+                for (int s = 0; s < seg; s++)
+                {
+                    int a = r * (seg + 1) + s, b = a + seg + 1;
+                    if (r > 0) t.AddRange(new[] { a, b, a + 1 });
+                    if (r < y.Length - 2) t.AddRange(new[] { a + 1, b, b + 1 });
+                }
             m.SetVertices(v); m.SetNormals(n); m.SetTriangles(FixWinding(v, n, t), 0);
             m.RecalculateBounds();
             return m;
