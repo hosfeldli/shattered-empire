@@ -219,8 +219,8 @@ namespace SE.Runtime.Effects
                 if (band >= 3 && R() < .35f && ViewDistance < 50f)
                 {
                     var sp = OnRect(cu + (R() - .5f) * eu * 2f, cv + (R() - .5f) * ev * 2f, b.Top + .05f);
-                    var sv = new float3(Wind.x * .3f + (R() - .5f) * .2f, .35f + R() * .45f, Wind.z * .3f + (R() - .5f) * .2f);
-                    Emit(sp, sv, .004f + R() * .003f, 0, 1.4f + R() * 1.6f, new float3(1f, .62f, .2f), new float3(.9f, .22f, .04f), 1f, true, 2.5f, .5f, .1f, Streak, default, true);
+                    var spv = new float3(Wind.x * .3f + (R() - .5f) * .2f, .35f + R() * .45f, Wind.z * .3f + (R() - .5f) * .2f);
+                    Emit(sp, spv, .004f + R() * .003f, 0, 1.4f + R() * 1.6f, new float3(1f, .62f, .2f), new float3(.9f, .22f, .04f), 1f, true, 2.5f, .5f, .1f, Streak, default, true);
                 }
             }
             // the ground and the walls lit: a heat spot at the foot (the fire light map)
