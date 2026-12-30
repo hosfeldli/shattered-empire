@@ -697,6 +697,9 @@ Shader "SE/Billboard"
                             self = lerp(.5, 1.08, saturate(.55 + (n - toward) * 2.4 - core * .3));
                         }
                         half3 light = SE_Ambient(nw) * .85 + _MainLightColor.rgb * (wrapped * .85 * self + behind) * (1 - SE_CloudShadow(i.positionWS));
+                        // fb/buildingfire (rework10 night review: the smoke over a burning building read as a dark hole over its fire)
+                        // at night the fire light map lights the smoke over the flames from below (the column leans off it downwind)
+                        light += SE_FireLight(i.positionWS, half3(0, -1, 0)) * (half)(3.5 * saturate(_SE_BurnFront.w));
                         if (_SE_FxLightCount > 0) light += SE_FxLights(i.positionWS, _SE_SmokeLight > .5 ? normalize(nw - half3(0, .8, 0)) : nw) * (half)lerp(.35, 1.1, _SE_SmokeLight);   // trailer pass 4: lit from inside and below (one light sum, as before)   // lighting pass: fires and blasts light the smoke over them
                         color = i.color.rgb * clamp(light, .18, 1.6) * (.86 + (n - .5) * .28);
                         color = SE_SmokeNight(color, i.color.rgb, (half)(saturate(r * r * 1.15) * (.6 + .4 * fine)));

@@ -519,6 +519,7 @@ Shader "SE/InstancedLit"
                 half burnGlow = 0;
                 half3 burnTint = half3(1.0h, .26h, .035h);
                 half breachLit = 0;   // fb/buildingfire: a roof hole's fire lighting the tiles round it (as light, on the albedo)
+                half ownLit = 0;      // fb/buildingfire: a burning building's walls lit by its own fire (night)
                 // fb/buildingfire (2026-12-29, item 6): a building with a fire record (EffectsRenderer.BurnSurface.cs) burns from
                 // the window its fire started in: the char front spreads from there over the fire's life (broad patches by a
                 // low-frequency noise threshold in the model's own space, a scorched-brown margin ahead of it, no thin bands
@@ -605,6 +606,10 @@ Shader "SE/InstancedLit"
                         half beat = .78h + .14h * (half)sin(_Time.y * 1.9 + mp.x * 5.0 + mp.z * 3.0) + .08h * (half)sin(_Time.y * .83 + mp.y * 7.0);
                         half lit = bb.glow;
                         cityEmit = 1.0h - saturate(lit * 3.0h + charK);
+                        // (rework10 night review: the walls round a burning building's own flames stayed nearly unlit) its fire lights
+                        // it: brightest round the rooms on fire and the upper floors the flames pour from, at the rooms' slow beat, less
+                        // on the soot; only in the dark (by day the sun drowns it); as light on the surface, not a tint
+                        ownLit = lit * (.45h + .55h * bb.upper) * beat * (1.0h - charK * .45h) * (half)saturate(_SE_BurnFront.w) * (i.surface == 9u ? 0.0h : 1.0h);
                         if (i.surface == 9u)
                         {
                             albedo *= lerp(1.0h, .08h, saturate(lit * 2.0h + charK));   // the glass goes dark; the light is the fire inside
@@ -718,6 +723,7 @@ Shader "SE/InstancedLit"
                 color += half3(1.0h, .30h, .05h) * wreckGlow * 1.8h;   // fb/wrecks: the fire still glowing in a burning hull
                 color += burnTint * burnGlow * (half)(_SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1);   // fb/firelook: a burning building's windows and embers, deep orange
                 color += SRGBToLinear(saturate(albedo)) * half3(1.0h, .45h, .13h) * breachLit * breachLit * .9h;   // the roof round a hole lit by its fire
+                color += SRGBToLinear(saturate(albedo)) * half3(1.0h, .34h, .08h) * ownLit * .75h;   // its walls by its own fire (night)
                 half3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 if (_Wind > .5)

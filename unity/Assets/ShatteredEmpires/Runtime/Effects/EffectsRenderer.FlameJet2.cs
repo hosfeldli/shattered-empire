@@ -78,7 +78,7 @@ namespace SE.Runtime.Effects
                     // its place along the stream and the fuel's speed, in this segment's half-lengths
                     float half = math.max(math.length(axis) * .5f, 1e-3f);
                     emitDelay = t0;
-                    var c0 = math.lerp(math.lerp(FlameHot, FlameCore, (1f - um) * .35f * (1f - .6f * gloom)), FlameDeep, math.saturate(um * 1.4f - .6f) * .45f + .22f * gloom);
+                    var c0 = NightSat(math.lerp(math.lerp(FlameHot, FlameCore, (1f - um) * .35f * (1f - .6f * gloom)), FlameDeep, math.saturate(um * 1.4f - .6f) * .45f + .22f * gloom), gloom);
                     EmitRibbon(mid, new float3(0, .015f * um, 0), width, width * .5f * um, lapStep * 2.6f, c0, FlameDeep,
                         .92f * breakUp, false, .45f, um * arcLen / half, speed / half, axis, 0f, i == segs - 1);
                     // a soft hot core near the nozzle only (a full-length bright streak read as a laser beam)
@@ -95,7 +95,7 @@ namespace SE.Runtime.Effects
                     var v0 = dir * math.min(speed * .2f * (1f - u), room * 3f) + side * (R() - .5f) * .12f + new float3(Wind.x * .04f, .03f + R() * .04f, Wind.z * .04f);
                     float s = (.035f + endW * .55f * u) * bulk * zs * (.8f + R() * .4f);
                     float half = s * 1.2f;
-                    EmitRibbon(p0, v0, s, s * .9f, .28f + R() * .14f, math.lerp(FlameHot, FlameDeep, .3f + .25f * gloom), FlameDeep, .76f, false, .35f, R() * 20f, speed * .15f / half, dir * s * 2.4f, 3.2f, true);
+                    EmitRibbon(p0, v0, s, s * .9f, .28f + R() * .14f, NightSat(math.lerp(FlameHot, FlameDeep, .3f + .25f * gloom), gloom), FlameDeep, .76f, false, .35f, R() * 20f, speed * .15f / half, dir * s * 2.4f, 3.2f, true);
                     // and black smoke curling off the burning fuel as it goes (a real stream sheds it all along its last half)
                     if (lead && near && (k & 1) == 0)
                         FireSmoke6(p0 + new float3(0, s * .6f, 0), v0 * .5f + new float3(Wind.x * .06f, .12f + R() * .06f, Wind.z * .06f), s * .6f, s * 1.6f, 1.4f + R() * .8f,
@@ -151,6 +151,14 @@ namespace SE.Runtime.Effects
                 Emit(to + new float3(0, .04f, 0), v, .007f, 0, .45f + R() * .3f, new float3(1f, .78f, .35f), new float3(.95f, .32f, .06f), 1f, true, 2.2f, .6f, -2.6f, Streak, default, true);
             }
             emitDelay = 0;
+        }
+
+        /// <summary>(rework10 night review: the stream still read a pale peach by night) the night grade takes about a quarter of
+        /// the frame's saturation and cools it: the stream's colour is pushed that much further from grey first, so it stays orange.</summary>
+        static float3 NightSat(float3 c, float gloom)
+        {
+            float l = math.dot(c, new float3(.3f, .59f, .11f));
+            return math.saturate(l + (c - l) * (1f + .5f * gloom));
         }
 
         /// <summary>A fire-ribbon segment (Billboard kind 4) whose tear noise flows down the stream: arc its place along the stream

@@ -10,6 +10,7 @@ float4 _SE_BldBurnA[16];   // xyz the fire's origin, w charReach
 float4 _SE_BldBurnB[16];   // x heat 0..1, y glowReach, z ground y, w roof y
 float4 _SE_BldBurnC[16];   // the main hole through the roof: xyz its middle on the roof, w its radius (0: none)
 float4 _SE_BldBurnD[16];   // a second hole (the whole roof burning), as C
+float4 _SE_BldBurnE[16];   // the building's footprint: xyz its middle on the ground, w its radius (all of it is this record's)
 float _SE_BldBurnCount;
 float _SE_BldInteriorOff;   // 1 with -perf-off bldinterior: no ash patches or glowing cracks in the char
 
@@ -44,7 +45,12 @@ SEBldBurn SE_BldBurn(float3 positionWS)
         float3 d3 = positionWS - a.xyz;
         float dh = length(d3.xz);
         float lim = max(a.w, b.y) + .08;
-        if (dh > lim || positionWS.y > b.w + .06 || positionWS.y < b.z - .02) continue;
+        if (positionWS.y > b.w + .06 || positionWS.y < b.z - .02) continue;
+        // (rework10) anywhere on the building is the record's, so the fire light map's char never paints the rest of it
+        float4 e = _SE_BldBurnE[k];
+        float2 de = positionWS.xz - e.xz;
+        if (dot(de, de) < e.w * e.w) o.near = 1;
+        if (dh > lim) continue;
         o.fade = max(o.fade, (half)saturate((lim - dh) / max(lim * .45, .06)));
         // the char climbs: a point above the origin is reached sooner than one beside or below it
         float d = length(float2(dh, d3.y * (d3.y > 0 ? .55 : 1.6)));

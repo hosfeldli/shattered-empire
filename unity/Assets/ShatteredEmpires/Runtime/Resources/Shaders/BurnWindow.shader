@@ -166,6 +166,10 @@ Shader "SE/BurnWindow"
                 float edge = saturate(min(W - abs(h.x), min(ceilY - h.y, h.y - floorY)) / (halfW * .35));
                 col *= .3 + .7 * edge;
                 col *= _SE_BurnFront.y > 0 ? _SE_BurnFront.y : 1;
+                // (rework10 night review: the rooms read a pale cream by night) the night grade takes a quarter of the frame's
+                // saturation: pushed that much further from grey first, so a room on fire stays orange
+                float lum = dot(col, float3(.3, .59, .11));
+                col = max(0, lum + (col - lum) * (1 + .5 * saturate(_SE_BurnFront.w)));
                 col = MixFog(col, i.fogCoord);
                 float alpha = i.more.y;
                 return half4((half3)(col * alpha), (half)alpha);

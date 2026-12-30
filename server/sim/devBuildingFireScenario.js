@@ -113,7 +113,7 @@ export function stageBuildingFire(game) {
     }
   } });
   game.refreshVisibility();
-  Object.assign(fb, { ...roles, doomAfter, doomGap, doomHold, cycle, flamer: flamer ?? null, hostile, vehicles: { field, smoulder: smoulder?.id ?? null, burning: burning?.id ?? null, car: car?.id ?? null, wreck: wp } });
+  Object.assign(fb, { ...roles, doomAfter, doomGap, doomHold, cyclePeriod: cycle, flamer: flamer ?? null, hostile, vehicles: { field, smoulder: smoulder?.id ?? null, burning: burning?.id ?? null, car: car?.id ?? null, wreck: wp } });
   staged.reply.scenario.name = 'fbbldfire';
   return staged;
 }

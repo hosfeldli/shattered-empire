@@ -117,22 +117,23 @@ namespace SE.Runtime.Effects
                 {
                     switch (slot)
                     {
-                        case 0: p = point - f * (.32f * len) + sd * (.22f * wid) + new float3(0, deck - .015f, 0); r = .048f + .022f * k; h = .24f + .26f * k; break;    // engine grille
-                        case 1: p = point - f * (.36f * len) - sd * (.24f * wid) + new float3(0, deck - .015f, 0); r = .036f + .016f * k; h = .16f + .18f * k; break;   // the other grille
-                        case 2: p = point + f * (.04f * len) + sd * (.12f * wid) + new float3(0, deck + .02f, 0); r = .026f + .01f * k; h = .14f + .14f * k; break;    // turret hatch
-                        default: p = point + f * (.34f * len) - sd * (.16f * wid) + new float3(0, deck - .02f, 0); r = .022f + .008f * k; h = .1f + .1f * k; break;   // driver's hatch
+                        case 0: p = point - f * (.32f * len) + sd * (.22f * wid) + new float3(0, deck - .015f, 0); r = .048f + .022f * k; h = .38f + .4f * k; break;    // engine grille
+                        case 1: p = point - f * (.36f * len) - sd * (.24f * wid) + new float3(0, deck - .015f, 0); r = .036f + .016f * k; h = .26f + .28f * k; break;   // the other grille
+                        case 2: p = point + f * (.04f * len) + sd * (.12f * wid) + new float3(0, deck + .02f, 0); r = .026f + .01f * k; h = .22f + .22f * k; break;    // turret hatch
+                        default: p = point + f * (.34f * len) - sd * (.16f * wid) + new float3(0, deck - .02f, 0); r = .022f + .008f * k; h = .16f + .16f * k; break;   // driver's hatch
                     }
                 }
                 else
                 {
                     switch (slot)
                     {
-                        case 0: p = point + f * (.38f * len) + new float3(0, deck * .85f, 0); r = .04f + .018f * k; h = .18f + .22f * k; break;                        // engine grille
-                        case 1: p = point + f * (.05f * len) + sd * (.3f * wid) + new float3(0, deck * .85f, 0); r = .022f + .008f * k; h = .12f + .12f * k; break;   // a cabin window
-                        case 2: p = point + f * (.05f * len) - sd * (.3f * wid) + new float3(0, deck * .85f, 0); r = .022f + .008f * k; h = .11f + .12f * k; break;   // the other
-                        default: p = point + f * ((seed < .5f ? .3f : -.3f) * len) + sd * ((seed < .3f || seed > .8f ? .42f : -.42f) * wid) + new float3(0, .025f, 0); r = .02f; h = .07f + .06f * k; break;   // a tyre in its arch
+                        case 0: p = point + f * (.38f * len) + new float3(0, deck * .85f, 0); r = .04f + .018f * k; h = .29f + .34f * k; break;                        // engine grille
+                        case 1: p = point + f * (.05f * len) + sd * (.3f * wid) + new float3(0, deck * .85f, 0); r = .022f + .008f * k; h = .19f + .19f * k; break;   // a cabin window
+                        case 2: p = point + f * (.05f * len) - sd * (.3f * wid) + new float3(0, deck * .85f, 0); r = .022f + .008f * k; h = .18f + .19f * k; break;   // the other
+                        default: p = point + f * ((seed < .5f ? .3f : -.3f) * len) + sd * ((seed < .3f || seed > .8f ? .42f : -.42f) * wid) + new float3(0, .025f, 0); r = .02f; h = .11f + .1f * k; break;   // a tyre in its arch
                     }
                 }
+                // (rework10 review: from the play camera the tongues still drew about half the hull's height, the photos' 1-2x)
                 float sw = Swell(j);
                 h *= (.8f + .4f * Hash01(sk, 10 + j)) * (.85f + .3f * sw) * (.45f + .55f * grow);
                 // (rework8 review: from the play camera the tongues read as small flat-orange flecks half hidden by the deck stowage;

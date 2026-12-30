@@ -84,10 +84,10 @@ namespace SE.Runtime.Effects
         readonly BldBurn[] bldBurns = new BldBurn[MaxBldBurns];
         int bldBurnCount;
         static readonly float[] ShareBase = { .1f, .25f, .5f, .8f }, ShareCap = { .3f, .55f, .85f, 1f }, CharCap = { .3f, .55f, .8f, 1f }, SootCap = { .35f, .6f, .85f, 1f };
-        readonly Vector4[] burnA = new Vector4[MaxBurnSpots], burnB = new Vector4[MaxBurnSpots], burnC = new Vector4[MaxBurnSpots], burnD = new Vector4[MaxBurnSpots];
+        readonly Vector4[] burnA = new Vector4[MaxBurnSpots], burnB = new Vector4[MaxBurnSpots], burnC = new Vector4[MaxBurnSpots], burnD = new Vector4[MaxBurnSpots], burnE = new Vector4[MaxBurnSpots];
         readonly int[] burnPick = new int[MaxBurnSpots];
         static readonly int BldBurnAId = Shader.PropertyToID("_SE_BldBurnA"), BldBurnBId = Shader.PropertyToID("_SE_BldBurnB"), BldBurnCountId = Shader.PropertyToID("_SE_BldBurnCount"),
-            BldBurnCId = Shader.PropertyToID("_SE_BldBurnC"), BldBurnDId = Shader.PropertyToID("_SE_BldBurnD");
+            BldBurnCId = Shader.PropertyToID("_SE_BldBurnC"), BldBurnDId = Shader.PropertyToID("_SE_BldBurnD"), BldBurnEId = Shader.PropertyToID("_SE_BldBurnE");
 
         [StructLayout(LayoutKind.Sequential)]
         struct SootGpu { public float4 A, B; }   // A: xyz the window head (Unity world), w half width; B: x, z the outward normal, y height, w amount
@@ -246,7 +246,12 @@ namespace SE.Runtime.Effects
                 float charReach = r.Char * (r.Span * .9f + r.Radius * .5f) + .02f;
                 float glowReach = r.Share * r.Span + .04f;
                 burnA[k] = new Vector4(ow.x, ow.y, ow.z, charReach);
-                burnB[k] = new Vector4(r.Heat, glowReach, r.Ground, r.Ground + math.max(r.Top, .1f));
+                // (rework10: a building whose record was young, or reset by a repair, charred one flat black outside its burn's
+                // reach, in the fire light map's branch) the whole footprint is the record's: outside the reach it keeps its paint;
+                // a fallen one's record covers its rubble only (a new building raised on the plot is not charred by the old fire)
+                burnB[k] = new Vector4(r.Heat, glowReach, r.Ground, r.Ground + (r.Collapsed ? .12f : math.max(r.Top, .1f)));
+                var cw = MapSpace.W(new float3(rp.x, rg, rp.z));
+                burnE[k] = new Vector4(cw.x + shift, cw.y, cw.z, r.Radius * 1.1f + .03f);
                 // the roof holes (kept once burned through: a hole stays when the fire dies back), in Unity world
                 burnC[k] = BreachGpu(r.Collapsed ? default : r.Breach, shift);
                 burnD[k] = BreachGpu(r.Collapsed ? default : r.Breach2, shift);
@@ -286,6 +291,7 @@ namespace SE.Runtime.Effects
             Shader.SetGlobalVectorArray(BldBurnBId, burnB);
             Shader.SetGlobalVectorArray(BldBurnCId, burnC);
             Shader.SetGlobalVectorArray(BldBurnDId, burnD);
+            Shader.SetGlobalVectorArray(BldBurnEId, burnE);
             Shader.SetGlobalFloat(BldBurnCountId, n);
             Shader.SetGlobalFloat(BldInteriorOffId, PerfFlags.OffBldInterior ? 1f : 0f);
             lastBurnSpots = n;

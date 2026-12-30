@@ -18,7 +18,8 @@ test('fbbldfire stages burning facilities held at their damage bands and burning
     assert.ok(b && b.fire > 0, `${role} is burning`);
     assert.ok(Math.abs(b.hp / b.maxHp - frac) < .02, `${role} held near ${frac}`);
   }
-  assert.ok(fb.cycle && fb.doomed, 'the cycling and the doomed building');
+  assert.ok(fb.cycle?.id && fb.doomed?.id, 'the cycling and the doomed building (roles, not the period)');
+  assert.ok(fb.cyclePeriod > 0);
   assert.ok(Number.isFinite(fb.doomAfter) && fb.doomAfter > 0);
   assert.ok(fb.vehicles && fb.vehicles.burning, 'a burning tank');
 });
