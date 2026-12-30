@@ -338,7 +338,7 @@ void Generate(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID)
     dens *= lerp(1.0, .55, smoothstep(.2, .9, wood));
     // a soft cut: blades near the threshold come up short, so edges fade instead of ending in a line
     float rk = SE_U01(h2);
-    float keep = saturate((dens - rk) / .10 + .5);
+    float keep = saturate((dens - rk) / .10 + .5) * saturate(dens * 16.0);   // the soft cut alone lets one blade in twenty through where nothing grows (specks on snow)
     if (keep <= .01) { SE_STAT(7); return; }
 
     // ---- clumps (Voronoi, about 35 cm): blades lean out of their clump, each clump its own height and shade
