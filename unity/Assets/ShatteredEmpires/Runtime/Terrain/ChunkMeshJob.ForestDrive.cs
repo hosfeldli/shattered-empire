@@ -26,6 +26,7 @@ namespace SE.Runtime.Landscape
         public NativeArray<int> FallSpecies;               // out, fb/treepass: its batch (0 broadleaf or birch, 1 conifer, 2 oak, 3 poplar)
         [ReadOnly] public NativeArray<byte> WoodMem;       // fb/treepass, map-wide (length 1: nothing burnt): bit 0 a wood stood here before the fire, bit 1 a dense one
         [ReadOnly] public NativeArray<ulong> Crushed;      // fb/treepass, chunk-local: the 8 x 8 cells of a hex a heavy hull drove over (CrushBit)
+        [ReadOnly] public NativeArray<int> BurntAt;        // fb/treepass, chunk-local: when a burnt hex burnt out (whole seconds of Time.time; 0 or -1000: long ago)
         public NativeArray<int> FallCount;                 // out: [0] proxies written
 
         static float LaneHalf(int l) => l >= 3 ? .42f : l == 2 ? .32f : .24f;   // a felled lane: about a hull wide

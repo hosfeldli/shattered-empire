@@ -162,11 +162,14 @@ namespace SE.Runtime.App
                 ("bushes", 0, false, false, 1.5f, 60f, 26f, true), ("burnt", 2, false, true, 1.5f, 90f, 14f, false), ("burnt2", 0, false, true, 1.6f, 90f, 14f, false), ("birch", 0, true, false, 1.5f, 90f, 14f, false),
             };
             var g = session.World.Grid;
+            int keepTod = atmosphere.TimeOfDay;
+            atmosphere.TimeOfDay = 1; atmosphere.GameplayMood();   // day
             foreach (var r in runs)
             {
                 if (only != ",," && !only.Contains("," + r.name + ",")) continue;
                 if (r.boreal && terrain.Look != BiomeLook.Boreal) { terrain.SetMapStyle(0, terrain.TreeHeight, BiomeLook.Boreal); atmosphere.Biome = BiomeLook.Boreal; atmosphere.GameplayMood(); cam(home, 45f, 150f, -1f); yield return settle(4f); }
-                float away = terrain.TreeNear(r.species, home.x, home.z, .42f, 3, out var tree);
+                int thick = 0; SE.Runtime.Rendering.InstanceData tree;
+                float away = r.bushes ? ((thick = terrain.BushNear(home.x, home.z, out tree)) > 0 ? 1f : -1f) : terrain.TreeNear(r.species, home.x, home.z, .42f, 2, out tree);
                 if (away < 0f) { Debug.Log("FB-SHOTS treefall: no " + r.name); continue; }
                 var at = new Vector3(tree.Row0.w, 0, -tree.Row2.w);
                 if (r.burnt)
@@ -186,8 +189,26 @@ namespace SE.Runtime.App
                 }
                 var mid = at + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * .22f;
                 float yaw = Mathf.Atan2(Mathf.Cos(angle), -Mathf.Sin(angle)) * Mathf.Rad2Deg + r.side;
+                {
+                    // from the side with the clearer view: the ground between the camera and the tree, either way
+                    float Clear(float yw)
+                    {
+                        // the camera stands at the end of its own line of sight: try the yaw, read where it is
+                        cam(mid, r.d, yw, r.pitch);
+                        var eye = rts.Cam.transform.position; float ex = eye.x - mid.x, ez = -eye.z - mid.z, l = Mathf.Max(.01f, Mathf.Sqrt(ex * ex + ez * ez)), c = float.MaxValue;
+                        for (int q = 1; q <= 5; q++)
+                        {
+                            float px = mid.x + ex / l * q * .25f, pz = mid.z + ez / l * q * .25f;
+                            for (int sp = 0; sp < 4; sp++) { float dn = terrain.TreeNear(sp, px, pz, .1f, 1, out var other); if (dn >= 0f && (Mathf.Abs(other.Row0.w - tree.Row0.w) > 1e-3f || Mathf.Abs(other.Row2.w - tree.Row2.w) > 1e-3f)) c = Mathf.Min(c, dn); }
+                        }
+                        return c;
+                    }
+                    float bestYaw = yaw, bestClear = -1f;
+                    foreach (float turn in new[] { 0f, 180f, 30f, -30f, 150f, 210f }) { float c = Clear(yaw + turn); if (c > bestClear + .05f) { bestClear = c; bestYaw = yaw + turn; } }
+                    yaw = bestYaw;
+                }
                 cam(mid, r.d, yaw, r.pitch); yield return settle(2.5f); cam(mid, r.d, yaw, r.pitch);
-                Debug.Log($"FB-SHOTS treefall {r.name}: at {at.x:0.00},{at.z:0.00} height scale {tree.Row1.y:0.00} angle {angle * Mathf.Rad2Deg:0}");
+                Debug.Log($"FB-SHOTS treefall {r.name}: at {at.x:0.00},{at.z:0.00} height scale {tree.Row1.y:0.00} angle {angle * Mathf.Rad2Deg:0} bushes {thick}");
                 bool felled = false;
                 yield return TreeClip(dir, "fall_" + r.name, 5f, true, age =>
                 {
@@ -204,7 +225,7 @@ namespace SE.Runtime.App
                 if (r.burnt) { session.Battlefield = kept; session.BattlefieldRevision++; yield return settle(1f); }
             }
             terrain.SetMapStyle(keepSeason, terrain.TreeHeight, keepLook);
-            atmosphere.Biome = keepLook; atmosphere.GameplayMood();
+            atmosphere.TimeOfDay = keepTod; atmosphere.Biome = keepLook; atmosphere.GameplayMood();
             rts.PitchOverride = -1f;
         }
         /// <summary>Captures only: one more pusher (map x, z, reach, strength), GameBootstrap.ForestDrive.UploadPushers.</summary>
@@ -273,7 +294,7 @@ namespace SE.Runtime.App
                 var lit = new HashSet<int>();
                 foreach (var (name, species) in boreal ? new[] { ("birch", 0) } : new[] { ("oak", 2), ("broadleaf", 0), ("poplar", 3), ("pine", 1) })
                 {
-                    float away = terrain.TreeNear(species, home.x, home.z, .40f, 6, out var tree);
+                    float away = terrain.TreeNear(species, home.x + (boreal ? 24f : 0f), home.z, .40f, 6, out var tree);
                     if (away < 0f) { Debug.Log("FB-SHOTS treeburn: no " + name); continue; }
                     var at = new Vector3(tree.Row0.w, 0, -tree.Row2.w);
                     int t = g.TileAt(at.x, at.z);
@@ -290,7 +311,7 @@ namespace SE.Runtime.App
                 {
                     while (Time.realtimeSinceStartup - t0 < due) { Keep(); yield return null; }
                     foreach (var s in spots) { cam(s.at, 1.9f, 150f, 22f); yield return Hold(.7f); yield return shot($"tb_{s.name}_{due:000}"); }
-                    if (due == 30 && spots.Count > 0) { cam(spots[0].at, 18f, 150f, -1f); yield return Hold(1f); yield return shot("tb_far_030"); cam(spots[0].at, 45f, 150f, -1f); yield return Hold(1f); yield return shot("tb_high_030"); }
+                    if (due == 30 && spots.Count > 0) { cam(spots[0].at, 18f, 150f, -1f); yield return Hold(1f); yield return shot("tb_far_030" + (boreal ? "_birch" : "")); cam(spots[0].at, 45f, 150f, -1f); yield return Hold(1f); yield return shot("tb_high_030" + (boreal ? "_birch" : "")); }
                 }
                 // the moment it is burnt out: the frame before, and the frames after
                 if (spots.Count > 0)

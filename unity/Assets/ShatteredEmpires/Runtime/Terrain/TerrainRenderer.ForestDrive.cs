@@ -14,10 +14,10 @@ namespace SE.Runtime.Landscape
         public NativeArray<byte> Fresh;
         public NativeArray<float4> Fells, FallA;
         public NativeArray<InstanceData> FallInst;   // fb/treepass
-        public NativeArray<int> FallCount, FallSpecies;
+        public NativeArray<int> FallCount, FallSpecies, BurntAt;
         public NativeArray<byte> WoodMem;
         public NativeArray<ulong> Crushed;
-        public void Dispose() { Tracks.Dispose(); Fresh.Dispose(); Fells.Dispose(); FallA.Dispose(); FallInst.Dispose(); FallCount.Dispose(); FallSpecies.Dispose(); WoodMem.Dispose(); Crushed.Dispose(); }
+        public void Dispose() { Tracks.Dispose(); Fresh.Dispose(); Fells.Dispose(); FallA.Dispose(); FallInst.Dispose(); FallCount.Dispose(); FallSpecies.Dispose(); WoodMem.Dispose(); Crushed.Dispose(); BurntAt.Dispose(); }
     }
 
     /// <summary>
@@ -49,7 +49,7 @@ namespace SE.Runtime.Landscape
             int n = world.Grid.N;
             if (Tracks.Length == n && tracksEpoch == world.Epoch) return;
             Tracks = new ushort[n]; trackFresh = new byte[n];
-            crushed = new ulong[n]; woodMem = new byte[n]; woodSeeded = false; woodKept = 0;   // fb/treepass
+            crushed = new ulong[n]; woodMem = new byte[n]; burntAt = new int[n]; woodSeeded = false; woodKept = 0;   // fb/treepass
             tracksSeeded = false; tracksEpoch = world.Epoch;
             fellDiscs.Clear(); fellTiles.Clear();
         }
@@ -113,6 +113,7 @@ namespace SE.Runtime.Landscape
         // woodMem: bit 0 the hex is (or was, before the fire that took it) a wood, bit 1 a dense one, bit 2 it burnt at the last snapshot
         byte[] woodMem = new byte[0];
         ulong[] crushed = new ulong[0];
+        int[] burntAt = new int[0];   // when a hex burnt out (Time.time, whole seconds; 0 unset, -1000 before this client looked)
         bool woodSeeded;
         int woodKept;
 
@@ -137,6 +138,8 @@ namespace SE.Runtime.Landscape
             for (int t = 0; t < n; t++)
             {
                 int stage = growthNext[t] & 3, m = woodMem[t];
+                if (stage == 0) { if (Growth[t] != 0) burntAt[t] = 0; }
+                else if (burntAt[t] == 0) burntAt[t] = woodSeeded && stage == 1 ? math.max(1, (int)Time.time) : -1000;
                 if (world.Terrain[t] == 4) m = 1 | (t < world.Dense.Length && world.Dense[t] != 0 ? 2 : stage == 0 ? 0 : m & 2);
                 else if (stage == 0 && (m & 1) != 0)
                 {
@@ -209,6 +212,34 @@ namespace SE.Runtime.Landscape
             lo = species == 1 ? MeshKit.ConiferLo : species == 2 && oak != null ? oakLo : species == 3 && poplar != null ? poplarLo : north ? birchLo : MeshKit.DeciduousLo;
         }
 
+        /// <summary>Diagnostics (captures): the bush nearest map (x, z), within 25, with the most bushes round it (.6) and no tree close by; the count, 0 when there is none.</summary>
+        public int BushNear(float x, float z, out InstanceData found)
+        {
+            found = default;
+            float best = 0f; int most = 0;
+            foreach (var ch in chunks)
+            {
+                var b = ch?.Understory;
+                if (b == null || !ch.HasMesh) continue;
+                for (int i = 0; i < b.Count; i++)
+                {
+                    var d = b.Data[i];
+                    float dx = world.Grid.DxWrap(x, d.Row0.w), dz = -d.Row2.w - z, away = math.sqrt(dx * dx + dz * dz);
+                    if (away > 25f) continue;
+                    int c = 0;
+                    for (int k = 0; k < b.Count; k++) { float ex = b.Data[k].Row0.w - d.Row0.w, ez = b.Data[k].Row2.w - d.Row2.w; if (ex * ex + ez * ez < .36f) c++; }
+                    float score = c - away * .05f;
+                    if (score <= best) continue;
+                    bool clear = true;
+                    foreach (var o in new[] { ch.TreesA, ch.TreesB, ch.TreesC, ch.TreesD })
+                        for (int k = 0; o != null && clear && k < o.Count; k++) { float ex = o.Data[k].Row0.w - d.Row0.w, ez = o.Data[k].Row2.w - d.Row2.w; if (ex * ex + ez * ez < .2f) clear = false; }
+                    if (!clear) continue;
+                    best = score; most = c; found = d;
+                }
+            }
+            return most;
+        }
+
         /// <summary>Diagnostics (captures): the standing tree of a batch nearest map (x, z) with at least `near` trees of any kind within 1.2 of it and
         /// taller than `tall`; -1 distance when there is none. bushes: count the bushes round it too.</summary>
         public float TreeNear(int species, float x, float z, float tall, int near, out InstanceData found)
@@ -249,6 +280,7 @@ namespace SE.Runtime.Landscape
                 // fb/treepass: the woods a fire took (a copy of the whole map, a few KB, only while there are any), the crushed cells
                 WoodMem = woodKept > 0 ? new NativeArray<byte>(woodMem, Allocator.Persistent) : new NativeArray<byte>(1, Allocator.Persistent),
                 Crushed = new NativeArray<ulong>(cs * cs, Allocator.Persistent),
+                BurntAt = new NativeArray<int>(cs * cs, Allocator.Persistent),
             };
             if (woodKept > 0) for (int t = 0; t < woodMem.Length; t++) if (!WoodBurnt(t)) a.WoodMem[t] = 0;
             for (int lr = 0; lr < cs; lr++)
@@ -262,6 +294,8 @@ namespace SE.Runtime.Landscape
                     a.Fresh[lr * cs + lq] = trackFresh[t];
                     trackFresh[t] = 0;   // a lane topples once
                     a.Crushed[lr * cs + lq] = crushed[t];
+                    if (burntAt[t] == 0 && Growth[t] == 0 && JustBurnt(t)) burntAt[t] = math.max(1, (int)Time.time);
+                    a.BurntAt[lr * cs + lq] = burntAt[t];
                 }
             // this chunk's fell discs move into the job (each disc is listed once per hex it reaches)
             var mine = fellScratch; mine.Clear();
@@ -277,7 +311,7 @@ namespace SE.Runtime.Landscape
             p.ForestDrive = a;
             job.Tracks = a.Tracks; job.TrackFresh = a.Fresh; job.Fells = a.Fells; job.FellCount = mine.Count;
             job.FallA = a.FallA; job.FallInst = a.FallInst; job.FallSpecies = a.FallSpecies; job.FallCount = a.FallCount;
-            job.WoodMem = a.WoodMem; job.Crushed = a.Crushed;
+            job.WoodMem = a.WoodMem; job.Crushed = a.Crushed; job.BurntAt = a.BurntAt;
             job.LaneTrees = SE.Runtime.PerfFlags.OffTreeFell ? 0 : 1;
         }
 

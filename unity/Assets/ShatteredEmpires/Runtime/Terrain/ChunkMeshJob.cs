@@ -663,8 +663,9 @@ namespace SE.Runtime.Landscape
             return h > .90f ? math.lerp(green, c, .25f) : math.lerp(green, c, .72f + h * .22f);
         }
 
-        /// <summary>fb/treepass: the instance alpha of a plant that burnt out: past 50 (leafy, its variant kept) or below -50 (bare).</summary>
-        static float Burnt(float a) => a < -.5f ? -101f : 100f + math.frac(math.max(a, 0f));
+        /// <summary>fb/treepass: the instance alpha of a plant whose hex burnt out at `at` seconds (Time.time; -1000: before this client looked):
+        /// 1100 + at + its shrub variant when leafy, -(1101 + at) when bare. What the front never reached inside the hex chars from then on (SE/Foliage SE_PlantChar).</summary>
+        static float Burnt(float a, int at) => a < -.5f ? -(1101f + at) : 1100f + at + math.frac(math.max(a, 0f));
 
         /// <summary>R13: tree size by biome look: scrubby in the rocky desert, tall spruce in the boreal woods.</summary>
         float LookTreeScale(int b) => Look == BiomeLook.Desert ? .76f : Look == BiomeLook.Boreal && (b == 4 || b == 6) ? 1.06f : 1f;
@@ -1464,6 +1465,7 @@ namespace SE.Runtime.Landscape
                     // wood into grassland; WoodMem remembers it was one (TerrainRenderer.SetGrowth), and whether it was a dense core
                     int wood = TreePass != 0 && WoodMem.Length > i ? WoodMem[i] : 0, growBits = Growth.IsCreated ? Growth[lr * Cs + lq] : 0;
                     bool gStand = TreePass != 0 && ((growBits & 3) == 1 || (growBits & 3) == 2) && (growBits & 4) != 0 && (growBits >> 3) == 0;
+                    int burntAt = gStand && BurntAt.IsCreated && BurntAt[lr * Cs + lq] != 0 ? BurntAt[lr * Cs + lq] : -1000;
                     int tb = gStand && (wood & 1) != 0 ? 4 : b, under0 = understory, hedge0 = treeA;
                     float count = TreeCount(i, tb, cx, cz, grove);   // R12 / R13: dense stands, thinned at the edges, by biome
                     // §30 dense forest (infantry cannot pass): a closed canopy of darker trees over thick undergrowth.
@@ -1554,7 +1556,7 @@ namespace SE.Runtime.Landscape
                         int noShrub = int.MaxValue;   // a tree that goes over leaves no new bush
                         if (TreeLook != 0) { if (fdCut != 0 || topple) TreeVariety(v, i, t, tb, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref noShrub); else TreeVariety(v, i, t, tb, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref understory); }   // fb/treelook
                         if (!conifer && plantSnow > 0f) inst.Color = WithSnow(inst.Color);   // fb/treepass
-                        if (gStand) inst.Color.w = Burnt(inst.Color.w);   // fb/treepass
+                        if (gStand) inst.Color.w = Burnt(inst.Color.w, burntAt);   // fb/treepass
                         int species = conifer ? 1 : BroadleafSpecies(i, t, tb, dense, lined);
                         if (fdCut != 0) { if (fdFall) EmitFall(inst, species, x, y, z, fdAngle); continue; }   // fb/forestdrive; fb/treepass: the very tree that stood there goes over
                         if (topple) { EmitFall(inst, species, x, y, z, 100f + Hash(i * 61 + t, Seed + 23) * 6.283f); continue; }
@@ -1651,11 +1653,11 @@ namespace SE.Runtime.Landscape
                         {
                             // fb/treepass: the bushes of a burnt hex are charred; those a heavy hull drove over lie flat
                             var bush = Understory[u];
-                            if (gStand && gStage == 1) bush.Color.w = Burnt(bush.Color.w);
+                            if (gStand && gStage == 1) bush.Color.w = Burnt(bush.Color.w, burntAt);
                             if (LaneTrees != 0 && ShrubDown(i, lr * Cs + lq, bush.Row0.w, -bush.Row2.w, cx, cz)) Flatten(ref bush);
                             Understory[u] = bush;
                         }
-                    if (gStand && gStage == 1) for (int u = hedge0; u < treeA; u++) { var h = TreesA[u]; if (math.abs(h.Color.w) < 50f) { h.Color.w = Burnt(h.Color.w); TreesA[u] = h; } }
+                    if (gStand && gStage == 1) for (int u = hedge0; u < treeA; u++) { var h = TreesA[u]; if (math.abs(h.Color.w) < 50f) { h.Color.w = Burnt(h.Color.w, burntAt); TreesA[u] = h; } }
                     if (Foliage2 != 0 && Floor.IsCreated && gStage != 1) PlaceFloor(v, i, b, cx, cz, dense, ref floor);
                 }
             lo.subMeshCount = 1;
