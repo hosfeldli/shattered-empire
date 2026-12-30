@@ -155,8 +155,10 @@ namespace SE.Runtime.Effects
             if (bigH > 0f && R() < .5f)
             {
                 float g = .06f + R() * .04f;
-                FireSmoke6(bigTop, Wind * .3f + new float3((R() - .5f) * .05f, .15f + R() * .07f, (R() - .5f) * .05f), .035f + .02f * k, .26f + .14f * k + R() * .08f, 3.8f + R() * 1.6f,
-                    new float3(g, g * .96f, g * .92f), new float3(.27f, .26f, .25f), .42f + .15f * k, .45f, .05f, .12f, ground);
+                // (2026-12-30, the user: the rising smoke blocks a lot of the screen) a little thinner at combat zoom, less than a building's
+                SmokeThin(out float vt, out float vc); vt = math.lerp(1f, vt, .6f); vc = math.lerp(1f, vc, .6f);
+                FireSmoke6(bigTop, Wind * .3f + new float3((R() - .5f) * .05f, .15f + R() * .07f, (R() - .5f) * .05f), (.035f + .02f * k) * vt, (.26f + .14f * k + R() * .08f) * vt, 3.8f + R() * 1.6f,
+                    new float3(g, g * .96f, g * .92f), new float3(.27f, .26f, .25f), (.42f + .15f * k) * vc, .45f, .05f, .12f, ground);
             }
             if (R() < .45f) FlameSpot(new float3(point.x, ground, point.z), .16f + .08f * k, .6f);
             if (bigH > 0f) BuildingLight(key ^ 0x2A5, bigTop - new float3(0, bigH * .5f, 0), .45f + .4f * k, .6f);   // the hull and the ground round it lit (BurnSurface.cs)

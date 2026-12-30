@@ -293,6 +293,7 @@ namespace SE.Runtime.Effects
             if (b.Kind == BodyHull || b.Heat < .1f || ViewDistance > 70f) return;
             // about three times the flame's volume in smoke: a burning crown or building pours it out
             float rate = b.Kind == BodyCrown || b.Kind == BodySeat || b.Kind == BodySheet ? .8f : .35f;
+            if (b.Kind == BodySeat || b.Kind == BodySheet) { SmokeThin(out _, out float fewer); rate *= fewer; }   // fb/buildingfire: fewer of a building's billows at combat zoom
             if (bodySmokeBudget < 1f || R() > rate * b.Heat * dt * math.max(.4f, Intensity)) return;
             float dx = b.Pos.x - ViewFocus.x, dz = b.Pos.z - ViewFocus.z;
             if (viewPeriod > 0f) dx -= viewPeriod * math.round(dx / viewPeriod);

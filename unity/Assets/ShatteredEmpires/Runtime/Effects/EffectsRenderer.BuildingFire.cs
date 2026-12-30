@@ -313,7 +313,7 @@ namespace SE.Runtime.Effects
         void SmokeThin(out float thin, out float clear)
         {
             float far = math.saturate((ViewDistance - 5f) / 15f);
-            thin = math.lerp(.68f, .86f, far); clear = math.lerp(.66f, .9f, far);
+            thin = math.lerp(.62f, .86f, far); clear = math.lerp(.58f, .9f, far);   // (rework17 at .68 / .66: the band-1 column still a dark mass at combat zoom)
         }
 
         /// <summary>A burning building's heavy grey-black column (Plumes.cs PlumeOil's billow, thinned by <see cref="SmokeThin"/>).</summary>

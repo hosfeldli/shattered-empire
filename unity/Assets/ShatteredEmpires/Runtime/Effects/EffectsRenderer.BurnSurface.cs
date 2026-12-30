@@ -385,37 +385,55 @@ namespace SE.Runtime.Effects
             int made = 0;
             void Billow(float3 at, float3 outward, float s)
             {
-                if (made++ > 160) return;
+                if (made++ > 320) return;
                 float c = .2f + R() * .08f;   // a brown-grey of smoke and masonry dust
-                EmitBlast(at, outward * (.05f + R() * .05f) + new float3(0, .02f + R() * .03f, 0) + Wind * .04f, s * (.9f + R() * .25f), s * .5f, 2.2f + R() * 1.4f,
+                EmitBlast(at, outward * (.04f + R() * .04f) + new float3(0, .015f + R() * .025f, 0) + Wind * .04f, s * (.9f + R() * .25f), s * .5f, 2.2f + R() * 1.4f,
                     new float3(c, c * .92f, c * .82f), new float3(.5f, .46f, .4f), .97f, 0f, 1.6f, .01f, 24f + R() * 14f, false, .5f, gy);
             }
             System.Collections.Generic.List<FootRect> rects = null;
             bool boxes = b.Type != null && CityRenderer.Footprints.TryGetValue(b.Type, out rects) && rects.Count > 0;
             int nb = boxes ? rects.Count : 1;
+            FootRect Box(int q) => boxes ? rects[q] : new FootRect { X = 0, Z = 0, HalfW = r * .7f, HalfD = r * .7f, Yaw = 0, Top = top };
+            // (rework17: a billow fades out over its lowest part and where it meets a wall close behind it, so a ring hugging the
+            // walls left the hall's foot and the tower plain through the veil) the walls ringed a little way out, in rows up their
+            // height, and their foot by small low billows that stay dense near the ground; spaced wider if a big footprint
+            // would need more than ~300
+            float est = 0f;
             for (int q = 0; q < nb; q++)
             {
-                // a box of the footprint (building frame), or a disc of its radius
-                FootRect fr = boxes ? rects[q] : new FootRect { X = 0, Z = 0, HalfW = r * .7f, HalfD = r * .7f, Yaw = 0, Top = top };
+                var fr = Box(q); float bt = math.max(fr.Top > .02f ? fr.Top : top, .1f), s0 = math.clamp(.12f + .4f * bt, .16f, .34f), sf = math.clamp(.08f + .12f * bt, .09f, .14f);
+                float per = 4f * (fr.HalfW + fr.HalfD + s0 * 1.2f);
+                est += per / (s0 * .8f) * (1f + math.floor(bt / (s0 * .7f))) * 1.7f + 2f * per / (sf * .9f) + 6f;
+            }
+            float spread = math.max(1f, math.sqrt(est / 300f));
+            for (int q = 0; q < nb; q++)
+            {
+                var fr = Box(q);
                 float bt = math.max(fr.Top > .02f ? fr.Top : top, .1f);
                 math.sincos(fr.Yaw, out float rs, out float rc);
                 float s = math.clamp(.12f + .4f * bt, .16f, .34f);   // a billow about the height of a low hall
-                // round its walls, a little out from them: a row at the foot (its bottom on the ground) and rows up its height
-                float pw = fr.HalfW + s * .35f, pd = fr.HalfD + s * .35f, per = 4f * (pw + pd);
-                int around = math.clamp((int)math.ceil(per / (s * .8f)), 4, 32);
-                int rows = 1 + (int)math.floor(bt / (s * .9f));
-                for (int k = 0; k < around; k++)
+                float sf = math.clamp(.08f + .12f * bt, .09f, .14f);   // the foot's
+                for (int pass = 0; pass < 3; pass++)
                 {
-                    float t = (k + R() * .5f) / around * per, u, v; float3 nrm;
-                    if (t < 2f * pw) { u = -pw + t; v = pd; nrm = new float3(0, 0, 1); }
-                    else if ((t -= 2f * pw) < 2f * pd) { u = pw; v = pd - t; nrm = new float3(1, 0, 0); }
-                    else if ((t -= 2f * pd) < 2f * pw) { u = pw - t; v = -pd; nrm = new float3(0, 0, -1); }
-                    else { t -= 2f * pw; u = -pw; v = -pd + t; nrm = new float3(-1, 0, 0); }
-                    float lx = fr.X + u * rc + v * rs, lz = fr.Z - u * rs + v * rc;
-                    var on = new float3(nrm.x * rc + nrm.z * rs, 0, -nrm.x * rs + nrm.z * rc);
-                    var outward = new float3(on.x * cs + on.z * sn, 0, -on.x * sn + on.z * cs);
-                    for (int row = 0; row < rows; row++)
-                        Billow(Map(lx, lz, s * .45f + row * s * .9f), outward, s);
+                    // 0 the walls' rows, 1 their foot, 2 an outer ring of rows a billow further out (a second layer)
+                    bool foot = pass == 1;
+                    float sz = foot ? sf : s, off = foot ? sf * .7f : pass == 2 ? s * 1.25f : s * .6f;
+                    float pw = fr.HalfW + off, pd = fr.HalfD + off, per = 4f * (pw + pd);
+                    int around = math.clamp((int)math.ceil(per / (sz * (foot ? .9f : pass == 2 ? 1.25f : .8f) * spread)), 4, foot ? 48 : 32);
+                    int rows = foot ? 2 : 1 + (int)math.floor(bt / (s * .7f));
+                    for (int k = 0; k < around; k++)
+                    {
+                        float t = (k + R() * .5f) / around * per, u, v; float3 nrm;
+                        if (t < 2f * pw) { u = -pw + t; v = pd; nrm = new float3(0, 0, 1); }
+                        else if ((t -= 2f * pw) < 2f * pd) { u = pw; v = pd - t; nrm = new float3(1, 0, 0); }
+                        else if ((t -= 2f * pd) < 2f * pw) { u = pw - t; v = -pd; nrm = new float3(0, 0, -1); }
+                        else { t -= 2f * pw; u = -pw; v = -pd + t; nrm = new float3(-1, 0, 0); }
+                        float lx = fr.X + u * rc + v * rs, lz = fr.Z - u * rs + v * rc;
+                        var on = new float3(nrm.x * rc + nrm.z * rs, 0, -nrm.x * rs + nrm.z * rc);
+                        var outward = new float3(on.x * cs + on.z * sn, 0, -on.x * sn + on.z * cs);
+                        for (int row = 0; row < rows; row++)
+                            Billow(Map(lx, lz, foot ? sf * (.55f + .8f * row) : s * .5f + row * s * .7f), outward, sz);
+                    }
                 }
                 // over its roof
                 int cu = math.clamp((int)math.ceil(fr.HalfW * 2f / (s * 1.1f)), 1, 5), cv = math.clamp((int)math.ceil(fr.HalfD * 2f / (s * 1.1f)), 1, 5);

@@ -1898,7 +1898,7 @@ namespace SE.Runtime.App
                     yield return Subjects("night");
                     if (BfPart("collapse")) yield return Collapse("night");
                 }
-                if (BfHas("proof")) { atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood(); yield return Settle(1f); yield return Proof("day"); }
+                if (BfHas("proof")) { atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood(); yield return Settle(8f); yield return Proof("day"); }   // (rework17: the grade still stepped 3 s after night -> day)
                 Debug.Log("FB-SHOTS bldfire done at " + (Time.realtimeSinceStartup - r0).ToString("0") + " s");
                 atmosphere.TimeOfDay = keepTod; atmosphere.GameplayMood();
                 rts.PitchOverride = -1f;

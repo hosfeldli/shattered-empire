@@ -133,7 +133,7 @@ namespace SE.Runtime.Effects
                 Fire(g, .07f + R() * .03f, false);
             }
             // fb/firelook: white-grey over a vehicle fire; the rework (the research report: a burning vehicle under a black column): oily black
-            if (!EmitterNear(p, .25f)) Plume(p, .18f, BodiesOn && PerfFlags.OffVehFire2 ? PlumeAsh : PlumeOil);
+            if (!EmitterNear(p, .25f)) { SmokeThin(out float wt, out float wc); Plume(p, .18f * math.lerp(1f, wt, .6f), BodiesOn && PerfFlags.OffVehFire2 ? PlumeAsh : PlumeOil, math.lerp(1f, wc, .6f)); }   // fb/buildingfire: a little thinner at combat zoom (the user: the rising smoke blocks a lot of the screen)
         }
     }
 }
