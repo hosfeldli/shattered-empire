@@ -179,7 +179,7 @@ namespace SE.Runtime.Effects
                 // round it lit), grown with the fire and kept once open
                 {
                     float cr0 = math.min(eu, ev) * 1.2f + math.min(math.max(eu, ev), .25f) * .35f;
-                    float br = math.clamp(cr0 * math.lerp(.3f, .55f, g) * .7f, .04f, .22f);   // (rework7: up to .32 read as a disc over the roof)
+                    float br = math.clamp(cr0 * math.lerp(.25f, .45f, g) * .7f, .04f, .18f);   // (rework7: up to .32 read as a disc over the roof; rework8: .22 still a blot)
                     r.Breach = new float4(OnRect(cu, cv, RoofHeight(type, mStage, b, cu, cv, rc, rs)), math.max(br, r.Breach.w));
                     if (two || r.Breach2.w > 0f) r.Breach2 = new float4(OnRect(c2u, c2v, RoofHeight(type, mStage, b, c2u, c2v, rc, rs)), math.max(two ? br * .6f : 0f, r.Breach2.w));
                 }

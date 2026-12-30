@@ -578,20 +578,25 @@ Shader "SE/InstancedLit"
                         UNITY_BRANCH if (bb.breach < 2.0h)
                         {
                             half roofK = saturate(n.y * 2.5h - .5h);
+                            // (rework8: a smooth black blot with an orange halo) its edge torn at two scales, the debris inside
+                            // not one black, the rim a few short glowing ends, the margin charred unevenly, and its light on the
+                            // tiles a broken flicker close round it, faint by day (the sun drowns it)
                             half rag = (half)SE_CloudNoise(mp.xz * 11.0 + mp.y * float2(1.7, -2.3) + 9.1);
-                            half dd = bb.breach / (.75h + .5h * rag);
-                            half hole = (1.0h - smoothstep(.86h, .98h, dd)) * roofK;
+                            half rag2 = (half)SE_CloudNoise(mp.xz * 37.0 + mp.y * float2(-1.1, 2.9) + 1.7);
+                            half dd = bb.breach / (.72h + .5h * rag + .24h * (rag2 - .5h));
+                            half hole = (1.0h - smoothstep(.9h, .97h, dd)) * roofK;
                             half rimN = (half)SE_CloudNoise(mp.xz * 27.0 + mp.y * float2(-2.1, 1.3) + 3.3);
-                            half rim = smoothstep(.84h, .97h, dd) * (1.0h - smoothstep(.99h, 1.1h, dd)) * roofK * smoothstep(.42h, .7h, rimN);
-                            half scorch = (1.0h - smoothstep(.95h, 1.45h, dd)) * roofK;
+                            half rim = smoothstep(.86h, .96h, dd) * (1.0h - smoothstep(.97h, 1.05h, dd)) * roofK * smoothstep(.5h, .75h, rimN);
+                            half scorch = (1.0h - smoothstep(.95h, 1.2h + .5h * rag2, dd)) * roofK;
                             albedo = lerp(albedo, albedo * half3(.3h, .26h, .23h) + half3(.012h, .01h, .008h), scorch * .85h);
-                            albedo = lerp(albedo, half3(.015h, .012h, .01h), hole);
+                            albedo = lerp(albedo, half3(.03h, .024h, .02h) * (.6h + .8h * rag2), hole);
                             smoothness *= 1.0h - scorch;
                             half gap = (half)SE_CloudNoise(mp.xz * 31.0 + float2(_Time.y * .05, -_Time.y * .08) + 5.5);
                             half flickB = .75h + .25h * (half)sin(_Time.y * 2.1 + rag * 11.0);
-                            burnGlow += bb.heat * (hole * smoothstep(.62h, .86h, gap) * .55h * flickB + rim * .5h * (.8h + .2h * flickB));
-                            burnTint = lerp(burnTint, half3(1.0h, .3h, .05h), hole);
-                            breachLit = bb.heat * roofK * (1.0h - hole) * saturate(1.0h - (dd - .95h) / .55h);
+                            burnGlow += bb.heat * (hole * smoothstep(.55h, .82h, gap) * .5h * flickB + rim * .4h * (.8h + .2h * flickB));
+                            burnTint = lerp(burnTint, half3(1.0h, .28h, .045h), hole);
+                            breachLit = bb.heat * roofK * (1.0h - hole) * saturate(1.0h - (dd - .95h) / .35h) * smoothstep(.3h, .7h, rimN)
+                                * (half)lerp(.2, 1.0, saturate(_SE_BurnFront.w));
                         }
                         // slow: ~.3 Hz and ~.13 Hz swells (a room fire's beat behind a window, not a flicker)
                         half beat = .78h + .14h * (half)sin(_Time.y * 1.9 + mp.x * 5.0 + mp.z * 3.0) + .08h * (half)sin(_Time.y * .83 + mp.y * 7.0);
