@@ -16,6 +16,19 @@ Stage 1 (one oak, one bush) was accepted from the r4 pictures; stage 2 brings th
 | 9 | Ground contact | bushes stand .045 into the ground; trunks cast their own shadow again; ferns are today's model |
 | 10 | Placement | a real rule gap, not staging, NOT changed: `CityRenderer.IsBlocked(tile)` (CityRenderer.cs, about line 127) keeps trees off buildings, roads and urban ground but not off `Ruins`, so a wood grows through a ruined building. `\|\| Ruins.ContainsKey(tile)` there would close it |
 
+## Burnt woods
+What was wrong: the moment a wood burnt out, the server turns the hex into grassland, and the client swapped its 14 or so trees for 4 to 6 thin fir snags, took its bushes away and moved and shrank the trees beside it.
+- A hex that burns down now keeps its own trees and bushes, every one in its place, charred (`ChunkMeshJob` `gStand`, `WasWood`; `TerrainRenderer.RememberWoods` notes which hexes are woods before the fire takes them). Green, brown, black and leafless run on the fire's own char without a swap at any distance.
+- Ash turning to scrub (400 s later): a third of the trunks stay, the others topple one after another over about half a minute, low bushes come up between them.
+- The far models burn with the same charcoal and the same thinned crown as the near ones (`SE_ImpostorShade`). Leaves that have burnt away cast no shadow and hide no unit. The burn's holes are fixed to the plant and no longer swim in the wind.
+- Crown flames get the kind's own height and crown width (`TerrainRenderer.Crowns`): an oak burns wide, a poplar as a column. The flames themselves are the fire lane's.
+
+## Falling trees
+What was wrong: a pushed tree was replaced by a generic one of another shape, turn and size, without a shadow, swayed while lying, and sank by a quarter of its size before it vanished.
+- The very tree that stood there goes over (`EffectsRenderer.FallingTrees.cs`): same model, detail levels, turn, colour, snow or char, with its shadow. It turns about its foot, slow at first and then fast, rocks once, and comes to rest along the slope with the crown pressed on the ground side. It lies 22 s, then sinks away fully before it is removed.
+- A hull that drives over a felled tree presses it to the ground. Bushes under a hull go flat and stay flat, also after a rebuild (`TerrainRenderer.CrushShrubs`, 8 x 8 cells per hex), until the lane grows over.
+- Charred trunks can be pushed over like green ones.
+
 ## Files
 - `tools/blender/leaf_sprays.py` (new): the leaf-spray rasterizer (numpy only). `tools/blender/build_trees4.py` (new): F4 models, FoliageAtlas3, FoliageLeafN.
 - `tools/blender/preview_trees.py` (new): a software preview of a model with today's and the new shading, and an overdraw count.
@@ -36,7 +49,9 @@ With `-perf-off treepass` the F3 files are loaded by the same names (`ModelLibra
 
 ## Merge notes
 - Merged with local main ba3a03c1 (the finished forest fire): conflicts only in `PerfFlags.cs` (both entries kept) and one line of `Foliage.shader` (the fire's leaf cut and the spray's edge, both kept).
-- **Instance alpha of trees and shrubs** has a new meaning: a leafy plant carries its shrub variant (0, .2, .4, .6, .8) plus k, a bare one -1 - k, where k (0 to 16) is the lying-snow weight in sixteenths. Read it with `SE_PlantVariant` / `SE_PlantSnow` (Foliage.shader) and test "bare" with `a < -.5`.
+- **Instance alpha of trees and shrubs** has a new meaning: a leafy plant carries its shrub variant (0, .2, .4, .6, .8) plus k, a bare one -1 - k, where k (0 to 16) is the lying-snow weight in sixteenths. **Burnt out: 100 + variant, or -101 when bare** (`ChunkMeshJob.Burnt`; test with `abs(a) > 50`). Read it with `SE_PlantVariant` / `SE_PlantSnow` (Foliage.shader) and test "bare" with `a < -.5`.
+- `TerrainRenderer.OnFall` now hands over the instance itself, its batch (0 broadleaf or birch, 1 conifer, 2 oak, 3 poplar), its foot and the fall angle (100 and up: a charred trunk in its own time). `SetGrowth` also takes the burning rows.
+- The bush batches set `_SE_ImpParams.w` to 1 (a bush: pressed flat under a pusher).
 - Bare trees show their leaf cards as winter twigs (surface 17, a second row of cells in FoliageAtlas3); in the depth and shadow passes the cards still collapse. `FoliageSprays.BuildMips` keeps the twigs' coverage down the mips.
 - Trunks and limbs cast shadows without the normal bias (it is wider than a twig, so thin limbs were turned inside out and a bare crown threw a solid shadow).
 - `Foliage.shader`: every change sits in a block marked `fb/treepass`; the fire hooks of the fire lanes are not touched. New properties are at the end of the property block and of the CBUFFER.
