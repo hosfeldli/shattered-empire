@@ -67,15 +67,15 @@ wall sensor_post 0.1100 -0.0800 0.0650 0.0500 0.0000
 mount sensor_post 0.0000 0.0000 0.5700
 plate repair_point -0.1200 0.2220 0.0400 @2
 wall repair_point -0.2000 -0.1900 0.0450 0.0300 0.0000
-smoke power_plant -0.0200 -0.4300 0.6600 0 0.420 @1
-smoke power_plant 0.0550 -0.4300 0.6600 0 0.420 @2
-smoke power_plant 0.3100 -0.3367 0.3100 1 0.420 @1
-smoke power_plant 0.3100 -0.1500 0.3100 1 0.420 @1
-smoke power_plant 0.3100 0.0367 0.3100 1 0.420 @2
+mark power_plant 0.0280 0.0520 0.2220 0.0660 0.0130 0.0050 @2
+smoke power_plant 0.0140 -0.4060 0.7650 0 0.420 @2
+smoke power_plant 0.0140 -0.2780 0.7200 0 0.420 @0
+smoke power_plant 0.3100 -0.3407 0.3060 1 0.420 @1
+smoke power_plant 0.3100 -0.1500 0.3060 1 0.420 @2
+smoke power_plant 0.3100 0.0407 0.3060 1 0.420 @2
 wall power_plant -0.1900 -0.2200 0.2800 0.2650 0.0000
 wall power_plant 0.3100 -0.1500 0.1200 0.2900 0.0000
 wall power_plant -0.2600 0.2800 0.1500 0.0500 0.0000
-mark power_plant -0.0400 0.0420 0.2100 0.1400 0.0250 0.0060 @2
 wall barricade -0.1950 -0.0315 0.1100 0.0250 -0.3200
 wall barricade 0.0000 0.0000 0.1100 0.0250 0.0000
 wall barricade 0.1950 -0.0315 0.1100 0.0250 0.3200
