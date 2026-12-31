@@ -3860,6 +3860,9 @@ namespace SE.Runtime.App
             // only when asked for by name (-fb-only explosions), so a full run keeps its length
             if (battleKey == "fbshots" && only.Contains(",explosions,")) yield return ExplosionShots(field, Cam, Wait, Shot);
 
+            // base kit (2026-12-30): every facility close, front, back and damaged (GameBootstrap.FacilityShots.cs)
+            if (battleKey == "fbart" && only.Contains(",faclook,")) yield return FacilityLookShots(Cam, Shot, Settle);
+
             // artaudit (2026-12-23): the art audit's line-up ('fbart' staging, devFeedbackScenario.js stageArt; tools/fb-shots.mjs
             // --scenario=art). Your base at three zooms and low, each ring facility close and low, each field structure close, the
             // structure line, each infantry type close and the row, the nearest neutral settlements and point sites, a road
