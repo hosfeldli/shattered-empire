@@ -36,6 +36,8 @@ LOD_TRIS = 1400   # a stage heavier than this gets a _lo (level 1); was 2600, wh
 # _lod2 (every stage, art round 2): the _lo build with parts under min_long / thinner than min_thin dropped, then a
 # gentle collapse toward LOD2_SHARE of the stage (never below half of what is left): roofs, walls and the silhouette.
 LOD2_SHARE, LOD2_LONG, LOD2_THIN = .08, .09, .018
+# 2026-12-30: a level 1 above LO_HEAVY triangles (the headquarters: up to 28,000) loses its smallest parts and is collapsed too
+LO_HEAVY, LO_LONG, LO_THIN = 6000, .035, .007
 
 PAL.update({
     # base-art 2026-12-12: weathered, less pale; the Base atlas tiles (se_buildkit.BASE_ATLAS) add stains and streaks on top
@@ -888,6 +890,7 @@ for r in ([] if NOBUILD else recs):
         lo = '-'
         if f > LOD_TRIS:
             b = realize(r, stage, lod=True)
+            if b.tri_count() > LO_HEAVY: se_lod.simplify_static(b, LO_LONG, LO_THIN, LO_HEAVY, .45)
             _, lo = b.export(os.path.join(OUT, b.name + '.bytes'), ao_radius=.07, ao_rays=8, atlas=BASE_ATLAS, scale=r.scale)
             if lo > f * .85:   # the cheap build saved nothing (coarser damage can add rubble): no level 1
                 os.remove(os.path.join(OUT, b.name + '.bytes')); lo = '-'
