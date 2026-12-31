@@ -3862,6 +3862,7 @@ namespace SE.Runtime.App
 
             // base kit (2026-12-30): every facility close, front, back and damaged (GameBootstrap.FacilityShots.cs)
             if (battleKey == "fbart" && only.Contains(",faclook,")) yield return FacilityLookShots(Cam, Shot, Settle);
+            if (battleKey == "fbart" && only.Contains(",silolaunch,")) yield return SiloLaunchShots(Cam, Shot, Settle);   // the silo's doors and a launch (GameBootstrap.SiloShots.cs)
 
             // artaudit (2026-12-23): the art audit's line-up ('fbart' staging, devFeedbackScenario.js stageArt; tools/fb-shots.mjs
             // --scenario=art). Your base at three zooms and low, each ring facility close and low, each field structure close, the

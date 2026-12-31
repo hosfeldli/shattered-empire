@@ -98,10 +98,10 @@ namespace SE.Runtime.Effects
             }
         }
 
-        /// <summary>An armed silo breathing steam from its vents (call about once a second).</summary>
-        public void SiloVent(float3 p, float size)
+        /// <summary>An armed silo breathing steam from its vents (call about once a second); atMouth: p is the vent's mouth itself.</summary>
+        public void SiloVent(float3 p, float size, bool atMouth = false)
         {
-            var at = new float3(p.x + (R() - .5f) * size * .4f, GroundOr(p) + size * .35f, p.z + (R() - .5f) * size * .4f);
+            var at = atMouth ? p + new float3((R() - .5f) * .06f, 0, (R() - .5f) * .06f) : new float3(p.x + (R() - .5f) * size * .4f, GroundOr(p) + size * .35f, p.z + (R() - .5f) * size * .4f);
             Emit(at, Wind * .2f + new float3(0, .22f + R() * .1f, 0), size * .14f, size * .3f, 2.4f + R(),
                 new float3(.92f, .92f, .9f), new float3(.84f, .85f, .87f), .32f, false, 0, .7f, .04f);
         }
