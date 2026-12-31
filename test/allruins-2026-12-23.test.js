@@ -81,7 +81,7 @@ test('every wreck the destroyed-base look picks has a destroyed stage', () => {
   assert.match(world, /RuinTile\(t, cx, cz, ruin\.Type\)/);
   const slicing = code(read('Cities/CityRenderer.Slicing.cs'));
   assert.match(slicing, /DestroyedBaseParcel\(parcel, site\)/);
-  assert.match(slicing, /!held && DestroyedLook\(site\)\) DestroyedBaseGround/);
+  assert.match(slicing, /!held && DestroyedLook\(site\)\) \{ var razed = DestroyedBaseGroundSteps\(/);
 });
 
 test('the rules still see ruined cities as before (kinds, parcels, no razed flag)', () => {

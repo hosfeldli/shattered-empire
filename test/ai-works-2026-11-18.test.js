@@ -19,6 +19,18 @@ const fieldOf = (g, id) => [...g.buildings.values()].filter((b) => b.owner === i
 const trenchesOf = (g, id) => [...g.fieldworks.values()].filter((f) => f.owner === id);
 const armyOf = (g, id) => [...g.units.values()].filter((u) => u.owner === id && !u.auto).length;
 
+// Whether a structure lies along a threat axis of a base it stands by, toward the attackers of an emergency, or right at
+// the base; null when no base is near. Any base within reach counts, not only the nearest: two bases can stand almost
+// equally far from a structure (seed 41 after the 2026-12-18 pass: a watchtower on Ashby Crossing's axis, 6.25 from it
+// and 6.24 from Signal Point).
+function onAxis(g, b) {
+  const w = g.civs[b.owner].aiPlan?.works;
+  const near = g.sites.filter((s) => s.owner === b.owner && s.slots && distance(s, b) <= 11).sort((x, y) => distance(x, b) - distance(y, b));
+  if (!w || !near.length) return null;
+  const fits = (s) => { const a = _test.bearing(s, b); return (w.bases[s.id]?.axes || []).some((x) => _test.angDiff(x.a, a) < 1.0) || w.attacks.some((r) => r.site === s.id && _test.angDiff(r.a, a) < 1.0) || distance(s, b) < 3.6; };
+  return { ok: near.some(fits), text: `${b.type} at bearing ${_test.bearing(near[0], b).toFixed(2)} of ${near[0].name}` };
+}
+
 // one headless AI match per configuration, shared by the tests below (15 minutes of hard AIs)
 const MINUTES = 15;
 const matches = new Map();
@@ -34,7 +46,7 @@ function match(enabled, seed = 41, minutes = MINUTES) {
       if (i % 600 === 0) army.push(g.civs.map((c) => armyOf(g, c.id)));
       // the road rule is checked where each structure was placed (a claim road laid later may pass beside it)
       for (const b of g.buildings.values()) if (!placed.has(b.id) && ACTION_BUILDINGS[b.type].field && !b.perimeterSlot)
-        placed.set(b.id, { type: b.type, owner: b.owner, onRoad: onRoad(g, b.x, b.z, ACTION_BUILDINGS[b.type].radius), tile: b.tile });
+        placed.set(b.id, { type: b.type, owner: b.owner, onRoad: onRoad(g, b.x, b.z, ACTION_BUILDINGS[b.type].radius), tile: b.tile, axis: ACTION_BUILDINGS[b.type].attack ? onAxis(g, b) : null });
     }
   } finally { AI_WORKS.enabled = was; }
   const out = { g, army, placed };
@@ -48,21 +60,6 @@ test(`AI bases get defenses on their threat axes within ${MINUTES} minutes, at l
     const w = civ.aiPlan.works;
     assert.ok(w, 'the AI keeps a works plan');
     const bases = g.sites.filter((s) => s.owner === civ.id && s.slots);
-    const armed = armedOf(g, civ.id);
-    // fb/aiair (2026-12-23): only while a rival is alive, as for the main axis below: this seed's match now ends at
-    // minute 13 and the winner's axes, recomputed after the last rival fell, face its roads (an emergency guard post
-    // built toward the attackers at minute 12 then reads as off-axis)
-    const contested = g.civs.some((c) => c.alive && c.id !== civ.id && g.hostile(civ.id, c.id));
-    for (const b of contested ? armed : []) {
-      // every planned structure lies along an axis of a base it stands by (or toward the attackers of an emergency).
-      // Any base within reach counts, not only the nearest: two bases can stand almost equally far from a structure
-      // (seed 41 after the 2026-12-18 pass: a watchtower on Ashby Crossing's axis, 6.25 from it and 6.24 from Signal Point)
-      const near = bases.filter((s) => distance(s, b) <= 11).sort((x, y) => distance(x, b) - distance(y, b));
-      if (!near.length) continue;
-      const fits = (s) => { const a = _test.bearing(s, b); return (w.bases[s.id]?.axes || []).some((x) => _test.angDiff(x.a, a) < 1.0) || w.attacks.some((r) => r.site === s.id && _test.angDiff(r.a, a) < 1.0) || distance(s, b) < 3.6; };
-      const s = near[0];
-      assert.ok(near.some(fits), `${b.type} at bearing ${_test.bearing(s, b).toFixed(2)} is off every threat axis of ${s.name}`);
-    }
     // the main axis of the main base faces the enemy (a known or presumed enemy base, or the attacks it suffered)
     const home = bases.sort((x, y) => y.tier - x.tier || x.id - y.id)[0];
     const axes = home && w.bases[home.id]?.axes;
@@ -71,6 +68,11 @@ test(`AI bases get defenses on their threat axes within ${MINUTES} minutes, at l
     const rivals = g.civs.some((c) => c.alive && c.id !== civ.id && g.hostile(civ.id, c.id));
     if (axes?.length && rivals) assert.ok(axes[0].kinds.some((k) => k === 'enemy' || k === 'attack' || k === 'border'), `main axis kinds ${axes[0].kinds}`);
   }
+  // every planned structure lay along an axis when it was placed (2026-12-30: checked there and for both sides, not at the
+  // end of the match: the axes follow the front, and a guard post built on the axis at minute 6 stood off the new one)
+  let onAxes = 0;
+  for (const b of placed.values()) if (b.axis) { onAxes++; assert.ok(b.axis.ok, `${b.axis.text} was placed off every threat axis`); }
+  assert.ok(onAxes >= 3, `${onAxes} defenses checked`);
   // counted as built (placed during the match), not as still standing at the end: this seed's match is won by one AI
   // before minute 15, and the loser's defenses destroyed in that war were built too (2026-11-20: the exact-slot and AI
   // reinforcement fixes moved the win 30 s earlier, before the winner's third structure went up: 2 left standing, 5 built)

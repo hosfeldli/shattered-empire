@@ -13,7 +13,6 @@ const { distance, tileAt } = await import('../server/sim/actionNavigation.js');
 const { moveGroup } = await import('../server/sim/actionOrders.js');
 const { _behaviour } = await import('../server/sim/actionAI.js');
 const { TICK_HZ } = await import('../server/sim/constants.js');
-const { CENTRE_BLOCK } = await import('../server/sim/staticObstacles.js');
 
 const create = (seed) => new ActionGame({ id: 'follow-' + seed, seed, style: 'pangaea', slots: [{ human: true }, { human: true }] });
 const run = (g, seconds) => { for (let i = 0; i < seconds * TICK_HZ; i++) { g.tick(); g.outbox.length = 0; } };
@@ -29,8 +28,12 @@ for (const seed of [3, 7]) {
     const civ = g.civs[0], hq = [...g.buildings.values()].find((b) => b.owner === civ.id && b.type === 'town');
     const u = g.spawn(civ, 'technical', hq, 1.4);
     // a hair in front of the headquarters, facing it; its order lies the other way, out of the court (fb/citywalls3:
-    // the courtyard inside the headquarters is solid now, so it noses into the centre disc's edge instead)
-    put(g, u, g.buildingPoint(hq, 0, CENTRE_BLOCK.base + ACTION_UNITS.technical.radius + .02));
+    // the courtyard inside the headquarters is solid now, so it noses into the outline's edge instead; 2026-12-30: the first
+    // place it can stand on that side, whatever the size of the headquarters)
+    const reach = hq.radius + ACTION_UNITS.technical.radius;
+    let out = .3; while (out < reach + .05 && !g.nav.canStand(g.buildingPoint(hq, 0, out).x, g.buildingPoint(hq, 0, out).z, ACTION_UNITS.technical)) out += .01;
+    assert.ok(out > .5 && out < reach + .05, `it stands right at the wall (${out.toFixed(2)} from the centre)`);
+    put(g, u, g.buildingPoint(hq, 0, out));
     u.yaw = (hq.yaw || 0) + Math.PI;
     assert.ok(g.nav.canStand(u.x, u.z, ACTION_UNITS.technical), 'it stands there');
     const to = g.nav.nearest(g.buildingPoint(hq, 0, 5), ACTION_UNITS.technical, 2);
