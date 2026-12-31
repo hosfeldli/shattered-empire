@@ -43,12 +43,13 @@ namespace SE.Runtime.Cities
         /// <summary>fb/turrets: perimeter turrets draw the base emplacement (Bld_city_turret2) and the Def_pt_* heads; -perf-off turret2: the old ones.</summary>
         static bool Turret2 => !PerfFlags.OffTurret2 && HasStaged("city_turret2");
         const int StageCount = 4;
-        static int ModelSlots => StagedKeys.Length * StageCount;
+        // after the staged buildings: the city wall's modules (Wall_*, CityRenderer.Walls2.cs), one slot each
+        static int ModelSlots => WallSlots + WallModelCount;
         static Mesh[] stagedHi, stagedLo;
         // 2026-11-20 (performance): meshes are decoded the first time a building of that type and stage is drawn, not
         // all ~120 at once, so a match only holds the models it shows and nothing hitches when the first base appears.
         static bool[] hiLoaded, loLoaded;
-        static string StagedName(int slot) => "Bld_" + StagedKeys[slot / StageCount] + "_s" + (slot % StageCount);
+        static string StagedName(int slot) => slot >= WallSlots ? WallModelName(slot - WallSlots) : "Bld_" + StagedKeys[slot / StageCount] + "_s" + (slot % StageCount);
         static Mesh HiMesh(int slot)
         {
             if (!hiLoaded[slot]) { hiLoaded[slot] = true; stagedHi[slot] = ModelLibrary.Get(StagedName(slot)); }

@@ -79,6 +79,8 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'razedold') args.push('-battle', 'fbrazedold', '-fb-only', 'razed');
   // --scenario=walls (fb/citywalls, 2026-12-23): your city's wall at each level, hostiles turned back at a gate, a breach, a large rock (group 'walls')
   if (arg('scenario', '') === 'walls') args.push('-battle', 'fbwalls', '-fb-only', 'walls');
+  // --scenario=walllook (2026-12-30): the authored wall at each level: gate shut and open, in work, damaged, breached, from the play camera and close (group 'walllook')
+  if (arg('scenario', '') === 'walllook') args.push('-battle', 'fbwalls', '-fb-only', 'walllook');
   // rcpolish (2026-12-28; server devRcPolishScenario.js, client GameBootstrap.RcPolishShots.cs): --scenario=samroof the HQ roof's
   // city AA launcher at defence level 2 and 3; --scenario=sitefog a construction site in the fog before and after it is finished;
   // --scenario=tidewalls a ~70 s camera run of the Black Tide breaking on your reinforced wall (for a recording, no stills)

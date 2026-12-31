@@ -16,9 +16,11 @@ namespace SE.Runtime.Cities
     /// inside of the wall behind its piers while the gate's owner or an ally is within reach of the mouth, and close
     /// about a second after the last one has gone. A hostile unit never opens it, as the server refuses it the gate
     /// (gateRefusal, unitMotion). Remembered (fogged) gates are drawn shut.
+    /// 2026-12-30: the leaves are the authored wall's sections (Models/Wall_1leaf, Wall_2leaf ..., build_base_wall.py), about ten a
+    /// gate, each gate at its own detail level; the box leaves stay for -perf-off walls2.
     /// Cost: the gate list is rescanned once a second (marking the hexes round each mouth in a per-hex index); each frame
-    /// one pass over the unit records reads that index for the unit's hex and measures only the units on a gate hex; ~20
-    /// box instances per gate in one batch. No allocation per frame.
+    /// one pass over the unit records reads that index for the unit's hex and measures only the units on a gate hex. No
+    /// allocation per frame.
     /// </summary>
     public sealed unsafe partial class CityRenderer
     {
@@ -77,6 +79,7 @@ namespace SE.Runtime.Cities
                 }
             }
             gateKeep.Clear();
+            RecheckWallEnds();   // CityRenderer.Walls2.cs
         }
 
         readonly Dictionary<int, (float open, float at)> gateKeep = new Dictionary<int, (float, float)>();
@@ -87,6 +90,9 @@ namespace SE.Runtime.Cities
             gateAt[t] = idx;
             gateMarked.Add(t);
         }
+
+        /// <summary>Captures only (group 'walllook'): every gate stands open.</summary>
+        public static bool HoldGatesOpen;
 
         /// <summary>fb/unitexit: when set (the capture's cost probe), the time spent animating gates accumulates in GateTicks.</summary>
         public static bool CostProbe;
@@ -105,6 +111,7 @@ namespace SE.Runtime.Cities
             if (gateLeaves == null)
                 gateLeaves = new InstanceBatch(MeshKit.Box, RenderResources.Instanced, 256) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f) };
             gateLeaves.Clear();
+            for (int i = 0; i < leafBatches.Length; i++) if (leafBatches[i] != null && leafBatches[i].Count > 0) leafBatches[i].Clear();
             if (PerfFlags.OffGates) return;   // the leaves stay composed open in the cells (CityRenderer.Walls.cs WallGate)
             float now = Time.time;
             if (now >= gateScanAt || now < gateScanAt - 2f) { gateScanAt = now + 1f; ScanGates(); }
@@ -136,10 +143,58 @@ namespace SE.Runtime.Cities
             for (int i = 0; i < gates.Count; i++)
             {
                 var g = gates[i];
-                bool want = g.Memory >= 1f && now - g.FriendAt < 1.1f;
+                bool want = g.Memory >= 1f && now - g.FriendAt < 1.1f || HoldGatesOpen;
                 g.Open = Mathf.MoveTowards(g.Open, want ? 1f : 0f, dt / (want ? .9f : 1.2f));
                 gates[i] = g;
-                GateLeaves(g);
+                if (Walls2) LeafModules(g); else GateLeaves(g);
+            }
+        }
+
+        // ------------------------------------------------------------------ the authored leaves
+        const float LeafLine = .088f, LeafSection = .16f;   // the rail's distance inside the wall's line (Wall_sill), a section's length
+        /// <summary>By level, plain section or edge section (the striped edge that meets the other leaf), and detail level; made on first use.</summary>
+        readonly InstanceBatch[] leafBatches = new InstanceBatch[3 * 2 * 3];
+
+        InstanceBatch LeafBatch(int li, bool edge, int lod)
+        {
+            edge &= li > 0;   // level 1 has no striped edge
+            int i = (li * 2 + (edge ? 1 : 0)) * 3 + lod;
+            if (leafBatches[i] != null) return leafBatches[i];
+            string name = "Wall_" + (li + 1) + "leaf" + (edge ? "e" : "");
+            var mesh = lod == 0 ? null : ModelLibrary.Get(name + (lod == 1 ? "_lo" : "_lod2"));
+            if (mesh == null) mesh = ModelLibrary.Get(name);
+            if (mesh == null) mesh = MeshKit.Box;
+            return leafBatches[i] = new InstanceBatch(mesh, RenderResources.Surface(SurfaceKind.Plain), 32) { Bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f) };
+        }
+
+        /// <summary>A gate's two leaves at its open state, each a row of sections on the rail inside the wall's line: shut they cover
+        /// half the mouth each, open they stand behind their gate house.</summary>
+        void LeafModules(in GateState g)
+        {
+            int li = g.Level - 1;
+            float pier = GatePierW(li) * .5f, rail = g.R - LeafLine;
+            float length = g.Half * g.R - pier + .042f;   // reaching behind the pier, so no gap shows past it
+            int n = Mathf.Max(2, Mathf.RoundToInt(length / LeafSection));
+            float slide = math.smoothstep(0f, 1f, g.Open) * (length + pier - .042f);
+            int lod = 0;
+            if (ViewLod.Valid)
+            {
+                float dx = world.Grid.DxWrap(ViewLod.Eye.x, g.Mouth.x), dz = -g.Mouth.y - ViewLod.Eye.z, d2 = dx * dx + dz * dz + ViewLod.Eye.y * ViewLod.Eye.y;
+                lod = d2 > ModelLoDistance * ModelLoDistance * 6.25f ? 2 : d2 > ModelLoDistance * ModelLoDistance ? 1 : 0;
+            }
+            var size = new float3(length / n / LeafSection, 1f, 1f);
+            var tint = new float4(new float3(g.Memory), Lift);
+            for (int e = -1; e <= 1; e += 2)
+            {
+                var foot = g.Origin + Polar(g.Mid + e * (length * .5f + slide) / rail) * rail;
+                float y = Ground(foot.x, foot.y) - .004f;   // one height for the whole leaf: it is stiff
+                for (int k = 0; k < n; k++)
+                {
+                    float a = g.Mid + e * ((k + .5f) / n * length + slide) / rail;
+                    var at = g.Origin + Polar(a) * rail;
+                    if (OverWater(at)) continue;
+                    LeafBatch(li, k == 0, lod).Add(InstanceData.TRS(MapSpace.W(new float3(at.x, y, at.y)), MapSpace.Yaw(a) + (e > 0 ? 0f : math.PI), size, tint));
+                }
             }
         }
 
@@ -148,10 +203,10 @@ namespace SE.Runtime.Cities
         void GateLeaves(in GateState g)
         {
             int li = g.Level - 1;
-            float pierH = GatePierH(li), pierW = GatePierW(li);   // fb/defpass2: the gate towers' size (CityRenderer.Walls2.cs)
+            float pierH = GatePierH(li), pierW = GatePierW(li);   // CityRenderer.Walls2.cs
             float lh = pierH * (li == 0 ? .62f : .72f);
             float leaf = g.Half * g.R - pierW * .5f + .006f;   // each covers its half of the mouth, overlapping at the middle
-            float inner = g.R - math.max(pierW, WallThick(li)) * .5f - .01f;   // clear of the piers as it slides behind them
+            float inner = g.R - math.max(pierW, WallT[li]) * .5f - .01f;   // clear of the piers as it slides behind them
             float slide = math.smoothstep(0f, 1f, g.Open);
             var gs = GateSteel * g.Memory;
             for (int e = -1; e <= 1; e += 2)
@@ -166,12 +221,6 @@ namespace SE.Runtime.Cities
                 gateLeaves.Add(InstanceData.TRS(MapSpace.W(new float3(along.x, gy + .008f, along.y)), yaw, new float3(leaf, .012f, .01f), new float4(gs, 0)));
                 gateLeaves.Add(InstanceData.TRS(MapSpace.W(new float3(along.x, gy + lh - .012f, along.y)), yaw, new float3(leaf, .012f, .01f), new float4(gs, 0)));
                 gateLeaves.Add(InstanceData.TRS(MapSpace.W(new float3(along.x, gy + lh * .5f, along.y)), yaw, new float3(leaf, .007f, .008f), new float4(gs * .9f, 0)));
-                // fb/defpass2: a steel plate behind the bars and a hazard band across it, so a shut gate reads as shut
-                if (Walls2)
-                {
-                    gateLeaves.Add(InstanceData.TRS(MapSpace.W(new float3(along.x, gy + .012f, along.y)), yaw, new float3(leaf * .98f, lh - .02f, .004f), new float4(gs * .62f, 0)));
-                    gateLeaves.Add(InstanceData.TRS(MapSpace.W(new float3(along.x, gy + lh * .3f, along.y)), yaw, new float3(leaf * .99f, .014f, .012f), new float4(HazardYellow * g.Memory, .1f)));
-                }
                 int bars = math.max(4, (int)(leaf / .045f));
                 var tan = Tan(a);
                 for (int bar = 0; bar <= bars; bar++)
@@ -185,7 +234,16 @@ namespace SE.Runtime.Cities
             }
         }
 
-        void DrawGates(WrapImages images) => gateLeaves?.DrawImages(images);
-        void DisposeGates() => gateLeaves?.Dispose();
+        void DrawGates(WrapImages images)
+        {
+            if (gateLeaves != null && gateLeaves.Count > 0) gateLeaves.DrawImages(images);
+            foreach (var batch in leafBatches) if (batch != null && batch.Count > 0) batch.DrawImages(images);
+        }
+
+        void DisposeGates()
+        {
+            gateLeaves?.Dispose();
+            for (int i = 0; i < leafBatches.Length; i++) { leafBatches[i]?.Dispose(); leafBatches[i] = null; }
+        }
     }
 }
