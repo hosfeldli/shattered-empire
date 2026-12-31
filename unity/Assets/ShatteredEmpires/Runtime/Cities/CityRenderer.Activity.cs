@@ -8,6 +8,14 @@ namespace SE.Runtime.Cities
     {
         struct AnimatedFlag { public float3 Position, Color; public float Scale; public int Seed; }
         InstanceBatch activityBoxes, activityRotors, activityDishes;
+        // The turning fans of the working facilities, on the fans modelled in tools/blender/build_fac_<type>.py: x, height, z in the
+        // building frame (x mirrored from Blender's) and the rotor's scale (its blades reach .59 of it).
+        static readonly float4[] NoFans = { };
+        static readonly float4[] MotorWorksFans = { new float4(-.1175f, .398f, -.39f, .039f), new float4(-.0225f, .398f, -.39f, .039f) };
+        static readonly float4[] LabFans = { new float4(.252f, .334f, -.32f, .039f), new float4(.348f, .334f, -.32f, .039f) };
+        static readonly float4[] PowerPlantFans = { new float4(-.31f, .262f, -.341f, .090f), new float4(-.31f, .262f, -.150f, .090f), new float4(-.31f, .262f, .041f, .090f) };
+        static float4[] FansOf(string type) => type switch { "motor_works" => MotorWorksFans, "advanced_lab" => LabFans, "power_plant" => PowerPlantFans, _ => NoFans };
+
         public void Animate(float time, float simulationTime, float3 focus, float distance, float3 wind = default)
         {
             if (activityBoxes == null)
@@ -76,15 +84,10 @@ namespace SE.Runtime.Cities
                         ActivityBox(new float3(load.x, load.y + .03f, load.z), new float3(.002f, pivot.y - load.y - .03f, .002f), new float3(.35f));
                     }
                 }
-                if (b.Done && b.Active && b.HasPosition && (b.Type == "motor_works" || b.Type == "advanced_lab" || b.Type == "power_plant"))
-                {
-                    float lx = b.Type == "motor_works" ? -.07f : .28f, lz = b.Type == "motor_works" ? -.39f : b.Type == "advanced_lab" ? -.25f : .27f;
-                    float height = b.Type == "motor_works" ? .398f : b.Type == "advanced_lab" ? .328f : .163f;
-                    int count = b.Type == "power_plant" ? 1 : 2;
-                    for (int k = 0; k < count; k++)
-                        activityRotors.Add(InstanceData.TRS(MapSpace.W(Local(lx + (k - (count - 1) * .5f) * .095f, lz, height)),
-                            MapSpace.Yaw(time * 11 + b.Id), new float3(.039f, .028f, .039f), new float4(.52f, .55f, .53f, 0)));
-                }
+                if (b.Done && b.Active && b.HasPosition)
+                    foreach (var fan in FansOf(b.Type))
+                        activityRotors.Add(InstanceData.TRS(MapSpace.W(Local(fan.x, fan.z, fan.y)), MapSpace.Yaw(time * 11 + b.Id),
+                            new float3(fan.w, .028f, fan.w), new float4(.52f, .55f, .53f, 0)));
                 if (b.Done && b.Type == "sensor_post" && b.HasPosition)
                 {
                     var mast = Local(0, 0, .585f);
