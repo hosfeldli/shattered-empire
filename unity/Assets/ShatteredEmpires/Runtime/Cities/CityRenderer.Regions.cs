@@ -241,6 +241,14 @@ namespace SE.Runtime.Cities
             if (i < parts) { merged.DrawImages(images); return; }
             if (merged.GpuPath) { SetLodDistances(); merged.DrawImages(images); return; }   // per-instance hi / lo / lod2 on the GPU
             var hi = HiMesh(i - parts);
+            // the city wall's modules: a few dozen a base, never enough for the GPU path, so the whole region steps down to _lod2
+            if (far && i - parts >= WallSlots && ViewLod.Valid)
+            {
+                var b = merged.Bounds;
+                var eye = ViewLod.Eye;
+                if (images.Wrap && images.Period > 0) b.center += new Vector3(images.Period * Mathf.Round((eye.x - b.center.x) / images.Period), 0, 0);
+                if (b.SqrDistance(eye) > ModelLoDistance * ModelLoDistance * 6.25f && Lod2Mesh(i - parts) != null) { merged.DrawImages(images, Lod2Mesh(i - parts)); return; }
+            }
             merged.DrawImages(images, far ? (LoMesh(i - parts) ?? hi) : hi);
         }
 

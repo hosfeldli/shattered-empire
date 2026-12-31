@@ -46,6 +46,7 @@ struct Varyings
     float4 data : TEXCOORD2;    // x height up the tongue, y life fraction, z seed, w 1 body
     float4 data2 : TEXCOORD3;   // x heat bias, y opacity, z tongue height, w fog
     float4 misc : TEXCOORD4;    // x the time scale of its motion (1 a particle tongue; slower for a big persistent body), y brightness
+    float3 base : TEXCOORD5;    // the tongue's base (world): its licks are drawn from it
 };
 
 half4 fragTongue(Varyings i, float backK)
@@ -55,7 +56,9 @@ half4 fragTongue(Varyings i, float backK)
     float v = i.data.x, u = i.data.y, seed = i.data.z, H = max(i.data2.z, .02);
     float t = _SE_FxTime * i.misc.x;
     // licks: noise stretched up the flame and rising through it, domain-warped so it curls
-    float3 q = i.positionWS / H;
+    // (2026-12-30) from the tongue's base: the world position over a height that grows with the tongue slid the licks by
+    // hundreds of cells a second (flashing); from the base they only scale with the flame
+    float3 q = (i.positionWS - i.base) / H;
     float3 np = float3(q.x * 5.5, q.y * 1.3 - t * 2.6, q.z * 5.5) + seed * 1.7;
     np.xz += (SE_TN3(np * .45 + 7.3) - .5) * 2.2;
     float n = SE_TN3(np) * .5 + SE_TN3(np * 2.07 + 11.1) * .3 + SE_TN3(np * 4.3 + 3.7) * .2;

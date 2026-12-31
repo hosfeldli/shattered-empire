@@ -14,7 +14,7 @@
 #                           chunks and fallen slabs, bent frame stubs, charred pads
 #
 # Damage is generated from the intact geometry, deterministic per building name: every primitive gets a role
-# (shell / tall / detail / glass / ground) from its shape, blasts are placed on the largest shells' roof corners,
+# (shell / tall / detail / glass / ground; 'steady' by hand: legs and poles only a blast may cut) from its shape, blasts are placed on the largest shells' roof corners,
 # and faces are refined, cut and charred per part. The same blasts drive the layout records' stage visibility
 # ("@N" suffix: drawn while the stage is <= N), so team marks and emblems vanish with the roof they sat on.
 # LOD (lod=True): small details dropped, segment counts halved, no bevels, coarser damage refinement.
@@ -23,7 +23,7 @@ from mathutils import Vector, Matrix, Euler
 import se_meshkit
 from se_meshkit import Asset, PAL, CONCRETE, BRICK, SHEET, ASPHALT, FABRIC, PLAIN, GLASS, SOIL, ROCK, ARMOR
 
-GLASS_KEYS = {'window', 'glass', 'optic', 'lamp', 'tail', 'glassb'}
+GLASS_KEYS = {'window', 'glass', 'optic', 'lamp', 'tail', 'glassb', 'hq_glass'}
 
 
 # Base-art 2026-12-12: the "Base" tiling atlas layer (tools/blender/build_base_atlas.py). Palette keys map onto its
@@ -203,6 +203,7 @@ class Rec:
         self.seed = seed if seed is not None else (sum(ord(ch) * (i + 1) for i, ch in enumerate(name)) & 0xffff)
         self.info = None            # PartInfo list from the intact realization
         self.blast_override = {}    # stage -> list of Blast (optional hand placement)
+        self.scale = 1.             # written size of the finished model and its layout records (the headquarters)
         self.protect = []           # roof emblem spots (x, y, top, half size): their roof survives stages 1 and 2
 
     def _add(self, kind, args, kw):
@@ -270,10 +271,20 @@ class Rec:
     def beacon(self, x, y, z, size, glow=1.2):
         self._rec('beacon %s %.4f %.4f %.4f %.4f %.3f' % (self.t, x, y, z, size, glow), [(x, y, z - .02)])
 
+    # how many of a record's numbers are lengths (the rest: glow, yaw); a scaled model may only use these records
+    LENGTHS = {'mount': 3, 'beacon': 4, 'mark': 6, 'flag': 3, 'wall': 4}
+
+    def _sized(self, text):
+        if self.scale == 1.: return text
+        f = text.split(' ')
+        for i in range(2, 2 + self.LENGTHS[f[0]]): f[i] = '%.4f' % (float(f[i]) * self.scale)
+        return ' '.join(f)
+
     def layout_lines(self, stages):
-        """Records with their stage visibility suffix (@N: drawn while stage <= N)."""
+        """Records with their stage visibility suffix (@N: drawn while stage <= N), at the model's written size."""
         out = []
         for text, anchors in self.records:
+            text = self._sized(text)
             if anchors is None: out.append(text); continue
             last = 0
             if text.split(' ')[0] in ('roof', 'mark', 'accent', 'flag', 'plate'): out.append(text + ' @2'); continue
@@ -382,6 +393,32 @@ def _refine(a, pid, L, near, iters=12):
     if quads: bmesh.ops.triangulate(bm, faces=quads)
 
 
+def _drop_islands(a, pid, foot, keep_largest):
+    """After a part was cut: remove the pieces that hang on nothing, joined to the rest by no edge and not standing on the
+    part's foot. keep_largest keeps the biggest piece too (a roof or an upper storey, whose foot is not on the ground)."""
+    faces = [f for f in a.bm.faces if f[a.pidl] == pid]
+    if not faces: return
+    at = lambda v: (round(v.co.x, 4), round(v.co.y, 4), round(v.co.z, 4))
+    by_edge = {}
+    for f in faces:
+        for e in f.edges: by_edge.setdefault(frozenset((at(e.verts[0]), at(e.verts[1]))), []).append(f)
+    seen, islands = set(), []
+    for f0 in faces:
+        if f0 in seen: continue
+        seen.add(f0); isl, todo = [], [f0]
+        while todo:
+            f = todo.pop(); isl.append(f)
+            for e in f.edges:
+                for g in by_edge[frozenset((at(e.verts[0]), at(e.verts[1])))]:
+                    if g not in seen: seen.add(g); todo.append(g)
+        islands.append(isl)
+    if len(islands) < 2 and keep_largest: return
+    biggest = max(islands, key=len)
+    dead = [f for isl in islands if not (keep_largest and isl is biggest)
+            and min(v.co.z for f in isl for v in f.verts) > foot + .012 for f in isl]
+    if dead: bmesh.ops.delete(a.bm, geom=dead, context='FACES')
+
+
 def _interior(a, pid):
     """Give an opened part an inside: its remaining faces duplicated inward in the dark interior tone."""
     faces = [f for f in a.bm.faces if f[a.pidl] == pid]
@@ -416,7 +453,7 @@ class Builder:
             # so a wall of bags does not turn into bricks at 60 % health; only the shells that get cut are built flat
             flat = self.stage > 0
             if flat and getattr(rec, 'keep_detail_bevels', False) and rec.info is not None and i < len(rec.info) and rec.info[i] is not None:
-                flat = rec.info[i].role in ('shell', 'tall')
+                flat = rec.info[i].role in ('shell', 'tall', 'steady')
             _replay(a, kind, args, kw, self.lod, flat)
         groups = _faces_by_pid(a)
         if rec.info is None:
@@ -438,7 +475,10 @@ class Builder:
         if self.stage == 0: return a
         self.next_pid = len(rec.parts) + 10
         if self.stage == 3: self.ruin()
-        else: self.damage(blasts_for(rec, self.stage))
+        else:
+            self.damage(blasts_for(rec, self.stage))
+            # forward base (2026-12-30): optional hand-made dressing of a damaged stage, as ruin_extra is for the ruin
+            if getattr(rec, 'damage_extra', None): rec.damage_extra(self, self.stage)
         return a
 
     # ---- helpers that add new geometry after the recorded parts
@@ -576,6 +616,9 @@ class Builder:
                 continue
             if p.role == 'glass':
                 m = nd_min(c)
+                if m < .92 and getattr(rec, 'cut_glass', False):   # the wall behind it is gone: no pane hangs in the air
+                    bmesh.ops.delete(a.bm, geom=faces, context='FACES')
+                    continue
                 blown = m < 1.7 or (st == 2 and _hash(p.idx, 3, 1, seed) < .35) or (st == 1 and _hash(p.idx, 4, 1, seed) < .12)
                 if blown:
                     k = a.keys.index('interior')
@@ -633,6 +676,7 @@ class Builder:
                 if m < thr and not _protected(rec, q): dead.append(f)
             if dead and len(dead) < len(faces):
                 bmesh.ops.delete(a.bm, geom=dead, context='FACES')
+                _drop_islands(a, p.idx, p.lo.z, True)
                 _interior(a, p.idx)
             elif dead:   # the blast swallowed the whole part
                 bmesh.ops.delete(a.bm, geom=dead, context='FACES')
@@ -693,7 +737,7 @@ class Builder:
                 if p.role == 'detail' and self.rnd.random() < .3 and not self.lod:
                     self.chunk(c.x, c.y, max(.012, min(.03, max(p.size.x, p.size.y) * .5)), p.key.split('~')[0] + '~2')
                 continue
-            if p.role == 'tall':
+            if p.role in ('tall', 'steady'):
                 thin = max(p.size.x, p.size.y) < .06
                 if thin or p.lo.z > .08:
                     bmesh.ops.delete(a.bm, geom=faces, context='FACES')
@@ -731,6 +775,7 @@ class Builder:
                 jag = (vnoise(q, 26, seed) - .5) * .07 + (_hash(f.index, 9, 9, seed) - .5) * .02
                 if q.z > cut + jag or gap.nd(q) < .9: dead.append(f)
             if dead: bmesh.ops.delete(a.bm, geom=dead, context='FACES')
+            _drop_islands(a, p.idx, p.lo.z, False)
             _interior(a, p.idx)
             for f in [f for f in a.bm.faces if f[a.pidl] == p.idx]:
                 # soot at the broken tops and in noise patches; the rest keeps its own colour (a ruin is not all ash)

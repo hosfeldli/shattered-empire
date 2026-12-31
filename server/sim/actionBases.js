@@ -98,7 +98,7 @@ export function establish(game, civ, site) {
   if (site.contested || game.hasEnemyAt(site, civ.id)) return { error: 'Clear hostile ground troops from the command zone first.' };
   const recovery = civ.recoveryUntil > game.time && !civ.emergencyUsed;
   const def = ACTION_BUILDINGS.town;
-  if (game.obstaclesAtTile(site.tile).some((b) => distance(b, site) < b.radius + .51)) return { error: 'The headquarters parcel is occupied.' };
+  if (game.obstaclesAtTile(site.tile).some((b) => distance(b, site) < b.radius + def.radius)) return { error: 'The headquarters parcel is occupied.' };
   // 2026-11-18 (ROADS_AND_CLAIMS.md): the settlement price includes the road to the nearest own base. The road is
   // planned only once the headquarters itself is affordable, and a plan is reused for CLAIM_PLAN_TTL seconds.
   const townError = affordable(civ, settlementCost(game, civ, null));

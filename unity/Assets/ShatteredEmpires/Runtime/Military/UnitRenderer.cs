@@ -1423,7 +1423,7 @@ namespace SE.Runtime.Military
                         continue;
                     }
                     float dx = HexMath.DxWrap(x, b.X, world.Period, world.Wrap != 0), dz = b.Z - z;
-                    float radius = b.Type == "motor_works" ? .58f : b.Type == "town" ? .53f : .46f;
+                    float radius = b.Type == "motor_works" ? .58f : b.Type == "town" ? .53f * Cities.CityRenderer.HqScale : .46f;
                     if (dx * dx + dz * dz < radius * radius) return true;
                 }
             }

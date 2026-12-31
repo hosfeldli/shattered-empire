@@ -139,6 +139,10 @@ namespace SE.Runtime.Landscape
         /// <summary>fb/treelook (2026-12-29): 1 for the tree variety (a small lean per tree, dead and winter-bare broadleaves, saplings
         /// and shrubs along the wood's open edge); off with -perf-off treeshape.</summary>
         public int TreeLook;
+        /// <summary>fb/treepass (2026-12-30): 1 with the F4 trees and bushes: autumn colours by species, bare winter bushes, snow on
+        /// crowns and bushes where the ground lies white, and no ferns or straw there; off with -perf-off treepass.</summary>
+        public int TreePass;
+        float plantSnow;   // the lying-snow weight of the hex being planted (Execute; 0 off snowy looks)
         public NativeArray<int> Counts;                    // trees A/B, grass, understory, trees C/D
         public NativeArray<float> BoundsOut;               // min xyz, max xyz
 
@@ -287,12 +291,12 @@ namespace SE.Runtime.Landscape
             if (Foliage2 == 0 || !Wooded(h)) return 0;
             int wooded = 0;
             for (int d = 0; d < 6; d++) { int n = Nb[h * 6 + d]; if (n < 0 || Known[n] == 0 || Wooded(n)) wooded++; }
-            float cover = (.55f + .45f * (wooded / 6f)) * (Biome[h] == 4 ? 1f : .6f);
-            float dense = Biome[h] == 4 && Dense != null && Dense[h] != 0 ? 1f : 0f;
+            float cover = (.55f + .45f * (wooded / 6f)) * (Biome[h] == 4 || WasWood(h) ? 1f : .6f);
+            float dense = Biome[h] == 4 && Dense != null && Dense[h] != 0 || WasWood(h) && (WoodMem[h] & 2) != 0 ? 1f : 0f;
             float cx = HexMath.CenterX(h, W), cz = HexMath.CenterZ(h, W);
             int groveId = (int)math.floor(cx / 12f) + (int)math.floor(cz / 12f) * 4099;
             float turned = Look == BiomeLook.Autumn && Season != 1 && Season != 2 ? (Hash(groveId, Seed + 11) < .56f ? .85f : .12f) : Season == 1 ? .8f : 0f;
-            float conifer = Look == BiomeLook.Boreal ? .88f : Look == BiomeLook.Desert ? .6f : Biome[h] == 4 && Hash(h, Seed + 9) < .3f ? 1f : 0f;
+            float conifer = Look == BiomeLook.Boreal ? .88f : Look == BiomeLook.Desert ? .6f : (Biome[h] == 4 || WasWood(h)) && Hash(h, Seed + 9) < .3f ? 1f : 0f;
             return new float4(cover, dense, turned * (1f - conifer * .8f), conifer);
         }
 
@@ -520,7 +524,9 @@ namespace SE.Runtime.Landscape
         }
 
         /// <summary>A hex that grows a wood (for stand edges): forest, and on a boreal map the tundra's spruce stands.</summary>
-        bool Wooded(int n) { int nb = Biome[n]; return nb == 4 || Look == BiomeLook.Boreal && nb == 6; }
+        bool Wooded(int n) { int nb = Biome[n]; return nb == 4 || Look == BiomeLook.Boreal && nb == 6 || WasWood(n); }
+        /// <summary>fb/treepass: a wood that burnt down and still stands, charred: the woods beside it do not move or shrink, nor does its floor change.</summary>
+        bool WasWood(int n) => TreePass != 0 && WoodMem.Length > n && (WoodMem[n] & 1) != 0;
 
         /// <summary>
         /// R12 / R13: the trees of hex i. A forest is a dense stand (R12: 11-17 trees, about twice the former 5.5-9.5), fewer
@@ -634,8 +640,33 @@ namespace SE.Runtime.Landscape
             float sy = v.GroundHeight(sx, sz);
             float k = .75f + Hash(i * 79 + t, Seed + 24) * .5f;
             Understory[understory++] = InstanceData.TRS(MapSpace.W(sx, sy - .004f, sz), MapSpace.Yaw(h * 41f), new float3(s * .52f, s * .44f, s * .52f) * k,
-                new float4(.31f + h * .08f, .40f + h * .06f, .23f, 0));
+                TreePass != 0 && Season == 2 ? ShrubColor(i, 200 + t, h, dense) : WithSnow(new float4(.31f + h * .08f, .40f + h * .06f, .23f, 0)));
         }
+
+        /// <summary>fb/treepass: the hex's lying-snow weight into a plant's instance alpha, in whole steps of 1/16: above the shrub
+        /// variant (0-.8), below a bare tree's -1 (SE/Foliage SE_PlantSnow).</summary>
+        float4 WithSnow(float4 col)
+        {
+            int k = TreePass == 0 ? 0 : (int)math.round(math.saturate(plantSnow) * 16f);
+            if (k > 0) col.w = col.w < -.5f ? -1f - k : math.min(col.w, .9f) + k;
+            return col;
+        }
+
+        /// <summary>fb/treepass: the colour of a turned tree, by species (0 broadleaf, 2 oak, 3 poplar): limes and maples gold, orange
+        /// and red, oaks russet and brown gold, poplars and birches clear yellow; one in ten still green.</summary>
+        float3 AutumnColor(int i, int t, int species, float3 green, float tone)
+        {
+            float pick = Hash(i * 43 + t, Seed + 14), h = Hash(i * 83 + t, Seed + 26);
+            float3 c = species == 2 ? (pick < .45f ? new float3(.60f, .40f, .17f) : pick < .80f ? new float3(.66f, .49f, .19f) : new float3(.55f, .30f, .15f))
+                : species == 3 || Look == BiomeLook.Boreal ? (pick < .75f ? new float3(.78f, .64f, .20f) : new float3(.68f, .60f, .24f))
+                : pick < .36f + tone * .2f ? new float3(.76f, .58f, .18f) : pick < .72f + tone * .1f ? new float3(.76f, .42f, .14f) : new float3(.64f, .27f, .14f);
+            return h > .90f ? math.lerp(green, c, .25f) : math.lerp(green, c, .72f + h * .22f);
+        }
+
+        /// <summary>fb/treepass: the instance alpha of a plant whose hex burnt out at `at` seconds (Time.time; -1000: before this client looked):
+        /// 1100 + at + its shrub variant when leafy, -(1101 + at) when bare. What the front never reached inside the hex burns from then on (SE/Foliage SE_PlantFire).
+        /// h (0..1, the plant's own): what is left standing when the hex burns out catches one after another over eight seconds.</summary>
+        static float Burnt(float a, int at, float h) { if (at > 0) at += (int)(h * 8.99f); return a < -.5f ? -(1101f + at) : 1100f + at + math.frac(math.max(a, 0f)); }
 
         /// <summary>R13: tree size by biome look: scrubby in the rocky desert, tall spruce in the boreal woods.</summary>
         float LookTreeScale(int b) => Look == BiomeLook.Desert ? .76f : Look == BiomeLook.Boreal && (b == 4 || b == 6) ? 1.06f : 1f;
@@ -648,7 +679,7 @@ namespace SE.Runtime.Landscape
         /// R2: a broad tonal drift across the canopy (stands darker or lighter, warmer or cooler over a few hexes), so a forest
         /// seen from the strategic camera is never one flat green.
         /// </summary>
-        float4 TreeColor(int i, int t, float cx, float cz, float g, bool conifer, bool dense)
+        float4 TreeColor(int i, int t, float cx, float cz, float g, bool conifer, bool dense, int species = 0)
         {
             int groveId = (int)math.floor(cx / 12f) + (int)math.floor(cz / 12f) * 4099;
             float groveHash = Hash(groveId, Seed + 11);
@@ -657,7 +688,9 @@ namespace SE.Runtime.Landscape
                 : new float4(.36f + g * .07f + autumn * .14f, .44f + g * .06f - autumn * .04f, .29f + g * .025f, 0);
             if (Look == BiomeLook.Boreal && conifer) col.xyz = new float3(.19f + g * .03f, .27f + g * .04f, .22f + g * .02f);
             else if (Look == BiomeLook.Desert) col.xyz = conifer ? new float3(.31f + g * .04f, .34f + g * .04f, .23f) : new float3(.46f + g * .05f, .45f + g * .04f, .29f);
-            if (Look == BiomeLook.Autumn && Season != 1 && Season != 2 && !conifer && autumn > 0)
+            if (TreePass != 0 && !conifer && Season != 2 && autumn > 0 && (Season == 1 || Look == BiomeLook.Autumn && Season == 0))
+                col.xyz = AutumnColor(i, t, species, new float3(.36f + g * .07f, .44f + g * .06f, .29f), Hash(groveId, Seed + 15)) * (.92f + g * .16f);   // fb/treepass
+            else if (Look == BiomeLook.Autumn && Season != 1 && Season != 2 && !conifer && autumn > 0)
             {
                 float pick = Hash(i * 43 + t, Seed + 14), tone = Hash(groveId, Seed + 15);
                 float3 turn = pick < .32f + tone * .2f ? new float3(.74f, .56f, .17f) : pick < .68f + tone * .1f ? new float3(.76f, .38f, .12f) : new float3(.63f, .17f, .10f);
@@ -685,12 +718,22 @@ namespace SE.Runtime.Landscape
         {
             float3 c;
             if (Look == BiomeLook.Desert) c = new float3(.56f + g * .05f, .53f + g * .04f, .38f + g * .02f);
-            else if (Look == BiomeLook.Boreal && Season == 2) return new float4(.88f + g * .08f, .91f + g * .06f, .95f + g * .04f, 0);
+            else if (Look == BiomeLook.Boreal && Season == 2 && TreePass == 0) return new float4(.88f + g * .08f, .91f + g * .06f, .95f + g * .04f, 0);
             else
             {
                 c = new float3(.34f + g * .07f, .44f + g * .06f, .27f + g * .03f);
                 if (Look == BiomeLook.Boreal) c *= new float3(.86f, .9f, .92f);
                 float h = Hash(i * 71 + t, Seed + 81);
+                if (TreePass != 0 && (Season == 2 || Season == 1 || Look == BiomeLook.Autumn))
+                {
+                    // fb/treepass. Winter: half of them bare twigs, the rest evergreens (juniper, holly) and brown-leaved beech scrub.
+                    // Autumn: hazel gold, bramble russet, spindle and dogwood crimson, some still green
+                    float w = 0f, pick = Hash(i * 89 + t, Seed + 82);
+                    if (Season == 2) { if (h < .52f) w = -1f; c = h < .52f ? new float3(.42f, .36f, .30f) : h < .84f ? new float3(.27f + g * .04f, .35f + g * .04f, .25f) : new float3(.46f, .36f, .24f); }
+                    else if (h < (Season == 1 ? .82f : .5f)) c = math.lerp(c, pick < .42f ? new float3(.68f, .55f, .20f) : pick < .78f ? new float3(.64f, .40f, .17f) : new float3(.55f, .27f, .17f), .60f + g * .30f);
+                    if (dense) c *= .8f;
+                    return WithSnow(new float4(c, w));
+                }
                 if (Season == 1 || Look == BiomeLook.Autumn && h < .3f)
                     c = math.lerp(c, h < .5f ? new float3(.66f, .40f, .14f) : new float3(.62f, .52f, .20f), Season == 1 ? .6f : .75f);
                 else if (Season == 2) c = new float3(.42f + g * .05f, .38f + g * .04f, .31f);
@@ -707,7 +750,8 @@ namespace SE.Runtime.Landscape
                 variant = vh < (spring ? .22f : .10f) ? .2f : vh < (spring ? .30f : .17f) ? .4f : vh < (spring ? .36f : .22f) ? .6f : vh < (Look == BiomeLook.Autumn || Season == 1 ? .40f : .29f) ? .8f : 0f;
                 if (Look == BiomeLook.Boreal && variant > .1f && variant < .7f) variant = vh < .05f ? .6f : 0f;   // the north: a little heather only
             }
-            return new float4(c, variant);
+            if (TreePass != 0 && plantSnow > .2f) variant = 0f;   // fb/treepass: nothing flowers in the snow
+            return WithSnow(new float4(c, variant));
         }
 
         /// <summary>
@@ -718,9 +762,9 @@ namespace SE.Runtime.Landscape
         /// or town (a blocked neighbour) runs, so the open country reads as fields and lanes. Scenery only: nothing on the server,
         /// never on blocked tiles (roads, towns, building sites), river margins, craters or trench works.
         /// </summary>
-        void PlaceShrubs(in TerrainView v, int i, int b, float cx, float cz, int gStage, bool gBurnt, int q0, int n0, int local, ref int understory, ref int treeA)
+        void PlaceShrubs(in TerrainView v, int i, int b, float cx, float cz, int gStage, bool gBurnt, int q0, int n0, int local, ref int understory, ref int treeA, bool gStand = false)
         {
-            if (gStage == 1 && gBurnt) return;   // ash
+            if (gStage == 1 && gBurnt && !gStand) return;   // ash (fb/treepass: a hex that burnt standing keeps its bushes, charred)
             float per = b == 2 ? .9f : b == 3 ? .7f : b == 7 ? 1.2f : b == 8 ? .8f : b == 5 ? .4f : b == 6 ? .5f : b == 12 ? .3f : 0f;
             if (b == 4)
             {
@@ -744,7 +788,7 @@ namespace SE.Runtime.Landscape
                 PutShrub(v, i, 40 + t, x, z, Hash(i * 103 + t, Seed + 87), 1f, ref understory);
             }
             // hedgerows: open fields only (no hedges in the desert; fewer on the boreal tundra)
-            if (b != 2 && b != 3 || Look == BiomeLook.Desert || gStage != 0) return;
+            if (b != 2 && b != 3 || Look == BiomeLook.Desert || gStage != 0 && !(gStand && gStage == 1)) return;
             for (int k = 0; k < 6; k++)
             {
                 int n = Nb[i * 6 + HexMath.PosMod(1 - k, 6)];
@@ -799,6 +843,7 @@ namespace SE.Runtime.Landscape
         {
             bool wood = Wooded(i);
             if (!wood && b != 7) return;
+            if (TreePass != 0 && plantSnow > .12f) return;   // fb/treepass: no ferns where snow lies
             int wooded = 0;
             for (int d = 0; d < 6; d++) { int n = Nb[i * 6 + d]; if (n < 0 || Known[n] == 0 || Wooded(n)) wooded++; }
             float count = !wood ? 2f : dense ? 8f : wooded < 6 ? 6f + (6 - wooded) * .8f : 4f;
@@ -1412,18 +1457,28 @@ namespace SE.Runtime.Landscape
                     // fb/citywalls: a server rock blocks movement even where no trees grow (a plaza's edge), so it is drawn there too
                     if ((Blocked[lr * Cs + lq] & TreeBlockBits) != 0) { if (v.ServerRocks != 0) PlaceRocks(v, i, Biome[i], cx, cz, false, ref rocks, ref outcrops, ref screes); continue; }
                     int b = Biome[i];
+                    plantSnow = 0f;   // fb/treepass
+                    if (TreePass != 0 && (Look == BiomeLook.Boreal || Look == BiomeLook.Highland)) { BlurAttrs(v, i, cx, cz, out _, out var snowBio); plantSnow = snowBio.w; }
                     float groveNoise = noise.snoise(new float2(cx, cz) * .095f + Seed * .013f) * .5f + .5f;
                     float grove = math.smoothstep(.40f, .72f, groveNoise);
-                    float count = TreeCount(i, b, cx, cz, grove);   // R12 / R13: dense stands, thinned at the edges, by biome
+                    // fb/treepass: a hex that burnt standing keeps its own trees and bushes, charred (instance alpha past 50, SE/Foliage), so
+                    // the wood goes from green through brown to black without a tree changing place, kind or size. The server turns a burnt
+                    // wood into grassland; WoodMem remembers it was one (TerrainRenderer.SetGrowth), and whether it was a dense core
+                    int wood = TreePass != 0 && WoodMem.Length > i ? WoodMem[i] : 0, growBits = Growth.IsCreated ? Growth[lr * Cs + lq] : 0;
+                    bool gStand = TreePass != 0 && ((growBits & 3) == 1 || (growBits & 3) == 2) && (growBits & 4) != 0 && (growBits >> 3) == 0;
+                    int burntAt = gStand && BurntAt.IsCreated && BurntAt[lr * Cs + lq] != 0 ? BurntAt[lr * Cs + lq] : -1000;
+                    int tb = gStand && (wood & 1) != 0 ? 4 : b, under0 = understory, hedge0 = treeA;
+                    float count = TreeCount(i, tb, cx, cz, grove);   // R12 / R13: dense stands, thinned at the edges, by biome
                     // §30 dense forest (infantry cannot pass): a closed canopy of darker trees over thick undergrowth.
                     // Only interior forest hexes are dense, and every extra tree goes through the same LOD bands.
-                    bool dense = b == 4 && Dense != null && Dense[i] != 0;
+                    bool dense = b == 4 && Dense != null && Dense[i] != 0 || tb == 4 && b != 4 && (wood & 2) != 0;
                     if (dense) count = (14f + grove * 3f) * (Look == BiomeLook.Desert ? .45f : 1f) * (Foliage2 != 0 ? 1.18f : 1f);   // foliage2: infantry-proof cores fuller still   // R12: a closed canopy (was 11-12); trees2: 14-17 (was 17-21) with the open crowns
                     // R1/R15/R52: burnt and felled woods. Ash: charred snags, or the felled trunks lying away from the blast;
                     // scrub: a few of them left among low shrubs; young forest: the forest's own trees, small
                     int growth = Growth.IsCreated ? Growth[lr * Cs + lq] : 0, gStage = growth & 3, gDir = (growth >> 3) - 1;
                     bool gBurnt = (growth & 4) != 0;
-                    if (gStage == 1) count = gDir >= 0 ? 6f + grove * 2 : 4f + grove * 2;
+                    if (gStand) { }   // fb/treepass: its own trees
+                    else if (gStage == 1) count = gDir >= 0 ? 6f + grove * 2 : 4f + grove * 2;
                     else if (gStage == 2) count = gDir >= 0 ? 4f : 3f;
                     count *= TreeDensity;
                     int whole = (int)math.min(count, 30f);   // R12: at most 30 slots, inside the 32 sticky scar bits
@@ -1433,22 +1488,22 @@ namespace SE.Runtime.Landscape
                     {
                         // a point inside the hex; in woods (R12) the best of a few candidates for the stand field, so trees
                         // gather in clumps with gaps between them and draw back from an open edge
-                        TreePosition(i, t, b, cx, cz, out float x, out float z);
+                        TreePosition(i, t, tb, cx, cz, out float x, out float z);
                         if (OnChannel(i, x, z) || InClearing(i, x, z)) continue;   // keep river channels and their wet margins clear (fixall: and defence slots)
                         uint treeBit = StickyScars != 0 && t < 32 ? 1u << t : 0u;
-                        if ((TreeScars[lr * Cs + lq] & treeBit) != 0 && gStage != 1 && gStage != 2) continue;   // destroyed earlier (felled and burnt woods draw their remains): stays destroyed (perf pass 2)
+                        if ((TreeScars[lr * Cs + lq] & treeBit) != 0 && (gStand || gStage != 1 && gStage != 2)) continue;   // destroyed earlier (felled and burnt woods draw their remains): stays destroyed (perf pass 2)
                         float y = v.GroundHeight(x, z);
                         if (AtWater(v, i, y, .06f)) continue;   // shoreline: no trees in the shallows or on the beach
                         if (math.abs(v.DamageHeight(i, x, z)) > .012f || v.OnTrenchWorks(i, x, z)) { TreeScars[lr * Cs + lq] |= treeBit; continue; }
                         // fb/forestdrive: felled ahead of a hull (gone for good) or on a worn lane (ChunkMeshJob.ForestDrive.cs)
                         bool fdFall = false; float fdAngle = 0f;
-                        int fdCut = gStage == 1 || gStage == 2 ? 0 : ForestCut(i, lr * Cs + lq, x, z, cx, cz, out fdFall, out fdAngle);
+                        int fdCut = (gStage == 1 || gStage == 2) && !gStand ? 0 : ForestCut(i, lr * Cs + lq, x, z, cx, cz, out fdFall, out fdAngle);
                         if (fdCut == 2) TreeScars[lr * Cs + lq] |= treeBit;
                         // The detailed tree library is normalized to about one unit tall.
                         // Mature canopy needs a comparable scale to the command buildings.
                         float s = 0.38f + Hash(i * 23 + t, Seed + 4) * 0.23f;
-                        bool conifer = b == 6 || b == 9 || b == 8 || (b == 4 && Hash(i, Seed + 9) < 0.3f) || y > 3f;
-                        if (gStage == 1 || gStage == 2)
+                        bool conifer = tb == 6 || tb == 9 || tb == 8 || (tb == 4 && Hash(i, Seed + 9) < 0.3f) || y > 3f;
+                        if ((gStage == 1 || gStage == 2) && !gStand)
                         {
                             float gh = Hash(i * 37 + t, Seed + 12);
                             if (gStage == 2 && (t & 1) == 0)
@@ -1475,20 +1530,37 @@ namespace SE.Runtime.Landscape
                             if (treeB < TreesB.Length) TreesB[treeB++] = snag;
                             continue;
                         }
+                        bool topple = false;   // fb/treepass: a charred trunk coming down in its own time as the ash turns to scrub
+                        if (gStand && gStage == 2)
+                        {
+                            // fb/treepass: scrub: a third of the burnt trunks still stand, new growth comes up between them
+                            float gh = Hash(i * 37 + t, Seed + 12);
+                            if (gh > .34f)
+                            {
+                                if (gh < .62f && fdCut == 0 && understory < Understory.Length)
+                                    Understory[understory++] = InstanceData.TRS(MapSpace.W(x, y - .004f, z), MapSpace.Yaw(gh * 6.283f), new float3(s * .45f, s * .36f, s * .45f), new float4(.34f + gh * .06f, .42f + gh * .05f, .24f, 0));
+                                topple = fdCut == 0 && TrackFresh.IsCreated && (TrackFresh[lr * Cs + lq] & 2) != 0;
+                                if (!topple) continue;
+                            }
+                        }
                         if (gStage == 3) s *= .5f + Hash(i * 41 + t, Seed + 13) * .15f;   // young forest
-                        else if (b == 4 && !dense || Look == BiomeLook.Boreal && b == 6) s *= 1f - .3f * EdgeOpen(i, x, z, cx, cz) * (.6f + .4f * Hash(i * 43 + t, Seed + 16));   // foliage lane: the wood's mantle
+                        else if (tb == 4 && !dense || Look == BiomeLook.Boreal && tb == 6) s *= 1f - .3f * EdgeOpen(i, x, z, cx, cz) * (.6f + .4f * Hash(i * 43 + t, Seed + 16));   // foliage lane: the wood's mantle
                         float g = Hash(i * 29 + t, Seed + 6);
                         // R13: the biome's species mix (boreal spruce, desert juniper and pine) and size; the colour by season,
                         // biome (autumn patches) and stand (R2: broad tonal drift across the canopy)
-                        conifer = LookConifer(i, t, b, conifer);
-                        var col = TreeColor(i, t, cx, cz, g, conifer, dense);
-                        s *= LookTreeScale(b);
+                        conifer = LookConifer(i, t, tb, conifer);
+                        var col = TreeColor(i, t, cx, cz, g, conifer, dense, TreePass != 0 && !conifer ? BroadleafSpecies(i, t, tb, dense, lined) : 0);
+                        s *= LookTreeScale(tb);
                         float th = TreeHeight > 0 ? TreeHeight : 1f, tw = 1f + (th - 1f) * .5f;   // Ticket 4: taller trees grow a little wider too
                         if (Foliage2 != 0) tw *= .88f + Hash(i * 53 + t, Seed + 17) * .26f;   // foliage round 2: crowns of different widths, so a stand's outline varies
-                        if (fdCut != 0) { if (fdFall) EmitFall(x, y, z, fdAngle, s * tw, conifer, col); continue; }   // fb/forestdrive
                         var inst = InstanceData.TRS(MapSpace.W(x, y - 0.01f, z), MapSpace.Yaw(Hash(i * 31 + t, Seed) * 6.283f), new float3(s * tw, s * (0.9f + g * 0.4f) * th, s * tw), col);
-                        if (TreeLook != 0) TreeVariety(v, i, t, b, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref understory);   // fb/treelook
-                        int species = conifer ? 1 : BroadleafSpecies(i, t, b, dense, lined);
+                        int noShrub = int.MaxValue;   // a tree that goes over leaves no new bush
+                        if (TreeLook != 0) { if (fdCut != 0 || topple) TreeVariety(v, i, t, tb, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref noShrub); else TreeVariety(v, i, t, tb, x, y, z, cx, cz, s, conifer, dense, col, ref inst, ref understory); }   // fb/treelook
+                        if (!conifer && plantSnow > 0f) inst.Color = WithSnow(inst.Color);   // fb/treepass
+                        if (gStand) inst.Color.w = Burnt(inst.Color.w, burntAt, Hash(i * 71 + t, Seed + 29));   // fb/treepass
+                        int species = conifer ? 1 : BroadleafSpecies(i, t, tb, dense, lined);
+                        if (fdCut != 0) { if (fdFall) EmitFall(inst, species, x, y, z, fdAngle); continue; }   // fb/forestdrive; fb/treepass: the very tree that stood there goes over
+                        if (topple) { EmitFall(inst, species, x, y, z, 100f + Hash(i * 61 + t, Seed + 23) * 6.283f); continue; }
                         if (species == 1) { if (treeB < TreesB.Length) TreesB[treeB++] = inst; }
                         else if (species == 2) { if (treeC < TreesC.Length) TreesC[treeC++] = inst; }
                         else if (species == 3) { if (treeD < TreesD.Length) TreesD[treeD++] = inst; }
@@ -1519,7 +1591,7 @@ namespace SE.Runtime.Landscape
                         // winter and lying snow: a few dry, straw-coloured stalks through it (no leafy herbs or ferns on the snow)
                         if (Season == 2 || g2Bio.w > .3f) { plants = (int)(plants * .32f); g2Class = 1; g2Flowers = 0; }   // round 2b: was .45 (the fuller patches)
                     }
-                    if (gStage == 1 && gBurnt) plants = 0;               // ash: nothing grows yet
+                    if (gStage == 1 && gBurnt) plants = gStand ? math.min(plants, 6) : 0;               // ash: nothing grows yet (fb/treepass: only the wood's own bushes, charred)
                     else if (gStage == 2 && gBurnt) plants /= 3;        // scrub: the first green comes back
                     for (int t = 0; t < plants; t++)
                     {
@@ -1568,15 +1640,25 @@ namespace SE.Runtime.Landscape
                             if (al > 1e-4f) plantRot = math.mul(quaternion.AxisAngle(axis / al, math.asin(math.min(al, 1f))), plantRot);
                         }
                         var plant = InstanceData.TRS(MapSpace.W(x, y - .0007f, z), plantRot, new float3(scale), color);
-                        if (grass < Grass.Length && NoGrassCards == 0) Grass[grass++] = plant;   // fb/grassgpu: none under the blade field
+                        if (grass < Grass.Length && NoGrassCards == 0 && (TreePass == 0 || plantSnow < .12f) && !(gStand && gStage == 1)) Grass[grass++] = plant;   // fb/grassgpu: none under the blade field
                         if (dense) color.xyz *= .78f;   // shaded forest floor
                         // 2026-12-19: the understory is the Blender shrub now (about 1 unit across: 3-6 m bushes; it was a 1/2-unit
                         // tuft of six bare stalks drawn at .55-.95)
-                        if ((t < 3 || dense && t < 6) && (b == 4 || b == 7 || groveNoise > .63f) && (variation > .38f || dense) && understory < Understory.Length)
+                        if ((t < 3 || dense && t < 6) && (tb == 4 || tb == 7 || groveNoise > .63f) && (variation > .38f || dense) && understory < Understory.Length)
                             Understory[understory++] = InstanceData.TRS(MapSpace.W(x, y - .004f, z), MapSpace.Yaw(variation * 6.283f), new float3(.15f + variation * .09f, (.13f + variation * .08f) * (dense ? 1.15f : 1f), .15f + variation * .09f), ShrubColor(i, t, variation, dense));
                     }
                     // 2026-12-19: scattered shrubs and scrub on open ground, hedgerows along field edges and roads
-                    PlaceShrubs(v, i, b, cx, cz, gStage, gBurnt, q0, n0, lr * Cs + lq, ref understory, ref treeA);
+                    PlaceShrubs(v, i, tb, cx, cz, gStage, gBurnt, q0, n0, lr * Cs + lq, ref understory, ref treeA, gStand);
+                    if (TreePass != 0)
+                        for (int u = under0; u < understory; u++)
+                        {
+                            // fb/treepass: the bushes of a burnt hex are charred; those a heavy hull drove over lie flat
+                            var bush = Understory[u];
+                            if (gStand && gStage == 1) bush.Color.w = Burnt(bush.Color.w, burntAt, Hash(i * 71 + u - under0, Seed + 31));
+                            if (LaneTrees != 0 && ShrubDown(i, lr * Cs + lq, bush.Row0.w, -bush.Row2.w, cx, cz)) Flatten(ref bush);
+                            Understory[u] = bush;
+                        }
+                    if (gStand && gStage == 1) for (int u = hedge0; u < treeA; u++) { var h = TreesA[u]; if (math.abs(h.Color.w) < 50f) { h.Color.w = Burnt(h.Color.w, burntAt, Hash(i * 71 + u - hedge0, Seed + 37)); TreesA[u] = h; } }
                     if (Foliage2 != 0 && Floor.IsCreated && gStage != 1) PlaceFloor(v, i, b, cx, cz, dense, ref floor);
                 }
             lo.subMeshCount = 1;

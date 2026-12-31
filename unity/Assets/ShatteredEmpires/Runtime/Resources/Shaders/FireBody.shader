@@ -213,11 +213,13 @@ Shader "SE/FireBody"
             bool sheet = i.data5.z > 0 && (flags & 3u) != 0;
             bool clump = shaped && (flags & 4u) != 0;
             float d = -1, hv = 0, hgt = 0, clumpHeat = 0, clumpSoot = 0, env = 0, nv = 0;
-            // two depths along the chord very near the camera (the licks parallax), one further out
+            // two depths along the chord very near the camera (the licks parallax), one further out; the two close up as the one
+            // takes over (2026-12-30: they switched at one distance, a hard line across the flames that swept over them with the zoom)
             int ns = near > .6 ? 2 : 1;
+            float apart = .2 * saturate((near - .6) / .15);
             [loop] for (int k = 0; k < ns; k++)
             {
-                float3 p = ro + rd * lerp(tIn, tOut, ns == 1 ? .5 : (k == 0 ? .3 : .7));
+                float3 p = ro + rd * lerp(tIn, tOut, ns == 1 ? .5 : (k == 0 ? .5 - apart : .5 + apart));
                 float hh = (p.y - root) / H;
                 // across, about three large cells to the flame's width; up, one to .6 of its height (times its stretch)
                 float sc = i.data4.w;
@@ -291,7 +293,8 @@ Shader "SE/FireBody"
             float3 p = ro + rd * dist;
             float cov = smoothstep(0, shaped ? lerp(.2, .09, far) : .22, d) * smoothstep(0, shaped ? .15 : .3, thick);
             // no hard line where the flame meets the ground, nor at its root plane
-            cov *= saturate((sceneT - tIn) / max(H * .1, .02));
+            // (a front's softer: a low flame on a slope was cut off along the line where the rising ground passed through it)
+            cov *= saturate((sceneT - tIn) / max(H * (worldField ? .35 : .1), .02));
             cov *= smoothstep(0, .08, (p.y - root) / H);
             float3 col; float emis, heat;
             if (shaped)

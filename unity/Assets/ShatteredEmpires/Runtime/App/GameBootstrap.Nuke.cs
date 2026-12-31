@@ -59,7 +59,10 @@ namespace SE.Runtime.App
                     if (b.Type == "missile_silo" && b.Done && b.Missiles > 0 && b.HasPosition)
                     {
                         var p = new float3(b.X, session.World.GroundHeight(b.X, b.Z), b.Z);
-                        if (Near(p, Mathf.Max(30f, rts.Distance * 1.5f))) fx.SiloVent(p, .9f);
+                        if (!Near(p, Mathf.Max(30f, rts.Distance * 1.5f))) continue;
+                        // out of the exhaust shafts, one and then the other (base kit, 2026-12-30: it came out of the air over the middle)
+                        if (city != null && city.TrySiloExhaust(b.Id, (int)(now / .9f) + b.Id, out var mouth)) fx.SiloVent(mouth, .6f, true);
+                        else fx.SiloVent(p, .9f);
                     }
             }
         }

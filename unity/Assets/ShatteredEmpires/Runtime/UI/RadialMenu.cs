@@ -103,6 +103,7 @@ namespace SE.Runtime.UI
         public const float HubRadius = 70f, InnerRadius = HubRadius, OuterRadius = 158f, IconRadius = 114f, IconSize = 30f,
             ProgressRadius = 20f, ArcRadius = 196f, ArcButtonRadius = 20f, HotRadius = 226f;
         const float Half = 232f;        // the element is 464×464; its centre is the wheel centre
+        const int HubDetailChars = 40;   // about two lines of the centre circle
         const int NoHit = -1, HubHit = 1000, ArcHit = 2000;
         const float OpenSeconds = .16f, CloseSeconds = .12f, SampleSeconds = .1f;
         // hover highlights ease in and out over about HoverSeconds; progress rings ease to a new value over ProgressSeconds
@@ -144,6 +145,7 @@ namespace SE.Runtime.UI
         readonly Func<string, int> have;
         readonly List<Level> levels = new List<Level>();
         readonly Slot[] slots = new Slot[Segments];
+        float turn;   // the current ring's turn in degrees (0, or half a segment: HalfTurned)
         readonly List<(RadialItem item, float angle)> arc = new List<(RadialItem, float)>();
         readonly IconElement[] icons = new IconElement[Segments], locks = new IconElement[Segments], statusIcons = new IconElement[Segments];
         readonly Label[] badges = new Label[Segments], captions = new Label[Segments], keycaps = new Label[Segments];   // keycaps: the wedge's digit (UI pass 2026-12-12)
@@ -296,7 +298,7 @@ namespace SE.Runtime.UI
             info.Add(infoGlyph);
             infoName = MakeLabel(info, "se-radial-info-name");
             infoName.style.whiteSpace = WhiteSpace.Normal; infoName.style.unityTextAlign = TextAnchor.MiddleCenter;
-            infoName.style.maxHeight = 36; infoName.style.overflow = Overflow.Hidden; infoName.style.flexShrink = 0;
+            infoName.style.maxHeight = 54; infoName.style.overflow = Overflow.Hidden; infoName.style.flexShrink = 0;
             infoDetail = MakeLabel(info, "se-radial-info-detail");
             infoDetail.style.whiteSpace = WhiteSpace.Normal; infoDetail.style.unityTextAlign = TextAnchor.UpperCenter;   // a long detail clips at its end, never its start
             infoDetail.style.maxHeight = 42; infoDetail.style.overflow = Overflow.Hidden; infoDetail.style.flexShrink = 1;
@@ -365,6 +367,16 @@ namespace SE.Runtime.UI
 
         /// <summary>The centre angle of a segment (0..8).</summary>
         public static float SegmentAngle(int segment) => ((segment % Segments) + Segments) % Segments * SegmentSpan;
+
+        /// <summary>
+        /// 2026-12-30 (base wheel): a ring whose items all sit half a segment round (20°, 60°, 100° …) is drawn turned by
+        /// that half segment: the wedges stand in mirrored pairs left and right of the top with one wedge at 6 o'clock.
+        /// The digits still run clockwise, 1 being the first wedge right of the top.
+        /// </summary>
+        static bool HalfTurned(float degrees) => Mathf.Abs(Mathf.Repeat(degrees, SegmentSpan) - SegmentSpan * .5f) < 1f;
+
+        /// <summary>The digit (1..9) of the wedge an item at this angle takes, on a plain or a half-turned ring.</summary>
+        public static int DigitOf(float degrees) => SegmentOf(HalfTurned(degrees) ? degrees - SegmentSpan * .5f : degrees) + 1;
 
         // ------------------------------------------------------------------ opening and navigation
         public void Open(string subject, string hubIcon, IList<RadialItem> items, Func<Vector2?> anchor, RadialItem hub = null, IList<RadialItem> outerArc = null, bool keyboardOpened = false)
@@ -500,7 +512,7 @@ namespace SE.Runtime.UI
             return false;
         }
 
-        /// <summary>Activate an item of the current ring by id (e.g. U upgrades from the base wheel's top segment). True when found.</summary>
+        /// <summary>Activate an item of the current ring by id (e.g. U upgrades from the base wheel). True when found.</summary>
         public bool PressItem(string itemId)
         {
             if (!IsOpen) return false;
@@ -718,17 +730,23 @@ namespace SE.Runtime.UI
                 float angle = 180f + 24f * (arcScratch.Count - 1) * .5f - 24f * i;
                 arc.Add((arcScratch[i], angle));
             }
-            for (int i = 0; i < Segments; i++) slots[i] = new Slot { Empty = true, Mid = SegmentAngle(i) };
+            turn = 0f;
+            if (fixedAngles)
+            {
+                turn = SegmentSpan * .5f;
+                foreach (var item in scratch) if (!HalfTurned(item.Angle.Value)) { turn = 0f; break; }
+            }
+            for (int i = 0; i < Segments; i++) slots[i] = new Slot { Empty = true, Mid = SegmentAngle(i) + turn };
             if (fixedAngles)
             {
                 pages = 1;
                 foreach (var item in scratch)
                 {
-                    int seg = SegmentOf(item.Angle.Value);
+                    int seg = SegmentOf(item.Angle.Value - turn);
                     // two items on one segment: the later one takes the next free segment clockwise
                     for (int k = 0; k < Segments && !slots[seg].Empty; k++) seg = (seg + 1) % Segments;
                     if (!slots[seg].Empty) continue;
-                    slots[seg] = new Slot { Item = item, Mid = SegmentAngle(seg) };
+                    slots[seg] = new Slot { Item = item, Mid = SegmentAngle(seg) + turn };
                 }
             }
             else
@@ -960,7 +978,7 @@ namespace SE.Runtime.UI
                 for (int k = 0; k < arc.Count; k++)
                     if ((local - At(ArcRadius, arc[k].angle)).sqrMagnitude <= (ArcButtonRadius + 2) * (ArcButtonRadius + 2)) return ArcHit + k;
             if (r > OuterRadius + 4) return NoHit;
-            int seg = SegmentOf(Mathf.Atan2(v.x, -v.y) * Mathf.Rad2Deg);
+            int seg = SegmentOf(Mathf.Atan2(v.x, -v.y) * Mathf.Rad2Deg - turn);
             return slots[seg].Empty ? NoHit : seg;
         }
 
@@ -1090,7 +1108,8 @@ namespace SE.Runtime.UI
                 ShowCost(materials, energy, item.Seconds, keyText);
                 string detail = armed ? "Click again within 4 s to confirm" : item.Detail?.Invoke();
                 SetText(infoDetail, detail);
-                Show(infoDetail, !string.IsNullOrEmpty(detail));
+                // a wedge's full text stands in the side card: the hub repeats it only when it fits (never cut in mid-sentence)
+                Show(infoDetail, !string.IsNullOrEmpty(detail) && (armed || hover >= Segments || detail.Length <= HubDetailChars));
                 string reason = ReasonFor(item);
                 if (!flashShown) SetText(infoReason, reason);
                 Show(infoReason, !string.IsNullOrEmpty(reason) || flashShown);
@@ -1150,7 +1169,8 @@ namespace SE.Runtime.UI
             SetText(infoTime, seconds > 0 ? seconds + " s" : "");
             Show(infoTime, seconds > 0);
             SetText(infoKey, keyText);
-            Show(infoKey, !string.IsNullOrEmpty(keyText));
+            // materials, energy and time fill the line: the key is on the segment and in the side card, so it leaves the hub
+            Show(infoKey, !string.IsNullOrEmpty(keyText) && !(materials > 0 && energy > 0 && seconds > 0));
         }
 
         /// <summary>A refused click flashes its reason for 0.7 s (per frame only while flashing).</summary>
@@ -1269,7 +1289,7 @@ namespace SE.Runtime.UI
             p.strokeColor = Line; p.lineWidth = 1f; p.lineCap = LineCap.Butt;
             for (int i = 0; i < Segments; i++)
             {
-                float a = SegmentAngle(i) - SegmentSpan * .5f;
+                float a = SegmentAngle(i) + turn - SegmentSpan * .5f;
                 p.BeginPath(); p.MoveTo(At(InnerRadius, a)); p.LineTo(At(OuterRadius, a)); p.Stroke();
             }
             p.strokeColor = Rim; p.lineWidth = 1.5f;

@@ -391,7 +391,7 @@ namespace SE.Runtime.Effects
                     new float3(c, c * .92f, c * .82f), new float3(.5f, .46f, .4f), .97f, 0f, 1.6f, .01f, 24f + R() * 14f, false, .5f, gy);
             }
             System.Collections.Generic.List<FootRect> rects = null;
-            bool boxes = b.Type != null && CityRenderer.Footprints.TryGetValue(b.Type, out rects) && rects.Count > 0;
+            bool boxes = b.Type != null && CityRenderer.CollapseWalls(b.Type, out rects);
             int nb = boxes ? rects.Count : 1;
             FootRect Box(int q) => boxes ? rects[q] : new FootRect { X = 0, Z = 0, HalfW = r * .7f, HalfD = r * .7f, Yaw = 0, Top = top };
             // (rework17: a billow fades out over its lowest part and where it meets a wall close behind it, so a ring hugging the
@@ -470,7 +470,7 @@ namespace SE.Runtime.Effects
                 {
                     DouseBuildingFlames(b.Id);
                     collapseOnly = b.Id;   // (BurnCollapse took the first burning record in reach: a burning neighbour could fall instead)
-                    BuildingCollapse(new float3(b.P.x, b.Ground, b.P.z), b.Radius);
+                    BuildingCollapse(new float3(b.P.x, b.Ground, b.P.z), b.Type != null && b.Type.StartsWith("town") ? BuildingRadius("town", b.Radius) : b.Radius);
                     collapseOnly = -1;
                     if (bldBurns[i].Collapsed) continue;
                 }

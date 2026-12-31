@@ -160,6 +160,7 @@ namespace SE.Runtime.Effects
             if ((fireCount == 0 && !smoulder) || PerfFlags.OffWildfire) { fireLightCount = 0; return; }
             if (fireClock < FireTick) return;
             fireClock = 0;
+            LateCrowns();   // fb/treepass: the trees left standing in a hex that has just burnt out (EffectsRenderer.TreeFires.cs)
             if (smoulder) Smoulder();
             if (fireCount == 0) { fireLightCount = 0; return; }
             ChooseFireLights();

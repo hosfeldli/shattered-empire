@@ -17,7 +17,8 @@ export const ACTION_BUILDINGS = {
   // R19 (feedback 2026-12-18, user: "buff the electric production ... balance this out by making building new cities x2
   // expensive"): headquarters energy 12 -> 20 / min, the Energy Generator 65 -> 110 / min; a new city's price scales with
   // the cities already held (actionBases.settlementCost, CITY_PRICE_STEP)
-  town: building('town', 'Headquarters', 1, 400, 120, 30, { hp: 1450, radius: .51, materials: 140 / 60, energy: 20 / 60, vision: 8, attack: 8, range: 2.6, desc: 'The city command center. Trains militia, scout buggies and technicals. Local upgrades unlock 3, 5, then 7 ring sites. Each base keeps its own automatic engineers (3 / 5 / 8 by tier).' }),
+  // 2026-12-30: radius .51 -> .68 with the larger headquarters (its yard wall, tools/blender/build_headquarters.py)
+  town: building('town', 'Headquarters', 1, 400, 120, 30, { hp: 1450, radius: .68, materials: 140 / 60, energy: 20 / 60, vision: 8, attack: 8, range: 2.6, desc: 'The city command center. Trains militia and scout buggies. Local upgrades unlock 3, 5, then 7 ring sites. Each base keeps its own automatic engineers (3 / 5 / 8 by tier).' }),
   // baseui (2026-12-28b): taper, each further processor (or generator) a player owns yields less (economyTaper.js)
   depot: building('depot', 'Materials Processor', 1, 150, 0, 15, { materials: 170 / 60, taper: { decay: .85, floor: .4 }, desc: 'Generates Materials. Competes for a headquarters ring site. Each further processor you own yields less.' }),
   power_plant: building('power_plant', 'Energy Generator', 1, 160, 30, 18, { energy: 110 / 60, taper: { decay: .85, floor: .4 }, desc: 'Generates Energy for technology and advanced forces. Each further generator you own yields less.' }),
@@ -184,7 +185,9 @@ export const ACTION_UNITS = {
   // 80/10, 14 s, 100 HP, soft skin (armour.js: rifles go through), speed 1.75, the armoured car's 'mg' (atk 8, reach 2.45)
   // with vsInfantry 1.3, so against infantry it fires nearly as hard as the armoured car (10.7 vs 12.4 DPS) and against
   // armour two thirds as hard. Short sight (6.2): it needs the buggy's eyes. Focused Fire for the hit-and-run burst.
-  technical: unit('technical', 'town', 1, 80, 10, 3, { name: 'Technical', glyph: 'Te', move: 'wheeled', cat: 'wheeled', ability: 'focused_fire', time: 14,
+  // 2026-12-30 (user: "Remove the technical"): retired. No building trains it, the AI and the Blight rewards no longer
+  // field it; the definition stays so saved matches and replays that hold one still run.
+  technical: unit('technical', 'town', 1, 80, 10, 3, { retired: true, name: 'Technical', glyph: 'Te', move: 'wheeled', cat: 'wheeled', ability: 'focused_fire', time: 14,
     hp: 100, atk: 8, def: 3, vision: 6.2, speed: 1.75, range: 2.45, radius: .18, weapon: 'mg', antiBuilding: .6, capture: false, vsInfantry: 1.3 }),
   // 2026-11-20 (BASE_MENU_REWORK.md): Heavy Weapons (was the Vehicle Works); its Field Repair is automatic (no button)
   // 2026-12-23 (user: "Remove supply trucks from the game, replace them with something else"): the Support Truck is
@@ -301,7 +304,7 @@ Object.assign(ACTION_BUILDINGS.motor_works, { trains: ['armored_car', 'mech_infa
 Object.assign(ACTION_BUILDINGS.heavy_weapons, { trains: ['field_gun', 'sp_artillery', 'air_defense', 'repair_drone_team'] });
 Object.assign(ACTION_BUILDINGS.airfield, { trains: ['helicopter', 'fighter', 'jet_fighter', 'bomber'] });
 Object.assign(ACTION_BUILDINGS.advanced_lab, { trains: ['oneway_drone', 'recon_drone', 'autonomous_tank', 'missile_battery'] });
-Object.assign(ACTION_BUILDINGS.town, { trains: ['militia', 'scout_buggy', 'technical'] });   // 2026-12-19: + the technical
+Object.assign(ACTION_BUILDINGS.town, { trains: ['militia', 'scout_buggy'] });   // 2026-12-30: the technical is retired
 /** True when building `b` (its type and, for an outpost, its tier) trains unit `type` (BASE_MENU_REWORK.md §2). */
 export function trainsAt(b, type) {
   const def = ACTION_BUILDINGS[b?.type];

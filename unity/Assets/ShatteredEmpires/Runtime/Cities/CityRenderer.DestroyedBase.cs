@@ -59,39 +59,59 @@ namespace SE.Runtime.Cities
                 Module(c, Part.RubbleC, -.05f, -.08f, new float3(.46f, .22f, .40f), new float3(.86f));
                 Module(c, Part.CollapseB, .18f, .2f, new float3(.42f, .16f, .32f), new float3(.82f), .3f);
             }
-            // scorch under and round the wreck; a burnt-out vehicle on the forecourt
+            // scorch under and round the wreck
             var at = new float2(site.X, site.Z);
             if (!OverWater(at))
             {
                 GroundSector(at, 0, .50f, 0, 2 * math.PI, -.0026f, RazedSoot * tint, Yard(SurfaceKind.Soil));
                 GroundSector(at, .50f, .62f, 0, 2 * math.PI, -.0025f, RazedAsh * tint, Yard(SurfaceKind.Soil));
             }
-            Module(c, Part.CarWreck, .38f, .46f, new float3(.13f), new float3(.42f, .39f, .36f) * tint, Hash(seed, 9) * 6.28f);
             // a captured base without a new headquarters yet flies its new owner's flag on the wreck's forecourt
             if (site.Owner >= 0) { var f = c; f.Civ = CivColor(site.Owner).xyz; Flag(f, -.31f, .40f, .48f); }
         }
 
         /// <summary>
-        /// The destroyed compound's ground (ComposeBasePresentationSteps for a razed site): the slab and hub plaza, darker
-        /// and blast-marked, every socket pad kept as a bare scorched pad (no team paint, no lamps), shell craters, and the
-        /// perimeter line as broken rubble with the odd toppled barrier.
+        /// The destroyed compound's ground (ComposeBasePresentationSteps for a razed site): the ground the base had (2026-12-30,
+        /// user: "Why does the ground texture change?": the gravel hardstand, plaza, lots and lanes of BaseHardstandSteps, not
+        /// the old concrete slab), its lots worn (no team paint, no lamps), with soot, shell craters, and the perimeter line as
+        /// broken rubble with the odd toppled barrier on top.
         /// </summary>
-        void DestroyedBaseGround(in ObjectiveSite site, BaseParcel[] lots)
+        System.Collections.Generic.IEnumerator<bool> DestroyedBaseGroundSteps(ObjectiveSite site, BaseParcel[] lots, float2[] nodes)
         {
             var origin = new float2(site.X, site.Z);
             int seed = DistrictPlanner.StableHash(Seed, site.Id, 983);
             float memory = site.Memory ? .62f : 1f;
             float foundation = FoundationRadius(origin, lots);
+            int fallen = DestroyedTier(site), slots = 3 + (fallen - 1) * 2;   // the lots its tier had open (server: 3 / 5 / 7)
+            if (Scheme) { var hardstand = BaseHardstandSteps(site, origin, nodes, foundation, fallen, default, 0f, memory, false); while (hardstand.MoveNext()) yield return false; }
+            else
+            {
             GroundSector(origin, 0, foundation - .14f, 0, 2 * math.PI, -.0050f, FoundationConcrete * .90f * memory, Yard(SurfaceKind.Concrete));
             GroundBand(origin, foundation - .40f, foundation + .16f, -.0049f, FoundationConcrete * .88f * memory, Yard(SurfaceKind.Concrete, EdgeBit));
             GroundSector(origin, 0, .92f, 0, 2 * math.PI, -.0035f, FoundationConcrete * .84f * memory, Yard(SurfaceKind.Concrete));
+            }
 
             // the pads: bare, dirty concrete with a dull kerb; a lost facility's pad is charred (its shell stands on it)
-            foreach (var lot in lots)
+            var order = (BaseParcel[])lots.Clone();
+            System.Array.Sort(order, (a, b) => a.Tier != b.Tier ? a.Tier.CompareTo(b.Tier) : a.Id.CompareTo(b.Id));
+            for (int i = 0; i < lots.Length; i++)
             {
+                var lot = lots[i];
+                if (ComposeOverBudget) yield return false;
                 var center = new float2(lot.X, lot.Z);
                 float w = lot.Width > .1f ? lot.Width : .95f, d = lot.Depth > .1f ? lot.Depth : .88f;
                 bool lost = ParcelWreck(site, lot) != null;
+                if (Scheme)
+                {
+                    float alt = (i % 2) * .0002f;
+                    int rank = 0; while (rank < order.Length && order[rank].Id != lot.Id) rank++;
+                    if (!lost && rank >= slots) { if (rank < 7) LockedSocketV2(center, lot.Yaw, w, d, 0, memory, alt); continue; }
+                    DockingSpoke(origin, nodes[i], 0f, new float3(.5f), false, 0f, memory);
+                    GroundRoundRect(center, lot.Yaw, w + .02f, d + .02f, .14f, -.0030f - alt, ApronConcrete * (lost ? .80f : .92f) * memory, Yard2(SurfaceKind.Concrete));
+                    GroundRoundOutline(center, lot.Yaw, w + .02f, d + .02f, .14f, .040f, -.0026f - alt, PaintWhite * .72f * memory, Yard2(SurfaceKind.Plain), .12f);   // what is left of its painted edge
+                    if (lost && !OverWater(center)) GroundSector(center, 0, .42f, 0, 2 * math.PI, -.0022f, RazedSoot * memory, Yard2(SurfaceKind.Soil));
+                    continue;
+                }
                 // (review of the first captures: a pad a shade off the slab did not read; the kerb is a dark, broken line)
                 GroundRoundRect(center, lot.Yaw, w + .08f, d + .08f, .14f, -.0030f, (lost ? math.lerp(PadConcrete, RazedSoot, .45f) : PadConcrete * .84f) * memory, Yard(SurfaceKind.Concrete));
                 GroundRoundOutline(center, lot.Yaw, w + .08f, d + .08f, .14f, .03f, -.0026f, KerbConcrete * .50f * memory, Yard(SurfaceKind.Concrete), .12f);
@@ -104,7 +124,7 @@ namespace SE.Runtime.Cities
             for (int k = 0; k < 3; k++)
             {
                 float a0 = Hash(seed, 100 + k) * 6.283f, span = .9f + Hash(seed, 110 + k) * .9f;
-                GroundSector(origin, .60f, .80f + Hash(seed, 120 + k) * .2f, a0, a0 + span, -.0024f + k * .00005f, RazedSoot * (.95f + .1f * Hash(seed, 130 + k)) * memory, Yard(SurfaceKind.Soil), 10);
+                GroundSector(origin, HqApron - .02f, HqApron + .06f + Hash(seed, 120 + k) * .16f, a0, a0 + span, -.0024f + k * .00005f, RazedSoot * (.95f + .1f * Hash(seed, 130 + k)) * memory, Yard(SurfaceKind.Soil), 10);
             }
             for (int k = 0; k < 6; k++)
             {
@@ -261,7 +281,7 @@ namespace SE.Runtime.Cities
             string kind = type == "base" ? "town" : type == "outpost" ? "fort" : type;
             string key = StagedKey(kind ?? "", 1);
             if (key != null && ModelLibrary.Get("Bld_" + key + "_s3") != null)
-                PutStaged(key, 3, new float3(cx, c.GroundY, cz), yaw, new float3(kind == "town" ? .9f : 1f), c.Tint);
+                PutStaged(key, 3, new float3(cx, c.GroundY, cz), yaw, new float3(kind == "town" ? .9f / HqScale : 1f), c.Tint);   // (a lone ruin has no plaza: at its old size)
             else RubbleHeap(c);
         }
     }

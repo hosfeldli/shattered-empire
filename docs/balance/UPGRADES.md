@@ -13,8 +13,8 @@ generated from the live definitions (`server/sim/baseMenuDefs.js`, `UNIT_UPGRADE
   useful"): a new behaviour or ability, or a change in what the unit counters, never a plain +X% stat, and it shows on the
   battlefield (its kit on the model, or its own effect). No two units share an upgrade name. The reasoning per unit is at
   the top of `docs/feedback/2026-12-28b/progress/upgrade1.md`.
-- **Where it is bought:** the unit's wheel segment beside the unit (one click; the headquarters' four upgrades sit beside
-  militia, scout buggy, technical and engineers).
+- **Where it is bought:** the unit's wheel segment beside the unit (one click; the headquarters' three upgrades sit beside
+  militia, scout buggy and engineers; the technical was retired on 2026-12-30, so its row below only applies to old saves).
 - **One research project per building at a time** (unchanged). The building's production keeps running beside it.
 - **Era:** the unit's own tier (a Tier II unit's upgrade needs Era II). No base-tier requirement any more.
 - **Price:** 1.25x the unit's own cost (materials and energy), at least 40 materials; Flamethrowers x1.2, Power Tools x1.6.

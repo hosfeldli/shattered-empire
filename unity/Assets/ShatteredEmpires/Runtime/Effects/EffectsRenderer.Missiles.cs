@@ -76,12 +76,21 @@ namespace SE.Runtime.Effects
         {
             bool strategic = f.Strategic && !f.Interceptor, interceptor = f.Interceptor;
             float body = strategic ? .44f : interceptor ? .055f : .13f;
+            var up = Up;
+            if (strategic)
+            {
+                // base kit (2026-12-30): out of the shaft it stands upright. Straight up, a rotation built on Up has no answer (the
+                // missile lay flat across the open shaft as it rose), so its roll comes from the plane of its flight instead.
+                if (f.Age / f.Duration < math.min(.14f, 2f / math.max(1f, f.Duration))) heading = Up;
+                var along = math.normalizesafe(new float3(f.To.x - f.From.x, 0, f.To.z - f.From.z), new float3(0, 0, 1));
+                up = math.cross(heading, math.cross(Up, along));
+            }
             // aircombat ("easier to track"): held to a minimum size on screen from the command view
-            missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), Up), new float3(strategic ? body : math.max(body, PixelWorld(5f))), new float4(.93f, .92f, .86f, 0)));
+            missileBodies.Add(InstanceData.TRS(MapSpace.W(p), quaternion.LookRotationSafe(MapSpace.W(heading), MapSpace.W(up)), new float3(strategic ? body : math.max(body, PixelWorld(5f))), new float4(.93f, .92f, .86f, 0)));
             // the motor: a hot streak and a soft additive glow behind the body
             float flare = strategic ? .09f : math.max(interceptor ? .028f : .04f, PixelWorld(6f));
             var nozzle = p - heading * body * .5f;
-            Emit(nozzle, float3.zero, flare, 0, .045f, new float3(1f, .96f, .82f), new float3(1f, .62f, .26f), 1f, true, 2.6f, 0, 0, Streak, -heading * (strategic ? .9f : interceptor ? .16f : .22f));
+            Emit(strategic ? nozzle - heading * .42f : nozzle, float3.zero, flare, 0, .045f, new float3(1f, .96f, .82f), new float3(1f, .62f, .26f), 1f, true, 2.6f, 0, 0, Streak, -heading * (strategic ? .9f : interceptor ? .16f : .22f));
             Emit(nozzle, float3.zero, flare * 2.6f, 0, .05f, new float3(1f, .80f, .48f), new float3(1f, .46f, .16f), .55f, true, 1.6f);
             // the smoke trail, by distance travelled
             float spacing = (strategic ? .12f : interceptor ? .06f : .07f) / math.max(.35f, Intensity);
@@ -122,9 +131,11 @@ namespace SE.Runtime.Effects
         {
             var dir = math.normalizesafe(new float3(to.x - from.x, 0, to.z - from.z), new float3(0, 0, 1));
             float ground = GroundAt != null ? GroundAt(from.x, from.z) : from.y;
-            var floor = new float3(from.x, ground + .03f * scale, from.z);
-            FlashLight(from, strategic ? 2f : .4f + scale);
-            Blast?.Invoke(from, strategic ? 1.5f : .3f);
+            // (a silo's exhaust spreads over the launch block's deck, not over the ground under it)
+            var floor = new float3(from.x, strategic ? math.max(ground + .03f, math.min(from.y, ground + .25f)) : ground + .03f * scale, from.z);
+            // a silo's missile lights its motor once the blast doors stand half open, not through the shut doors
+            if (strategic) { Schedule(StageSiloFlash, SiloIgnition, from, 2f, ground); emitDelay = SiloIgnition; }
+            else { FlashLight(from, .4f + scale); Blast?.Invoke(from, .3f); }
             Emit(from, float3.zero, .16f * scale, .7f * scale, .12f, new float3(1f, .95f, .8f), new float3(1f, .55f, .2f), 1f, true, 3f);
             // exhaust: smoke billowing back along the ground (a silo vents it all round)
             int n = (int)((strategic ? 22 : scale > .3f ? 9 : 4) * math.max(.4f, Intensity));
@@ -155,6 +166,7 @@ namespace SE.Runtime.Effects
             for (int k = 0; k < 6; k++)   // steam and smoke welling up out of the silo after the missile has gone
                 Emit(floor + new float3(0, k * .08f, 0), new float3(0, .25f + R() * .15f, 0), .2f, .35f, 7f + R() * 4f,
                     new float3(.9f, .9f, .9f), new float3(.72f, .73f, .74f), .45f, false, 0, .4f, .04f);
+            emitDelay = 0f;
         }
 
         /// <summary>

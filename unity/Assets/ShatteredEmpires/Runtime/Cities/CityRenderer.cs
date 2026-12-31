@@ -786,15 +786,15 @@ namespace SE.Runtime.Cities
             // The authored HQ model gains its tier silhouette here (the recipe HQ grows by itself).
             if (authored && b.Type == "town" && stagedKey == null) HeadquartersTierDressing(ctx, siteTier);
             // R23: a tier or perimeter project under way stands the headquarters in scaffolding
-            if (b.Type == "town" && b.Upgrading > 0 && b.HasPosition && !b.Memory) UpgradeScaffold(new float2(cx, cz), yaw, .62f, .55f * HqTierScale(siteTier), b.Upgrading, ctx.Civ, 1f);
+            if (b.Type == "town" && b.Upgrading > 0 && b.HasPosition && !b.Memory) UpgradeScaffold(new float2(cx, cz), yaw, .62f * HqScale, .55f * HqScale * HqTierScale(siteTier), b.Upgrading, ctx.Civ, 1f);
             // Positioned structures outside a base stand on their own pad with a team ring.
             if (b.HasPosition && b.City <= 0 && ActionRts && !Showcase && b.Id >= 0) FieldStructurePad(b, cx, cz);
             // Modern skyline blocks provide their own roof plant and damaged shell.
             // Legacy factory annexes and damage piles do not belong to these parcels.
             if (b.Type == "modern_block" || b.Type == "modern_office" || b.Type.StartsWith("cinematic_", StringComparison.Ordinal)) return;
             if (b.HasPosition && ctx.Tier >= 2 && stagedKey == null) MilitaryTierEquipment(ctx, b.Type);
-            if (ctx.Level >= 2 && b.Type != "house" && b.Type != "town" && b.Type != "wonder") UpgradeExtras(ctx, b.Type);
-            if (!Showcase && b.OutpostId <= 0) ParcelExtras(ctx, b.Type);   // outpost 0.8.1: no town parking lots on an outpost plot
+            if (stagedKey == null && ctx.Level >= 2 && b.Type != "house" && b.Type != "town" && b.Type != "wonder") UpgradeExtras(ctx, b.Type);
+            if (stagedKey == null && !Showcase && b.OutpostId <= 0) ParcelExtras(ctx, b.Type);   // outpost 0.8.1: no town parking lots on an outpost plot; nor beside the base kit's models, whose lots are complete
             DamageOverlay(b, cx, cz, yaw, seed);
         }
 

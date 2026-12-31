@@ -267,7 +267,7 @@ namespace SE.Runtime.Military
                     {
                         ti = footTypeList.Count;
                         footTypeIndex[b.Type ?? ""] = ti;
-                        var t = new FootType { RectStart = footRectList.Count, RectCount = -1, Radius = b.Type == "motor_works" ? .58f : b.Type == "town" ? .53f : .46f };
+                        var t = new FootType { RectStart = footRectList.Count, RectCount = -1, Radius = b.Type == "motor_works" ? .58f : b.Type == "town" ? .53f * Cities.CityRenderer.HqScale : .46f };
                         if (b.Type != null && Cities.CityRenderer.Footprints.TryGetValue(b.Type, out var rects))
                         {
                             t.RectCount = rects.Count;

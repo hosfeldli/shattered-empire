@@ -42,9 +42,14 @@ namespace SE.Runtime.Effects
             }
         }
 
+        bool distortionAsked;
         void DrawDistortions(WrapImages images)
         {
-            if (distortionCount == 0) return;
+            // fb/firelook (2026-12-30, flashing): not in a wave's first frame. The camera's colour copy is asked for only while a wave
+            // lives (DistortionActive), so in that frame there was none yet and the front flashed up as a black ring
+            bool copied = distortionAsked;
+            distortionAsked = distortionCount > 0;
+            if (distortionCount == 0 || !copied) return;
             if (dome == null) { dome = BuildDome(32, 12); distortionMaterial = new Material(Resources.Load<Shader>("Shaders/Shockwave")) { name = "SE Shock front" }; }
             for (int i = 0; i < distortionCount; i++)
             {

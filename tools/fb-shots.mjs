@@ -79,6 +79,8 @@ for (const biome of biomes) {
   if (arg('scenario', '') === 'razedold') args.push('-battle', 'fbrazedold', '-fb-only', 'razed');
   // --scenario=walls (fb/citywalls, 2026-12-23): your city's wall at each level, hostiles turned back at a gate, a breach, a large rock (group 'walls')
   if (arg('scenario', '') === 'walls') args.push('-battle', 'fbwalls', '-fb-only', 'walls');
+  // --scenario=walllook (2026-12-30): the authored wall at each level: gate shut and open, in work, damaged, breached, from the play camera and close (group 'walllook')
+  if (arg('scenario', '') === 'walllook') args.push('-battle', 'fbwalls', '-fb-only', 'walllook');
   // rcpolish (2026-12-28; server devRcPolishScenario.js, client GameBootstrap.RcPolishShots.cs): --scenario=samroof the HQ roof's
   // city AA launcher at defence level 2 and 3; --scenario=sitefog a construction site in the fog before and after it is finished;
   // --scenario=tidewalls a ~70 s camera run of the Black Tide breaking on your reinforced wall (for a recording, no stills)
@@ -123,6 +125,9 @@ for (const biome of biomes) {
   // the flame troopers, a burning building and wreck, the forest fire and the burning base at mid zoom and at night (group
   // 'flames', about 2 minutes). Before frames: --perf-off=flames
   if (arg('scenario', '') === 'flames') args.push('-battle', 'fbflames', '-fb-only', 'flames');
+  // --scenario=firelate (fb/firelook, 2026-12-30): a forest fire lit seven minutes into the match, filmed by day and night once the match is
+  // ten minutes old ('fbfirelate', group 'firelate', about 15 minutes; SE_FB_FIRELATE=10 in the environment lights it at once)
+  if (arg('scenario', '') === 'firelate') args.push('-battle', 'fbfirelate', '-fb-only', 'firelate');
   // --scenario=bldfire (fb/buildingfire, 2026-12-29): buildings burning at every damage band, one through all of them (time-lapse),
   // a collapse, vehicles smouldering and on fire ('fbbldfire', group 'bldfire', about 8 minutes, day then night)
   if (arg('scenario', '') === 'bldfire') args.push('-battle', 'fbbldfire', '-fb-only', 'bldfire');
@@ -212,7 +217,7 @@ for (const biome of biomes) {
   // the user's standing rule (2026-12-28): test runs open on the vertical monitor (moved, not resized, no focus taken)
   const place = 'D:/Projects/se_scratch/fb/_tools/place-window.ps1';
   if (existsSync(place)) spawn('powershell', ['-ExecutionPolicy', 'Bypass', '-File', place, '-ProcessId', String(run.pid)], { stdio: 'ignore' });
-  const timer = setTimeout(() => { console.error('fb-shots: timed out'); run.kill(); }, 20 * 60 * 1000);
+  const timer = setTimeout(() => { console.error('fb-shots: timed out'); run.kill(); }, +arg('timeout', 20) * 60 * 1000);   // --timeout=<minutes>
   const code = await new Promise((res) => run.on('exit', res));
   clearTimeout(timer);
   const done = existsSync(join(out, 'fb_done.txt'));

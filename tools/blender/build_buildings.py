@@ -12,7 +12,7 @@
 # Collision walls are copied unchanged from the previous models (BaseLayout / DefenseLayout) or, for the four
 # facilities that were module recipes, from the rectangles the client recorded for them (server/sim/actionFootprints.json
 # for the airfield and missile silo), so no collision footprint changes.
-import bpy, sys, os, math, importlib, time
+import bpy, bmesh, sys, os, math, importlib, time
 HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else r"D:/Projects/shattered_empires/tools/blender"
 sys.path.insert(0, HERE)
 import se_meshkit; importlib.reload(se_meshkit)
@@ -32,10 +32,13 @@ ONLY = set(args[1:])
 if 'SE_ONLY' in globals(): ONLY = set(SE_ONLY)
 NOBUILD = bool(globals().get('SE_NOBUILD'))
 os.makedirs(OUT, exist_ok=True)
+AO_BASE = .44      # corner shading (was .62): piers, bands and window frames everywhere darkened whole facades
 LOD_TRIS = 1400   # a stage heavier than this gets a _lo (level 1); was 2600, which left most damaged stages without one
 # _lod2 (every stage, art round 2): the _lo build with parts under min_long / thinner than min_thin dropped, then a
 # gentle collapse toward LOD2_SHARE of the stage (never below half of what is left): roofs, walls and the silhouette.
 LOD2_SHARE, LOD2_LONG, LOD2_THIN = .08, .09, .018
+# 2026-12-30: a level 1 above LO_HEAVY triangles (the headquarters: up to 28,000) loses its smallest parts and is collapsed too
+LO_HEAVY, LO_LONG, LO_THIN = 6000, .035, .007
 
 PAL.update({
     # base-art 2026-12-12: weathered, less pale; the Base atlas tiles (se_buildkit.BASE_ATLAS) add stains and streaks on top
@@ -72,6 +75,9 @@ PAL.update({
     'conc_hq': ((.60, .59, .55), CONCRETE), 'conc_hq2': ((.53, .52, .49), CONCRETE),
     'roof_tar': ((.30, .30, .29), ASPHALT), 'door': ((.28, .30, .27), ARMOR), 'camonet': ((.36, .38, .27), FABRIC),
     'drum': ((.34, .38, .27), ARMOR),
+    # forward base (2026-12-30): the headquarters' pale concrete, its trim, roof decks and dark teal glass; the radar dome
+    'hq_wall': ((.74, .72, .66), CONCRETE), 'hq_trim': ((.63, .61, .56), CONCRETE), 'hq_deck': ((.60, .585, .54), CONCRETE),
+    'hq_glass': ((.16, .30, .36), GLASS), 'radome': ((.86, .86, .82), PLAIN),
     # roof emblems: a dark bevelled rim, the facility's accent (FacilityAccent, toned down) and a white sign
     'emb_rim': ((.22, .23, .23), PLAIN), 'emb_ink': ((.70, .69, .65), PLAIN),
     'acc_barracks': ((.42, .72, .36), PLAIN), 'acc_motor_works': ((.32, .52, .86), PLAIN), 'acc_heavy_weapons': ((.84, .30, .25), PLAIN),
@@ -144,8 +150,8 @@ def hvac(a, x, y, z):
     a.box((x, y, z + .025), (.09, .07, .05), 'siding', bevel=.005)
     a.cyl((x, y, z + .05), 'z', .025, .025, .006, 'grille', segs=12, bevel=0)
 
-def floodlight(a, x, y, h=.42):
-    a.cyl((x, y, 0), 'z', .01, .008, h, 'steel', segs=8, bevel=0)
+def floodlight(a, x, y, h=.42, role=None):
+    a.cyl((x, y, 0), 'z', .01, .008, h, 'steel', segs=8, bevel=0, role=role)
     a.box((x, y + .015, h), (.06, .025, .03), 'dark', bevel=.004)
     a.box((x, y + .029, h), (.05, .003, .022), 'lamp', bevel=0)
 
@@ -267,160 +273,20 @@ def finish(r):
     return r
 
 # ================================================================== base facilities
-def hq_face(a, k, R, z0, z1, w, d, key, bevel=.003, role=None, along=0.):
-    """A box on face k (0..7, k * 45 degrees from +Y) of an octagon of circumradius R: d deep, centred d/2 inside the
-    face plane (d < 0 stands proud of it), w across, `along` offset along the face."""
+def oct_at(k, r, along=0.):
+    """A point r out on face k (0..7, k * 45 degrees from +Y) of the headquarters' ring, `along` it: x, y, heading."""
     ang = k * math.pi / 4
-    rin = R * math.cos(math.pi / 8) - d / 2
     s, c = math.sin(ang), math.cos(ang)
-    a.obox(s * rin + c * along, c * rin - s * along, z0, z1, w, abs(d), ang, key, bevel=bevel, role=role)
+    return s * r + c * along, c * r - s * along, ang
 
-def headquarters(tier):
-    """Base-art 2026-12-12 (user: the stacked sci-fi drum read as a toy and barely changed at 20 % health): a grounded
-    command post. An octagonal reinforced-concrete command bunker (battered footing, buttresses, firing slits, sandbagged
-    parapet) carries an offset two-storey command block; tier 2 adds an observation tower, tier 3 a taller tower with a
-    flak platform and a second antenna array. The roof deck holds MG nests, a camouflage net, a generator, fuel drums, a
-    lattice radio mast with guy wires, whip antennas and a dish. Team colour: two insignia plates, the flags and the mast
-    beacon only (the old team bands are gone). Damage is hand placed (blast_override) on what the RTS camera sees: the
-    command block's front corner and the parapet at s1; at s2 half the command block collapses, the bunker wall is
-    breached, the tower top is blown off and the mast falls. The octagon's inradius stays .49 (the gates dock at .505)."""
-    t = 'town' if tier == 1 else 'town_t%d' % tier
-    a = Rec('Bld_' + t, t, seed=4100 + tier)
-    R = .53                                       # bunker circumradius: inradius .49
-    OCT = polygon(0, 0, R, 8, math.pi / 8)        # faces centred on k * 45 degrees
-    a.prism(polygon(0, 0, .70, 8, math.pi / 8), 'z', -.08, .02, 'apron', bevel=.006, role='ground')
-    a.prism(polygon(0, 0, .565, 8, math.pi / 8), 'z', .015, .055, 'conc_d', bevel=.006)        # battered footing
-    a.prism(OCT, 'z', .05, .215, 'conc_hq', bevel=.006)                                          # bunker walls
-    deck = .215
-    a.prism(polygon(0, 0, R - .03, 8, math.pi / 8), 'z', deck - .004, deck + .004, 'roof_tar', bevel=0, role='detail')
-    for k in range(8):
-        ang = k * math.pi / 4
-        # parapet, buttress at each corner, two firing slits per face, a drain stain under the parapet spout
-        hq_face(a, k, R, deck, deck + .032, R * 2 * math.sin(math.pi / 8) + .004, .026, 'conc_hq2', bevel=.004)
-        va = ang + math.pi / 8
-        a.obox(math.sin(va) * (R - .005), math.cos(va) * (R - .005), .05, deck - .01, .05, .05, va, 'conc_hq2', bevel=.004)
-        for s in (-1, 1):
-            hq_face(a, k, R, .118, .142, .075, -.006, 'slit', bevel=0, along=s * .1)
-            hq_face(a, k, R, .142, .152, .095, -.016, 'conc_hq2', bevel=.002, along=s * .1, role='detail')   # slit hood
-    # the command block, offset forward: two storeys, chamfered corners, observation windows, a tar roof with a lip
-    cy, bw, bd, top = .04, .50, .36, deck + .15
-    a.prism(rounded_outline(0, cy, bw, bd, .05, n=1), 'z', deck, top, 'conc_hq', bevel=.005)
-    for (ox, oy, w, d) in ((0, cy + bd / 2, bw - .14, .006), (0, cy - bd / 2, bw - .14, .006)):
-        for f in range(2):
-            z = deck + .035 + f * .062
-            for k in range(4):
-                x = -bw / 2 + .09 + k * (bw - .18) / 3
-                a.box((x, oy + (.003 if oy > cy else -.003), z), (.058, .006, .026), 'window', bevel=0)
-                a.box((x, oy + (.006 if oy > cy else -.006), z + .018), (.07, .012, .006), 'conc_hq2', bevel=0, role='detail')
-    for sx in (-1, 1):   # side windows
-        for f in range(2):
-            a.box((sx * (bw / 2 + .003), cy, deck + .035 + f * .062), (.006, .1, .026), 'window', bevel=0)
-    a.box((0, cy, top + .006), (bw - .03, bd - .03, .012), 'roof_tar', bevel=0)
-    for s in (-1, 1):
-        a.box((0, cy + s * (bd / 2 - .007), top + .016), (bw - .02, .014, .022), 'conc_hq2', bevel=.002)
-        a.box((s * (bw / 2 - .007), cy, top + .016), (.014, bd - .02, .022), 'conc_hq2', bevel=.002)
-    # entrance: a sandbagged blast porch on the command block's front, a steel door
-    a.box((0, cy + bd / 2 + .03, deck + .045), (.12, .06, .09), 'conc_hq2', bevel=.004)
-    a.box((0, cy + bd / 2 + .061, deck + .04), (.06, .004, .07), 'door', bevel=0)
-    bag_line(a, -.09, cy + bd / 2 + .075, -.045, cy + bd / 2 + .075, rows=2, bag=.04, z0=deck)
-    bag_line(a, .045, cy + bd / 2 + .075, .09, cy + bd / 2 + .075, rows=2, bag=.04, z0=deck)
-    # roof deck clutter: MG nests on the two front diagonals, camouflage net over the back left, generator, drums
-    for sx in (-1, 1):
-        nx, ny = sx * .33, .30
-        for (x0, y0, x1, y1) in ((nx - .06, ny + .05, nx + .06, ny + .05), (nx + sx * .06, ny + .05, nx + sx * .06, ny - .05)):
-            bag_line(a, x0, y0, x1, y1, rows=3, bag=.034, z0=deck)
-        a.beam((nx, ny, deck + .07), (nx + sx * .03, ny + .09, deck + .075), .004, 'gun', segs=6)
-    for (x, y, h, tl) in ((-.30, -.26, .085, -.15), (-.16, -.36, .08, .12)):
-        a.beam((x, y, deck), (x, y, deck + h), .004, 'timber', segs=4)
-    a.rbox((-.24, -.30, deck + .078), (.24, .16, .004), (.1, -.08, .35), 'camonet')
-    a.rbox((-.31, -.22, deck + .06), (.10, .12, .004), (.0, -.5, .35), 'camonet')
-    a.box((.10, -.32, deck + .03), (.10, .07, .06), 'olive2', bevel=.006)                  # generator
-    a.cyl((.10, -.36, deck + .06), 'z', .008, .008, .05, 'dark', segs=6, bevel=0)
-    for k in range(4): a.cyl((.24 + (k % 2) * .03, -.12 - (k // 2) * .03, deck), 'z', .014, .014, .042, 'drum', segs=10, bevel=0)
-    crates(a, -.40, .06, 2, deck)
-    # radio mast with guy wires (back right), whip antennas and a dish on the command block
-    mast_h = {1: .34, 2: .42, 3: .50}[tier]
-    mx, my = .30, -.28
-    lattice_mast(a, mx, my, deck, mast_h, w=.045)
-    for (gx, gy) in ((.46, -.12), (.12, -.44), (.47, -.45)):
-        a.beam((mx, my, deck + mast_h * .8), (gx, gy, deck + .004), .0012, 'cable', segs=3)
-    a.beacon(mx, my, deck + mast_h + .13, .02, .9)
-    for k in range(3): a.cyl((-.20 + k * .04, cy - .12, top + .012), 'z', .004, .003, .16 + k * .05, 'steel', segs=5, bevel=0)
-    dish(a, .14, cy - .08, top + .07, .06, (.4, .5, 1))
-    if tier >= 2:
-        # observation tower on the command block's back left: a concrete shaft, a slit-windowed cab, a flat overhanging roof
-        tx, ty = -.12, cy - .06
-        t1 = top + (.17 if tier == 2 else .26)
-        a.box((tx, ty, (top + t1) / 2), (.16, .16, t1 - top), 'conc_hq', bevel=.004)
-        a.box((tx, ty, t1 + .04), (.19, .19, .08), 'conc_hq2', bevel=.004)
-        for k in range(4):
-            ang = k * math.pi / 2
-            a.obox(tx + math.sin(ang) * .096, ty + math.cos(ang) * .096, t1 + .028, t1 + .056, .15, .006, ang, 'window', bevel=0)
-        a.box((tx, ty, t1 + .088), (.23, .23, .016), 'roof_tar', bevel=.003)
-        bag_line(a, tx - .08, ty + .08, tx + .08, ty + .08, rows=1, bag=.03, z0=t1 + .096)
-        a.cyl((tx + .06, ty - .06, t1 + .096), 'z', .003, .003, .14, 'steel', segs=5, bevel=0)
-        floodlight_at = (tx - .07, ty + .07, t1 + .096)
-        a.box((floodlight_at[0], floodlight_at[1], floodlight_at[2] + .02), (.04, .02, .025), 'dark', bevel=.003)
-        a.mount(.0, -.36, deck + .004)
-    else:
-        a.mount(.0, -.36, deck + .004)
-    if tier >= 3:
-        # flak platform on the back: a sandbagged gun pit on a concrete plinth, ammunition boxes, a second antenna array
-        a.prism(polygon(-.30, .12, .09, 8, math.pi / 8), 'z', deck, deck + .05, 'conc_hq2', bevel=.004)
-        for k in range(8):
-            ang = k * math.pi / 4
-            if k == 2: continue
-            a.sandbag((-.30 + math.sin(ang) * .085, .12 + math.cos(ang) * .085, deck + .05), ang + math.pi / 2, .052, .032, .03, 'sandbag', bend=-.6, seed=k)
-        crates(a, -.10, -.40, 2, deck)
-        for k in range(4): a.cyl((.36, .10 + k * .035, deck), 'z', .003, .003, .2 + (k % 2) * .06, 'steel', segs=5, bevel=0)
-        dish(a, .36, -.05, deck + .08, .07, (-.4, .3, 1))
-    # the apron: hesco walls on the four diagonal faces (to one side, clear of the gates), floodlights, a parked jeep
-    for k in (1, 3, 5, 7):
-        ang = k * math.pi / 4
-        s, c = math.sin(ang), math.cos(ang)
-        for j in range(2):
-            u = .07 + j * .085
-            x, y = s * .585 + c * u, c * .585 - s * u
-            a.obox(x, y, .02, .10, .08, .08, ang, 'gabion', bevel=.006)
-    for s in (-1, 1): floodlight(a, s * .60, -.30, .30)
-    # team colour: insignia plates on the command block front and back, flags, the mast beacon (no bands)
-    a.mark(0, cy + bd / 2 + .004, top - .012, .09, .05, .006)
-    a.mark(0, cy - bd / 2 - .004, top - .012, .09, .05, .006)
-    a.flag(-.42, .45, .5); a.flag(.42, .45, .5)
-    a.wall(0, 0, .98, .98); a.wall(0, 0, .98, .98, math.pi / 4)
-    from se_buildkit import Blast
-    tw = (-.12, cy - .06, top + (.17 if tier == 2 else .26) + .05) if tier >= 2 else (-.12, cy, top)
-    # s1: the command block's front corner blown in, a parapet and wall-top breach at the front left and back right, the
-    # tower cab holed; s2: those grown, half the command block collapsed, the bunker wall breached, tower top and mast down
-    s1 = [Blast((.23, cy + .17, top - .02), .13, .12), Blast((-.42, .22, deck + .01), .12), Blast((.36, -.34, deck), .12),
-          Blast(tw, .08)]
-    s2 = [Blast((.21, cy + .15, top - .02), .17), Blast((-.42, .22, deck - .04), .16, .2),
-          Blast((-.08, cy + .04, top), .22, .36, collapse=True), Blast((.38, -.36, deck - .05), .15, .2),
-          Blast(tw, .12), Blast((mx, my, deck + mast_h * .6), .09), Blast((.05, -.47, .12), .10)]
-    a.blast_override = {1: s1, 2: s2}
-
-    def ruin(b, cy=cy, bw=bw, bd=bd, mx=mx, my=my, mast_h=mast_h):
-        """s3: the command block and tower fall onto the bunker: a broad mound of slabs inside the wall stubs, a
-        spill out through a breach, the mast lying across the apron, bent rebar stubs."""
-        b.new_pid()
-        b.heap(0, cy, bw * .5, bd * .52, .15, ['conc_hq~1', 'conc_hq~2', 'rubble', 'conc_hq', 'roof_tar~1'], 22)
-        b.new_pid()
-        b.heap(-.30, -.22, .16, .14, .08, ['conc_hq~1', 'rubble', 'rubble2'], 9)
-        b.new_pid()
-        b.heap(.42, .30, .14, .12, .06, ['conc_hq~1', 'rubble', 'conc_d~1'], 7)     # spill through the front breach
-        if not b.lod:
-            for k in range(5):
-                ang = k * 1.3 + .4
-                b.new_pid()
-                b.slab(math.sin(ang) * .2, cy + math.cos(ang) * .13, .12 + (k % 2) * .03, .12, .09, .016, .5 + (k % 3) * .2, ang, 'conc_hq~1')
-            for k in range(6):
-                ang = k * 1.05
-                b.column(math.sin(ang) * .22, cy + math.cos(ang) * .15, .06, .26 + (k % 3) * .05, .6 if k % 2 else 0, ang)
-        b.new_pid()
-        L = mast_h * .9
-        b.a.beam((mx, my, .03), (mx + L * .8, my - L * .45, .025), .012, 'steel~2', segs=4)
-    a.ruin_extra = ruin
-    return finish(a)
+def ring_bags(a, x, y, z, r, rows=2, n=None, skip=None):
+    """A closed ring of sandbags; skip = (heading, half width) leaves an opening."""
+    n = n or max(8, int(math.tau * r / .05))
+    for j in range(rows):
+        for k in range(n):
+            t = (k + .5 * (j % 2)) / n * math.tau
+            if skip and abs((t - skip[0] + math.pi) % math.tau - math.pi) < skip[1]: continue
+            a.sandbag((x + math.sin(t) * r, y + math.cos(t) * r, z + j * .02), t + math.pi / 2, .052, .032, .024, 'sandbag', bend=0, seed=k + j * 31)
 
 # base-art 2026-12-13: wartime base kit (Nissen huts, oil stains, drums, jeeps, camouflage nets, revetments)
 def arch_pts(c, w, h, n=12, z0=0.):
@@ -996,6 +862,13 @@ def pallet_stack(a, x, y, n=2, key='crate', tarp=False):
     for k in range(n): a.box((x + (k % 2) * .004, y, .008 + .014 + k * .028), (.052, .052, .026), key, bevel=.003)
     if tarp: a.box((x, y, .008 + n * .028 + .002), (.064, .064, .008), 'camonet', bevel=.004)
 
+# the headquarters, every tier (2026-12-30): build_headquarters.py, run here in this namespace
+# 2026-12-30: the shared parts, then one file per building; build_fac_<type>.py replaces the maker of that name above.
+# SE_FAC (a set of file names) loads only those: a half-written file of another lane then breaks nobody's build.
+for _f in ['build_base_kit.py', 'build_headquarters.py'] + sorted(f for f in os.listdir(HERE) if f.startswith('build_fac_') and f.endswith('.py')):
+    if _f.startswith('build_fac_') and 'SE_FAC' in globals() and _f not in SE_FAC: continue
+    exec(compile(open(os.path.join(HERE, _f), encoding='utf8').read(), _f, 'exec'))
+
 # ================================================================== build
 makers = [lambda: headquarters(1), lambda: headquarters(2), lambda: headquarters(3), barracks, vehicle_works, heavy_weapons,
           airfield, generator, processor, lab, missile_silo,
@@ -1014,11 +887,12 @@ for r in ([] if NOBUILD else recs):
             with open(p0, 'rb') as fh: f = struct.unpack_from('<II', fh.read(12), 4)[1] // 3
         else:
             a = realize(r, stage)
-            v, f = a.export(p0, ao_radius=.07, ao_rays=12, atlas=BASE_ATLAS)
+            v, f = a.export(p0, ao_radius=.07, ao_strength=AO_BASE, ao_rays=12, atlas=BASE_ATLAS, scale=r.scale)
         lo = '-'
         if f > LOD_TRIS:
             b = realize(r, stage, lod=True)
-            _, lo = b.export(os.path.join(OUT, b.name + '.bytes'), ao_radius=.07, ao_rays=8, atlas=BASE_ATLAS)
+            if b.tri_count() > LO_HEAVY: se_lod.simplify_static(b, LO_LONG, LO_THIN, LO_HEAVY, .45)
+            _, lo = b.export(os.path.join(OUT, b.name + '.bytes'), ao_radius=.07, ao_strength=AO_BASE, ao_rays=8, atlas=BASE_ATLAS, scale=r.scale)
             if lo > f * .85:   # the cheap build saved nothing (coarser damage can add rubble): no level 1
                 os.remove(os.path.join(OUT, b.name + '.bytes')); lo = '-'
         else:
@@ -1026,7 +900,7 @@ for r in ([] if NOBUILD else recs):
             if os.path.exists(p): os.remove(p)
         c = realize(r, stage, lod=True)
         se_lod.simplify_static(c, LOD2_LONG, LOD2_THIN, int(f * LOD2_SHARE), .5)
-        _, l2 = c.export(os.path.join(OUT, name + '_lod2.bytes'), ao_radius=.07, ao_rays=5, atlas=BASE_ATLAS)
+        _, l2 = c.export(os.path.join(OUT, name + '_lod2.bytes'), ao_radius=.07, ao_strength=AO_BASE, ao_rays=5, atlas=BASE_ATLAS, scale=r.scale)
         row.append('%d/%s/%d' % (f, lo, l2))
     stats.append('%-26s ' % row[0] + '  '.join('s%d %-12s' % (i, c) for i, c in enumerate(row[1:])))
     layout += r.layout_lines({1: blasts_for(r, 1), 2: blasts_for(r, 2)})

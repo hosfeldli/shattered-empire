@@ -74,7 +74,7 @@ namespace SE.Runtime.App
         /// <summary>StageBattle's reply for 'fbshots': keep the staging and run the capture instead of the battle orders.</summary>
         bool TakeFeedbackStage(JObject scenario)
         {
-            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbbldfire" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbinfra" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair" && battleKey != "fbaircombat" && battleKey != "fbrecap" && battleKey != "fbexit" && battleKey != "fbsamroof2" && battleKey != "fbsitefog" && battleKey != "fbwallstide" && battleKey != "fbforest" && battleKey != "fbcrater" && battleKey != "fbairflight" && battleKey != "fbbombrun" && battleKey != "fbinfantry") return false;   // rcpolish: its three stagings
+            if (battleKey != "fbshots" && battleKey != "fbart" && battleKey != "fbroads" && battleKey != "fbmire" && battleKey != "fbmoves" && battleKey != "fbfx" && battleKey != "fbclaim" && battleKey != "fbreward" && battleKey != "fbref" && battleKey != "fbridge" && battleKey != "fbveh" && battleKey != "fbruins" && battleKey != "fbrazed" && battleKey != "fbrazedold" && battleKey != "fbmev" && battleKey != "fbbldfire" && battleKey != "fbmevoff" && battleKey != "fbreport" && battleKey != "fbturret" && battleKey != "fbturretoff" && battleKey != "fbreadable" && battleKey != "fbbridges" && battleKey != "fbinfra" && battleKey != "fbwalls" && battleKey != "fbbase1" && battleKey != "fbrubble" && battleKey != "fbrubbleold" && battleKey != "fbbattlefx" && battleKey != "fbconstruct" && battleKey != "fbflames" && battleKey != "fbfirelate" && battleKey != "fbarty" && battleKey != "fbally" && battleKey != "fbupgrades" && battleKey != "fbqa" && battleKey != "fbair" && battleKey != "fbaircombat" && battleKey != "fbrecap" && battleKey != "fbexit" && battleKey != "fbsamroof2" && battleKey != "fbsitefog" && battleKey != "fbwallstide" && battleKey != "fbforest" && battleKey != "fbcrater" && battleKey != "fbairflight" && battleKey != "fbbombrun" && battleKey != "fbinfantry") return false;   // rcpolish: its three stagings
             fbStage = scenario?["fb"] as JObject;
             if (!fbShotsStarted && opts.Has("fb-shots")) { fbShotsStarted = true; StartCoroutine(FeedbackShots()); }
             return true;
@@ -1108,8 +1108,8 @@ namespace SE.Runtime.App
                 AimAt(ugTarget, .1f, 3.6f, ugFront - 100f, 22f); yield return UgFrames("ug_target", 10, .6f);
                 AimAt(ugTarget, .4f, 6f, ugFront - 100f, 16f); yield return UgFrames("ug_star", 8, .8f);
                 AimAt((ugField + ugTarget) * .5f, .1f, 9f, ugFront - 70f, 40f); yield return Wait(.5f); yield return Shot("ug_tactical");
-                // the wheels: the headquarters (militia, scout buggy, technical and engineers, each upgrade beside its unit;
-                // the walls and the centre gun on the circle buttons) and the barracks (one upgrade done, one researching)
+                // the wheels: the headquarters (militia, scout buggy and engineers, each upgrade beside its unit;
+                // the centre gun, the tier upgrade and the walls along the bottom) and the barracks (one upgrade done, one researching)
                 if (hud != null && UgId("site") != 0)
                 {
                     Cam(ugHome, 7f, 35f, 45f); yield return Settle(1.5f);
@@ -1187,13 +1187,21 @@ namespace SE.Runtime.App
             // your troops leaving by several gates (walls_exit_*) and the breach's rubble close, low and tactical.
             if (Want("unitexit")) yield return UnitExitShots(dir, Cam, Shot, Settle);   // fb/unitexit (GameBootstrap.UnitExitShots.cs)
             if (battleKey == "fbsamroof2" || battleKey == "fbsitefog" || battleKey == "fbwallstide") yield return RcPolishShots(only, Cam, Shot, Settle);   // rcpolish (GameBootstrap.RcPolishShots.cs)
-            if (battleKey == "fbforest") yield return ForestDriveShots(Cam, Shot, Settle);   // fb/forestdrive (GameBootstrap.ForestDriveShots.cs)
+            if (battleKey == "fbforest" && !only.Contains(",treepush,")) yield return ForestDriveShots(Cam, Shot, Settle);   // fb/forestdrive (GameBootstrap.ForestDriveShots.cs)
             if (battleKey == "fbinfantry") yield return InfantryShots(Cam, Shot, Settle);   // fb/infantryanim (GameBootstrap.InfantryShots.cs)
             if (battleKey == "fbcrater") yield return GroundFixShots(Cam, Shot, Settle);   // fb/groundfix (GameBootstrap.GroundFixShots.cs)
             if (battleKey == "fbairflight") yield return AirFlightShots(AimAir, Cam, AimAt, Shot, Settle, Wait);   // airflight (GameBootstrap.AirFlightShots.cs)
             if (battleKey == "fbbombrun") yield return BombRunShots(dir, Cam, Shot, Settle);   // fb/bombchevron (GameBootstrap.BombRunShots.cs)
             if (only.Contains(",terrainlook,")) yield return TerrainLookShots(dir, Cam, Shot, Settle);   // fb/terrainlook (GameBootstrap.TerrainLookShots.cs), any staging
             if (only.Contains(",grassfull,")) yield return GrassFullShots(Cam, Shot, Settle);   // fb/grassfix: views full of grass (GameBootstrap.GrassShots.cs)
+            if (only.Contains(",treepass,")) yield return TreePassShots(Cam, Shot, Settle);   // fb/treepass: today's oak and bush beside the new ones (GameBootstrap.TreePassShots.cs)
+            if (only.Contains(",treeseason,")) yield return TreeSeasonShots(Cam, Shot, Settle);   // fb/treepass: a real wood through the seasons
+            if (only.Contains(",treefire,")) yield return TreeFireShots(Cam, Shot, Settle, dir);   // fb/treepass: the crowns as a forest fire passes (the default staging)
+            if (only.Contains(",treefront,")) yield return TreeFrontShots(Cam, Shot, Settle, dir);   // fb/treepass: the front through a mixed wood, and the count of trees that went black without burning (--scenario=flames)
+            if (only.Contains(",firelate,")) yield return FireLateShots(Cam, Shot, Settle, dir);   // fb/firelook: a forest fire late in a match (GameBootstrap.FireFrontShots.cs, --scenario=firelate)
+            if (only.Contains(",treefall,")) yield return TreeFallShots(Cam, Settle, dir);   // fb/treepass: every kind going over (clips)
+            if (only.Contains(",treeburn,")) yield return TreeBurnShots(Cam, Shot, Settle, dir);   // fb/treepass: every kind burning and burnt out
+            if (only.Contains(",treepush,")) yield return TreePushShots(Cam, Shot, Settle, dir);   // fb/treepass: a tank pushing through a wood (clips, --scenario=forest)
             if (only.Contains(",grassgpu,")) yield return GrassShots(dir, Cam, Shot, Settle);   // fb/grassgpu (GameBootstrap.GrassShots.cs), any staging
             if (only.Contains(",wrecks,")) yield return WreckShots(Cam, Shot, Settle);   // fb/wrecks (GameBootstrap.WreckShots.cs), the 'fbveh' staging
             if (Want("walls"))
@@ -2957,6 +2965,13 @@ namespace SE.Runtime.App
                     commander.SelectObjective(homeId); yield return Wait(.4f);
                     hud.FbOpenBase(homeId); yield return Wait(2.5f);
                     yield return WindowShot("baseui_wheel_card");
+                    // 2026-12-30: the bottom wedges and the engineers' upgrade in the hub (the walls are "perimeter" or "walls")
+                    foreach (var (id, shot) in new[] { ("perimeter", "walls"), ("walls", "walls2"), ("upgrade:tier", "tier"), ("centre", "gun"), ("ug:engineer", "engineers") })
+                    {
+                        hud.FbHover(id); yield return Wait(.7f);
+                        yield return WindowShot("baseui_wheel_" + shot);
+                    }
+                    hud.FbHover(null);
                     hud.FbClose(); commander.ClearSelection(); yield return Wait(.6f);
                     var clicks = new System.Text.StringBuilder("FB-SHOTS baseui clicks (radius@bearing=selected):");
                     Vector2 ground = Vector2.zero; bool haveGround = false;
@@ -2996,6 +3011,54 @@ namespace SE.Runtime.App
                     }
                     else Debug.Log("FB-SHOTS baseui: no free pad");
                     reviewCapturing = true;
+                }
+            }
+
+            // hqlook (2026-12-30, the forward base): your headquarters at each tier, intact, damaged and heavily damaged, and its
+            // ruin, close and at tactical zoom. Tier, health, gun and ruin are set on this client's copy only (the server's base
+            // is untouched), so keep this group last in a run.
+            if (Want("hqlook"))
+            {
+                int homeId = 0;
+                foreach (var s in session.Objectives.Values)
+                    if (s.Owner == session.CivId && s.IsBase && s.Headquarters != 0 && s.Operational) { homeId = s.Id; break; }
+                if (homeId == 0 || !session.Structures.Buildings.TryGetValue(session.Objectives[homeId].Headquarters, out var hq0)) Debug.Log("FB-SHOTS hqlook: no own base");
+                else
+                {
+                    var site0 = session.Objectives[homeId];
+                    var at = new Vector3(site0.X, 0, site0.Z);
+                    for (int tier = 1; tier <= 3; tier++)
+                        foreach (var (hp, look) in new[] { (100, "ok"), (50, "hurt"), (25, "wreck"), (0, "ruin") })
+                        {
+                            var s = site0; s.Tier = tier;
+                            if (hp > 0) { var b = hq0; b.Hp = hp; b.Gun = tier - 1; session.Structures.Buildings[hq0.Id] = b; }
+                            else { s.Headquarters = 0; s.RazedTier = tier; session.Structures.Buildings.Remove(hq0.Id); }
+                            // a server update of the site or the building (a fight near it, engineers) would put the real tier back:
+                            // set the look again whenever that happened, until the picture is taken
+                            var shown = hp > 0 ? session.Structures.Buildings[hq0.Id] : hq0;
+                            int resets = 0; float lastReset = 0f;
+                            void Hold()
+                            {
+                                bool lost = !session.Objectives.TryGetValue(homeId, out var now) || now.Tier != s.Tier || now.Headquarters != s.Headquarters || now.RazedTier != s.RazedTier;
+                                bool has = session.Structures.Buildings.TryGetValue(hq0.Id, out var b1);
+                                if (hp > 0 ? !has || b1.Hp != shown.Hp || b1.Gun != shown.Gun : has) lost = true;
+                                if (!lost) return;
+                                resets++; lastReset = Time.realtimeSinceStartup;
+                                session.Objectives[homeId] = s;
+                                if (hp > 0) session.Structures.Buildings[hq0.Id] = shown; else session.Structures.Buildings.Remove(hq0.Id);
+                                city.DirtyAll();
+                            }
+                            session.Objectives[homeId] = s;
+                            city.DirtyAll();
+                            Cam(at, 4.6f, 25f, 46f);
+                            for (float until = Time.realtimeSinceStartup + (hp == 100 ? 5f : 3f); Time.realtimeSinceStartup < until;) { Hold(); yield return null; }
+                            // every reset redraws the city: wait for 2 quiet seconds (30 s at most), or the picture shows the server's tier
+                            for (float give = Time.realtimeSinceStartup + 30f; resets > 0 && Time.realtimeSinceStartup < math.min(give, lastReset + 2f);) { Hold(); yield return null; }
+                            Debug.Log($"FB-SHOTS hqlook t{tier}_{look}: set back by the server {resets} times");
+                            yield return Shot($"hqlook_t{tier}_{look}");
+                            if (hp == 100) { Cam(at, 11f, 25f); for (float until = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < until;) { Hold(); yield return null; } yield return Shot($"hqlook_t{tier}_tactical"); }
+                        }
+                    session.Objectives[homeId] = site0; session.Structures.Buildings[hq0.Id] = hq0; city.DirtyAll();
                 }
             }
 
@@ -3796,6 +3859,11 @@ namespace SE.Runtime.App
             // explosions lane (2026-12-22): every kind of blast framed mid-explosion, and a timed barrage (GameBootstrap.ExplosionShots.cs);
             // only when asked for by name (-fb-only explosions), so a full run keeps its length
             if (battleKey == "fbshots" && only.Contains(",explosions,")) yield return ExplosionShots(field, Cam, Wait, Shot);
+
+            // base kit (2026-12-30): every facility close, front, back and damaged (GameBootstrap.FacilityShots.cs)
+            if (battleKey == "fbart" && only.Contains(",faclook,")) yield return FacilityLookShots(Cam, Shot, Settle);
+            if (battleKey == "fbwalls" && only.Contains(",walllook,")) yield return WallLookShots(Cam, Shot, Settle);   // GameBootstrap.WallShots.cs
+            if (battleKey == "fbart" && only.Contains(",silolaunch,")) yield return SiloLaunchShots(Cam, Shot, Settle);   // the silo's doors and a launch (GameBootstrap.SiloShots.cs)
 
             // artaudit (2026-12-23): the art audit's line-up ('fbart' staging, devFeedbackScenario.js stageArt; tools/fb-shots.mjs
             // --scenario=art). Your base at three zooms and low, each ring facility close and low, each field structure close, the

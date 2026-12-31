@@ -8,9 +8,9 @@ namespace SE.Runtime.Cities
 {
     /// <summary>
     /// The missile silo's blast doors (nuke VFX pass, 2026-12-13; they were modelled closed and never opened). The staged
-    /// model (tools/blender/build_buildings.py missile_silo) now has an open, dark shaft inside its collar; the two door
+    /// model (tools/blender/build_fac_missile_silo.py) has an open, dark shaft on its launch block; the two door
     /// leaves are drawn here, every frame and at every zoom: closed over the shaft, they slide apart along their rails
-    /// into the collar's slots in the first .7 s after a launch (the missile is still down in the shaft and clears the door
+    /// on the rail beams in the first .7 s after a launch (the missile is still down in the shaft and clears the door
     /// line at ~.8 s, EffectsRenderer.FlightPosition), stand open while the smoke boils out, and roll shut 7-10 s after.
     /// The launch time comes from the bootstrap's launch event (<see cref="SiloLaunched"/>). Cost: a handful of box
     /// instances per silo (a match holds a few), two instance batches; the silo list is rescanned once a second.
@@ -24,8 +24,16 @@ namespace SE.Runtime.Cities
         int siloDoorKey;        // fb/farfps: the silos' drawn state at the last rebuild
         InstanceBatch siloDoorSlabs, siloDoorDetail;
 
+        // Base kit (2026-12-30): the launch block's numbers, the same as in build_fac_missile_silo.py (SILO_Z2, SILO_LEAF, SILO_SLIDE).
+        // The shaft is centred at local (-.10, -.17) (recipe x mirrored); the leaves lie on their rails at SiloDoorY.
+        const float SiloX = -.10f, SiloZ = -.17f, SiloDeck = .160f, SiloDoorY = SiloDeck + .010f;
+        const float SiloLeafW = .17f, SiloLeafD = .36f, SiloLeafT = .022f, SiloSlide = .155f;
+
         /// <summary>A strategic missile left silo `id` now: open its doors, and close them once the launch has passed.</summary>
         public void SiloLaunched(int id) => siloLaunchAt[id] = Time.time;
+
+        /// <summary>Seconds since silo `id` launched, or -1 (forgotten 12 s after a launch; the 'silolaunch' captures wait on it).</summary>
+        public float SiloLaunchAge(int id) => siloLaunchAt.TryGetValue(id, out float at) ? Time.time - at : -1f;
 
         /// <summary>
         /// R18: the top of silo <paramref name="id"/>'s launch shaft (map space), at the door line: the shaft sits off the
@@ -38,8 +46,19 @@ namespace SE.Runtime.Cities
             if (!structures.Buildings.TryGetValue(id, out var b) || b.Type != "missile_silo" || !b.HasPosition) return false;
             float facing = b.HasYaw ? b.Yaw : 0f, y = BuildingDatum(b.X, b.Z, facing);
             math.sincos(facing, out float sn, out float cs);
-            const float lx = -.10f, lz = -.17f;
-            top = new float3(b.X + lx * cs + lz * sn, y + .05f, b.Z - lx * sn + lz * cs);
+            top = new float3(b.X + SiloX * cs + SiloZ * sn, y + SiloDeck, b.Z - SiloX * sn + SiloZ * cs);
+            return true;
+        }
+
+        /// <summary>The mouth of one of silo <paramref name="id"/>'s two exhaust shafts (map space), where an armed silo's steam comes out.</summary>
+        public bool TrySiloExhaust(int id, int k, out float3 mouth)
+        {
+            mouth = default;
+            if (!structures.Buildings.TryGetValue(id, out var b) || b.Type != "missile_silo" || !b.HasPosition) return false;
+            float facing = b.HasYaw ? b.Yaw : 0f;
+            math.sincos(facing, out float sn, out float cs);
+            float lx = SiloX + ((k & 1) == 0 ? .31f : -.31f), lz = SiloZ - .31f;
+            mouth = new float3(b.X + lx * cs + lz * sn, BuildingDatum(b.X, b.Z, facing) + .25f, b.Z - lx * sn + lz * cs);
             return true;
         }
 
@@ -95,26 +114,34 @@ namespace SE.Runtime.Cities
                 float y = BuildingDatum(x, z, facing);
                 math.sincos(facing, out float sn, out float cs);
                 float3 Local(float lx, float lz, float lift) => new float3(x + lx * cs + lz * sn, y + lift, z - lx * sn + lz * cs);
-                // weathered steel-grey concrete, darker as the silo is damaged and in remembered (fogged) view
+                // weathered dark steel, darker as the silo is damaged and in remembered (fogged) view
                 float tint = (stage == 0 ? 1f : stage == 1 ? .86f : .72f) * (b.Memory ? .6f : 1f);
-                var slab = new float3(.50f, .50f, .48f) * tint;
+                var slab = new float3(.36f, .38f, .37f) * tint;
                 var hazard = new float3(.66f, .55f, .28f) * tint;
                 var dark = new float3(.16f, .16f, .15f) * tint;
+                var steel = new float3(.52f, .54f, .53f) * tint;
                 float yaw = MapSpace.Yaw(facing);
-                // the shaft is centred at local (-.10, -.17) (recipe x mirrored); each leaf is .2 wide, .44 deep, and slides .18
-                // outward under the collar
+                float top = SiloDoorY + SiloLeafT;
+                void Detail(float lx, float lz, float lift, float3 size, float3 color)
+                    => siloDoorDetail.Add(InstanceData.TRS(MapSpace.W(Local(lx, SiloZ + lz, lift)), yaw, size, new float4(color, 0)));
                 for (int side = -1; side <= 1; side += 2)
                 {
                     if (stage >= 2 && side > 0) continue;   // heavily damaged: one leaf blown off, the shaft gapes
-                    float cx = -.10f + side * (.1f + open * .18f);
-                    siloDoorSlabs.Add(InstanceData.TRS(MapSpace.W(Local(cx, -.17f, .05f)), yaw, new float3(.2f, .013f, .44f), new float4(slab, 0)));
-                    // hazard chevrons along the meeting edge and two stiffening ribs
-                    for (int k = 0; k < 4; k++)
-                        siloDoorDetail.Add(InstanceData.TRS(MapSpace.W(Local(cx - side * .085f, -.17f - .165f + k * .11f, .063f)), yaw,
-                            new float3(.026f, .003f, .05f), new float4(k % 2 == 0 ? hazard : dark, 0)));
+                    float cx = SiloX + side * (SiloLeafW * .5f + open * SiloSlide);
+                    siloDoorSlabs.Add(InstanceData.TRS(MapSpace.W(Local(cx, SiloZ, SiloDoorY)), yaw, new float3(SiloLeafW - .002f, SiloLeafT, SiloLeafD), new float4(slab, 0)));
+                    // hazard blocks along the meeting edge, three stiffening ribs and the outer spine
+                    for (int k = 0; k < 8; k++)
+                        Detail(cx - side * (SiloLeafW * .5f - .013f), (k - 3.5f) * SiloLeafD / 8, top, new float3(.022f, .0025f, SiloLeafD / 8 - .001f), k % 2 == 0 ? dark : hazard);
+                    for (int k = -1; k <= 1; k++)
+                        Detail(cx + side * .014f, k * .125f, top, new float3(.118f, .008f, .020f), slab * .88f);
+                    Detail(cx + side * (SiloLeafW * .5f - .012f), 0, top, new float3(.014f, .0055f, SiloLeafD - .02f), slab * .88f);
+                    // the rams: a bracket on the leaf and the rod into its cylinder, which stands on the block (in the model)
+                    float bracket = cx - side * .012f, rod = math.abs(SiloX + side * .235f - bracket);
                     for (int k = -1; k <= 1; k += 2)
-                        siloDoorDetail.Add(InstanceData.TRS(MapSpace.W(Local(cx + side * .02f, -.17f + k * .12f, .063f)), yaw,
-                            new float3(.15f, .006f, .018f), new float4(slab * .82f, 0)));
+                    {
+                        Detail(bracket, k * .190f, SiloDoorY + .003f, new float3(.024f, .018f, .024f), dark);
+                        if (rod > .01f) Detail(bracket + side * rod * .5f, k * .200f, SiloDoorY + .008f, new float3(rod, .008f, .008f), steel);
+                    }
                 }
             }
         }

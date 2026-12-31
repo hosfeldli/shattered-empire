@@ -73,6 +73,7 @@ namespace SE.Runtime.Rendering
                     TreeFoliage.SetFloat("_LeafMean", FoliageLeafMean2);
                     TreeFoliage.SetTexture("_LeavesTex", atlas2);
                     TreeFoliage.SetFloat("_Broadleaf", PerfFlags.OffBroadleaf ? 0f : 1f);   // fb/broadleaf: edge-on card fade, soft crown terminator
+                    if (!PerfFlags.OffTreePass && !PerfFlags.OffBroadleaf) FoliageSprays.Apply(TreeFoliage);   // fb/treepass: the leaf sprays (FoliageAtlas3, FoliageLeafN)
                 }
                 Rock = new Material(foliageShader) { name = "SE Rock", enableInstancing = true };
                 Rock.SetFloat("_Rock", 1f);
@@ -128,6 +129,7 @@ namespace SE.Runtime.Rendering
             Terrain.SetTexture("_GroundNoise", groundNoise);
             Terrain.SetTexture("_GroundDetail", groundDetail);
             Terrain.SetFloat("_Foliage2Ground", Foliage2 ? 1f : 0f);   // foliage round 2: the lush sward and the woods' floor and canopy (Terrain.shader)
+            if (TreeFoliage != null && Foliage2) TreeFoliage.SetTexture("_GroundNoise", groundNoise);   // fb/treepass: crowns and bushes carry snow where the ground does
             if (Grass2) { GroundCover.SetTexture("_GroundNoise", groundNoise); GroundCover.SetTexture("_GroundDetail", groundDetail); }   // foliage2: the worn-patch and dry fields
             Water = Make("Shaders/Water", "SE Water");
             Water.renderQueue = (int)RenderQueue.Transparent - 50;

@@ -136,7 +136,7 @@ namespace SE.Runtime.Landscape
         /// <summary>foliage2: grass patches past this eye distance are not drawn (they have shrunk away in the shader by 5.6); the two-card Lo past 3.6.</summary>
         public float GrassDistance = 7.2f;   // foliage round 2: the shrink runs to 6.4 (was 6.5 / 5.6)
         readonly float[] grassLodDistances = { 4.0f };
-        int ShrubKindNow() => Look == BiomeLook.Desert ? 1 : Look == BiomeLook.Boreal && Season == 2 ? 2 : 0;
+        int ShrubKindNow() => Look == BiomeLook.Desert ? 1 : Look == BiomeLook.Boreal && Season == 2 && !FoliageSprays.On ? 2 : 0;   // fb/treepass: the snow lies on the bush itself (SE/Foliage), not in its model
         static void LoadShrubs()
         {
             if (shrubsLoaded) return;
@@ -250,9 +250,12 @@ namespace SE.Runtime.Landscape
         /// carry bit 8 (BlockClear); the chunk job tests only trees in those hexes against the discs. Rebuilds the chunks
         /// of old and new discs only when the set changes.
         /// </summary>
+        /// <summary>fb/treepass captures: one more disc kept clear while a capture stages plants of its own (GameBootstrap.TreePassShots).</summary>
+        public static Unity.Mathematics.float3? CaptureClearing;
         public void SetClearings(List<Unity.Mathematics.float3> discs)
         {
             EnsureLayout();
+            if (CaptureClearing.HasValue) discs = new List<Unity.Mathematics.float3>(discs) { CaptureClearing.Value };
             if (discs.Count == clearings.Length)
             {
                 bool same = true;
@@ -310,7 +313,7 @@ namespace SE.Runtime.Landscape
         public ushort[] Growth = new ushort[0];
 
         /// <summary>Apply the burnt / felled ground of a battlefield snapshot; rebuilds only the chunks whose tiles changed.</summary>
-        public void SetGrowth(SE.Core.Protocol.BurntRecord[] burnt)
+        public void SetGrowth(SE.Core.Protocol.BurntRecord[] burnt, SE.Core.Protocol.TileValue[] burning = null)
         {
             EnsureLayout();
             int n = Growth.Length;
@@ -320,13 +323,15 @@ namespace SE.Runtime.Landscape
             foreach (var b in burnt)
                 if (b.Tile >= 0 && b.Tile < n && b.Stage > 0)
                     growthNext[b.Tile] = (ushort)(System.Math.Min(3, b.Stage) | (b.Burnt ? 4 : 0) | ((b.Dir >= 0 && b.Dir < 36 ? b.Dir + 1 : 0) << 3));
+            RememberWoods(burning);   // fb/treepass (TerrainRenderer.ForestDrive.cs)
             for (int t = 0; t < n; t++)
             {
                 ushort was = Growth[t], now = growthNext[t];
                 if (was == now) continue;
                 Growth[t] = now;
+                if ((was & 7) == 5 && (now & 7) == 6 && t < trackFresh.Length) trackFresh[t] |= 2;   // fb/treepass: ash to scrub, most charred trunks topple
                 // the forest coming back: slots a shell or blast destroyed grow again
-                if ((now & 3) == 3 && (was & 3) != 3 && t < TreeScars.Length) TreeScars[t] = 0;
+                if ((now & 3) == 3 && (was & 3) != 3 && t < TreeScars.Length) { TreeScars[t] = 0; if (t < crushed.Length) crushed[t] = 0; }
                 chunks[world.ChunkOf(t)].Dirty = true;
             }
         }
@@ -458,7 +463,7 @@ namespace SE.Runtime.Landscape
                     {
                         int t = r * world.Grid.W + q;
                         p.Blocked[lr * cs + lq] = Blocked[t];
-                        p.Growth[lr * cs + lq] = t < Growth.Length ? Growth[t] : (ushort)0;
+                        p.Growth[lr * cs + lq] = t < Growth.Length ? Growth[t] == 0 && JustBurnt(t) ? (ushort)5 : Growth[t] : (ushort)0;   // fb/treepass: burnt down, its row still on the way
                         p.TreeScars[lr * cs + lq] = TreeScars[t];
                         p.GrassScars[lr * cs + lq] = GrassScars[t];
                     }
@@ -480,6 +485,7 @@ namespace SE.Runtime.Landscape
                 ClearFerns = PerfFlags.OffSiteFerns ? 0 : 1,   // fb/polishfx: and of ferns
                 Grass2 = RenderResources.Grass2 ? 1 : 0, Foliage2 = RenderResources.Foliage2 ? 1 : 0,   // foliage2: grass patches
                 TreeLook = PerfFlags.OffTreeShape ? 0 : 1,   // fb/treelook
+                TreePass = FoliageSprays.On ? 1 : 0,   // fb/treepass
                 NoGrassCards = SE.Runtime.Rendering.GrassField.Supported ? 1 : 0,   // fb/grassgpu
             };
             ForestDriveSchedule(p, ref job, cx, cy, cs);   // fb/forestdrive: worn lanes and felled trees
@@ -547,7 +553,7 @@ namespace SE.Runtime.Landscape
                     ch.ShrubKind = shrubKind;
                     var hiShrub = shrubHi[shrubKind] ?? shrubHi[0];
                     ch.Understory = hiShrub != null
-                        ? new InstanceBatch(hiShrub, RenderResources.TreeFoliage, 128) { GpuCull = true, Lods = new[] { shrubLo[shrubKind] ?? shrubLo[0], shrubFar[shrubKind] ?? shrubFar[0] }, LodDistances = shrubLodDistances, MaxDistance = ShrubDistance }
+                        ? new InstanceBatch(hiShrub, RenderResources.TreeFoliage, 128) { GpuCull = true, Lods = new[] { shrubLo[shrubKind] ?? shrubLo[0], shrubFar[shrubKind] ?? shrubFar[0] }, LodDistances = shrubLodDistances, MaxDistance = ShrubDistance, ExtraId = TreeImpostors.ParamsId, Extra = new Vector4(0, 0, 0, 1) }   // fb/treepass: Extra.w 1: a bush, pressed down under a hull (SE/Foliage)
                         : new InstanceBatch(MeshKit.Understory, RenderResources.Foliage, 128);
                 }
                 if (ch.Floor == null)
@@ -646,9 +652,11 @@ namespace SE.Runtime.Landscape
         /// flame2 pass 2 (a burning tree burns as one): the built trees within <paramref name="radius"/> of map point (x, z)
         /// for the wildfire's flames: dst gets (map x in the base image, map z, height, crown radius), up to its length.
         /// </summary>
-        public int TreeCrowns(float x, float z, float radius, Unity.Mathematics.float4[] dst)
+        public int TreeCrowns(float x, float z, float radius, Unity.Mathematics.float4[] dst) => TreeCrowns(x, z, radius, dst, 0, null, -1);
+
+        // fb/treepass: born (with a tile): instead the trees of that burnt-out hex, and the second each one catches (Time.time)
+        int TreeCrowns(float x, float z, float radius, Unity.Mathematics.float4[] dst, int n, float[] born, int tile)
         {
-            int n = 0;
             if (dst == null || chunks.Length == 0 || !world.Ready) return 0;
             var g = world.Grid;
             float r2 = radius * radius;
@@ -658,29 +666,33 @@ namespace SE.Runtime.Landscape
                 var b = ch.Bounds;
                 float cdx = Mathf.Abs(g.DxWrap(x, b.center.x)) - b.extents.x, cdz = Mathf.Abs(-z - b.center.z) - b.extents.z;
                 if (cdx > radius || cdz > radius) continue;
-                n = Crowns(ch.TreesA, x, z, r2, dst, n, g);
-                n = Crowns(ch.TreesB, x, z, r2, dst, n, g);
-                n = Crowns(ch.TreesC, x, z, r2, dst, n, g);
-                n = Crowns(ch.TreesD, x, z, r2, dst, n, g);
+                n = Crowns(ch.TreesA, x, z, r2, dst, n, g, born, tile);
+                n = Crowns(ch.TreesB, x, z, r2, dst, n, g, born, tile, .8f);   // a fir's skirt is its widest: its crown where its flame sits
+                n = Crowns(ch.TreesC, x, z, r2, dst, n, g, born, tile);
+                n = Crowns(ch.TreesD, x, z, r2, dst, n, g, born, tile);
                 if (n >= dst.Length) break;
             }
             return n;
         }
 
-        static int Crowns(InstanceBatch batch, float x, float z, float r2, Unity.Mathematics.float4[] dst, int n, HexGrid g)
+        static int Crowns(InstanceBatch batch, float x, float z, float r2, Unity.Mathematics.float4[] dst, int n, HexGrid g, float[] born, int tile, float slim = 1f)
         {
             if (batch == null || batch.Count == 0) return n;
+            // fb/treepass: the kind's own height and crown (an oak spreads, a poplar is a column), so a torching crown's flames sit in it
+            float tall = 1.1f, wide = .33f;
+            if (FoliageSprays.On && batch.Mesh != null) { var mb = batch.Mesh.bounds; tall = mb.max.y; wide = (mb.extents.x + mb.extents.z) * .5f * .82f * slim; }
             var data = batch.Data;
             for (int i = 0; i < batch.Count && n < dst.Length; i++)
             {
                 var d = data[i];
                 float tx = d.Row0.w, tz = -d.Row2.w;
                 float dx = g.DxWrap(x, tx), dz = tz - z;
-                if (dx * dx + dz * dz > r2) continue;
+                if (dx * dx + dz * dz > r2 || Mathf.Abs(d.Color.w) > 50f != (born != null)) continue;   // fb/treepass: burnt out (LateTrees), or not
+                if (born != null) { if (g.TileAt(tx, tz) != tile) continue; born[n] = Mathf.Floor(Mathf.Abs(d.Color.w)) - (d.Color.w < 0f ? 1101f : 1100f); }
                 float width = Mathf.Sqrt(d.Row0.x * d.Row0.x + d.Row2.x * d.Row2.x);
                 float height = Mathf.Sqrt(d.Row0.y * d.Row0.y + d.Row1.y * d.Row1.y + d.Row2.y * d.Row2.y);
                 // the tree meshes stand about 1.1 tall with a crown about .35 across (VegetationMeshes, the Fir/Broadleaf models)
-                dst[n++] = new Unity.Mathematics.float4(tx, tz, 1.1f * height, .33f * width);
+                dst[n++] = new Unity.Mathematics.float4(tx, tz, tall * height, .33f * width >= .1f ? Mathf.Max(.1f, wide * width) : wide * width);
             }
             return n;
         }

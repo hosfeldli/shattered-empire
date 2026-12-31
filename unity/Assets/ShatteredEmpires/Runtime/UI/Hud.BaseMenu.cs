@@ -9,8 +9,8 @@ namespace SE.Runtime.UI
 {
     /// <summary>
     /// Base menu rework (2026-11-20, Ticket 3, docs/gameplay-overhaul/BASE_MENU_REWORK.md). The headquarters wheel
-    /// (tier upgrade on top with the era glyph, scout buggy and militia each with its upgrade line immediately to its
-    /// left, the engineer panel, build perimeter while incomplete; the two bottom segments unused), the production
+    /// (militia, scout buggy and engineers each with its one upgrade immediately to its left; the centre gun, the tier
+    /// upgrade with the era glyph and the walls along the bottom, 2026-12-30), the production
     /// building wheel (building upgrade on top, four units each with its one upgrade to its left), the outpost wheel (tier,
     /// militia, buggies, three plots, garrison) and the perimeter wheel (each turret's path, the centre turret, rebuild).
     /// Server commands: unitUpgrade, engineerUpgrade, centreTurret, perimeterUpgrade, upgradeBuilding.
@@ -49,10 +49,12 @@ namespace SE.Runtime.UI
             /// <summary>Hidden items the wheel still needs (the base's pad entry).</summary>
             public readonly List<RadialItem> Hidden = new List<RadialItem>();
             /// <summary>
-            /// fb/upgrade1: commands on the wheel's outer arc (the circle buttons under the ring: a base's walls and centre
-            /// gun), so the ring keeps every unit beside its one upgrade. The panel shows them as the grid's last row.
+            /// 2026-12-30 (user: "have the fortifications and base upgrades at the bottom of the wheel"): the structure's own
+            /// works on the three bottom wedges, left to right (a base's centre gun, its tier upgrade at 6 o'clock, its
+            /// walls), under at most three unit rows. The ring is then half-turned (RadialMenu.HalfTurned) and
+            /// <see cref="Top"/> is unused. The panel shows them as the grid's last rows. A null leaves its wedge empty.
             /// </summary>
-            public readonly List<RadialItem> Arc = new List<RadialItem>();
+            public readonly List<RadialItem> Bottom = new List<RadialItem>();
             public int Rows => Mathf.Max(Left.Count, Right.Count);
 
             /// <summary>A unit row: <paramref name="unit"/> on the right, its one upgrade (fb/upgrade1) on the left.</summary>
@@ -69,7 +71,8 @@ namespace SE.Runtime.UI
         /// right half (40°, 80°, 120°, 160°) and the left column down the left half (320°, 280°, 240°, 200°), so a unit and
         /// its upgrade sit at the same height and keep their digits (units 2–5, their upgrades 9–6). When the two columns
         /// need more than the eight side segments, the units run clockwise from 40° and the left column moves into one
-        /// Upgrades sub-ring at 320°.
+        /// Upgrades sub-ring at 320°. A layout with <see cref="CommandLayout.Bottom"/> (the base) has its rows at 20°, 60° and
+        /// 100° (mirrored on the left) and its own works at 220°, 180° and 140°.
         /// </summary>
         static List<RadialItem> WheelItems(CommandLayout layout)
         {
@@ -78,6 +81,14 @@ namespace SE.Runtime.UI
             while (left > 0 && layout.Left[left - 1] == null) left--;
             var used = new bool[RadialMenu.Segments];
             bool paging = false;
+            if (layout.Bottom.Count > 0 && left <= 3 && right <= 3)
+            {
+                for (int i = 0; i < right; i++) if (layout.Right[i] != null) items.Add(Angled(layout.Right[i], 20f + 40f * i));
+                for (int i = 0; i < left; i++) if (layout.Left[i] != null) items.Add(Angled(layout.Left[i], 340f - 40f * i));
+                for (int i = 0; i < layout.Bottom.Count; i++) if (layout.Bottom[i] != null) items.Add(Angled(layout.Bottom[i], 220f - 40f * i));
+                items.AddRange(layout.Hidden);
+                return items;
+            }
             if (left + right <= RadialMenu.Segments - 1)
             {
                 if (layout.Top != null) { items.Add(Angled(layout.Top, 0f)); used[0] = true; }
@@ -134,21 +145,23 @@ namespace SE.Runtime.UI
             var hq = HqOf(siteId);
             int[] host = hq.Id != 0 ? new[] { hq.Id } : Array.Empty<int>();
             // fb/upgrade1 (2026-12-28; the user: "keep it in the circle, where the upgrade icon was previously, but now it
-            // just does the upgrade"): four unit rows, each unit's one upgrade beside it on the left (one click buys it). The
-            // walls and the centre gun moved to the circle buttons under the ring (Arc), so there is no Upgrades sub-ring.
+            // just does the upgrade"): each unit's one upgrade beside it on the left (one click buys it).
+            // 2026-12-30 (user: "Remove the technical, bring the engineer and their upgrade up then have the fortifications
+            // and base upgrades at the bottom of the wheel"): three unit rows from the top, and the centre gun, the tier
+            // upgrade and the walls on the three bottom wedges.
             var layout = new CommandLayout();
             // the tier upgrade disappears once the base is fully upgraded
-            if (site.Tier < 3) layout.Top = BaseUpgrade(site);
-            // rows militia, scout buggy, technical (2026-12-19), engineers (their upgrade is bought here)
-            foreach (string type in TrainList(hq.Id != 0 ? hq.Type : "town", "militia", "scout_buggy", "technical"))
+            var tier = site.Tier < 3 ? BaseUpgrade(site) : null;
+            // rows militia, scout buggy, engineers (their upgrade is bought here)
+            foreach (string type in TrainList(hq.Id != 0 ? hq.Type : "town", "militia", "scout_buggy"))
                 layout.UnitRow(TrainItem(type, host), UnitUpgradeItem(type, host));
             layout.UnitRow(EngineersItem(siteId, 0f), UnitUpgradeItem("engineer", host, siteId));
             // fb/allybuild (A1): the perimeter entry shows whenever it has work to do. It was hidden once six perimeter pieces
             // stood (DefenseCount < 6), so a base whose six defence slots all held turrets but had no wall (Tier II+) had no
-            // way to build one. With nothing to build, the walls' raise (fb/citywalls) takes its button.
-            layout.Arc.Add(PerimeterWorkDue(site) ? PerimeterItem(site) : site.Wall > 0 ? WallsItem(site) : null);
-            if (hq.Id != 0) layout.Arc.Add(CentreTurretItem(siteId));
-            foreach (var a in layout.Arc) if (a != null) a.Angle = null;
+            // way to build one. With nothing to build, the walls' raise (fb/citywalls) takes its wedge.
+            layout.Bottom.Add(hq.Id != 0 ? CentreTurretItem(siteId) : null);
+            layout.Bottom.Add(tier);
+            layout.Bottom.Add(PerimeterWorkDue(site) ? PerimeterItem(site) : site.Wall > 0 ? WallsItem(site) : null);
             layout.Hidden.Add(PadEntryItem(siteId));
             return layout;
         }
@@ -537,7 +550,7 @@ namespace SE.Runtime.UI
                 Caption = () => HqOf(siteId).Gun > 0 ? UpgradeRoman[Mathf.Clamp(HqOf(siteId).Gun, 0, 3)] : null,
                 Visible = () => HqOf(siteId).Gun < 3,
                 Cost = gun < 3 ? nextSpec?["cost"] : null, Seconds = gun < 3 ? ProtocolDecoder.Int(nextSpec?["time"]) : 0,
-                Detail = () => "The headquarters' own gun on its roof (provisional) · " + (gun < 3 ? ProtocolDecoder.Str(nextSpec?["desc"], "") : "High-explosive shells, airburst fuze, heavy gun"),
+                Detail = () => "The headquarters' own gun on its roof · " + (gun < 3 ? ProtocolDecoder.Str(nextSpec?["desc"], "") : "High-explosive shells, airburst fuze, heavy gun"),
                 Enabled = () => gun < 3 && session.Objectives.TryGetValue(siteId, out var s) && s.Tier >= next && HqOf(siteId).ResearchKind == null,
                 Reason = () =>
                 {

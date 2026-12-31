@@ -100,9 +100,16 @@ namespace SE.Runtime.Effects
             // flame and embers where world noise says so; all fixed by the marker's seed or the ground, so nothing pops
             float h1 = math.frac(mk.Seed * .6180339f), h2 = math.frac(mk.Seed * .7548777f + .31f), h3 = math.frac(mk.Seed * .5698403f + .67f);
             float half = fronts.Len * .5f * (.72f + .56f * h2);
-            // on the line: the ends walked along it; off it (fading where two fronts met): straight, where it stood
-            float2 a = mk.Seen ? FireMarkers.Walk(field, mk.P, mk.Grad, -half, t) : mk.P - tan * half;
-            float2 b = mk.Seen ? FireMarkers.Walk(field, mk.P, mk.Grad, half, t) : mk.P + tan * half;
+            // on the line: the ends walked along it; off it (fading where two fronts met): where they were (laid out straight by
+            // the gradient off the line, an end crept out over the green), and straight if it never was on it
+            float2 a, b;
+            if (mk.Seen) { a = FireMarkers.Walk(field, mk.P, mk.Grad, -half, t); b = FireMarkers.Walk(field, mk.P, mk.Grad, half, t); }
+            else if (bodyIndex.TryGetValue(MarkerKey(mk.Id), out int was) && bodies[was].Ends)
+            {
+                float2 mv = MapDelta(bodies[was].Pos, new float3(mk.P.x, 0, mk.P.y)).xz;
+                a = bodies[was].EndA.xz + mv; b = bodies[was].EndB.xz + mv;
+            }
+            else { a = mk.P - tan * half; b = mk.P + tan * half; }
             var root = new float3(mk.P.x, 0, mk.P.y); root.y = GroundOr(root);
             var ea = new float3(a.x, 0, a.y); ea.y = GroundOr(ea);
             var eb = new float3(b.x, 0, b.y); eb.y = GroundOr(eb);
@@ -145,6 +152,18 @@ namespace SE.Runtime.Effects
                     fireLightAt[l] = new float4(p.x, GroundOr(p), p.z, a.w * math.saturate(.35f + sw * .5f));
                 }
                 else fireLightAt[l] = new float4(a.x, a.y, a.z, a.w * .3f);
+            }
+        }
+
+        /// <summary>The burning front's points near the view, for the captures (GameBootstrap.FireFrontShots.cs): map x, z, heat and the
+        /// angle its line runs at (radians, map xz).</summary>
+        public void FrontPoints(System.Collections.Generic.List<float4> into)
+        {
+            into.Clear();
+            for (int m = 0; m < fronts.Count; m++)
+            {
+                ref var mk = ref fronts.M[m];
+                if (!mk.Dying && mk.Seen) into.Add(new float4(mk.P, mk.Heat * mk.Fade, math.atan2(mk.Grad.x, -mk.Grad.y)));
             }
         }
 
@@ -195,7 +214,12 @@ namespace SE.Runtime.Effects
             }
             int st = frontStep;
             int i0 = field.ColumnOf(ViewFocus.x) - FieldRes / 2 * st, jTop = field.RowOf(ViewFocus.z) + FieldRes / 2 * st;
+            // on whole steps, so a pan reads the same cells every time (every other cell, now the odd, now the even, moved the burn's edge)
+            i0 &= -st; jTop &= -st;
             field.FillWindow(frontPx, i0, jTop, FieldRes, FieldRes, st, markClock);
+            long ts = EffectsRenderer.StripStats ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            SplatFlames(i0, jTop, st);
+            if (EffectsRenderer.StripStats) { statSplatTicks += System.Diagnostics.Stopwatch.GetTimestamp() - ts; StatSplats++; }
             frontMap.SetPixelData(frontPx, 0);
             frontMap.Apply(false, false);
             frontMapLive = true;
@@ -204,8 +228,86 @@ namespace SE.Runtime.Effects
             float cx = field.CellX, cz = field.CellZ;
             float minX = field.OriginX + (i0 + .5f) * cx - .5f * st * cx, minZw = -(field.OriginZ + (jTop + .5f) * cz) - .5f * st * cz;
             Shader.SetGlobalVector(FrontRectId, new Vector4(minX, minZw, 1f / (cx * st), 1f / (cz * st)));
-            Shader.SetGlobalVector(FrontInfoId, new Vector4(FieldRes, FieldRes, st, 0f));
+            Shader.SetGlobalVector(FrontInfoId, new Vector4(FieldRes, FieldRes, st, 1f));
         }
+
+        /// <summary>Into the window's a (FillWindow leaves it 0): how much flame stands at each texel, 0..1, from the markers'
+        /// strips (about .12 unit either side of each, tapering over the third at each end, where the bake's flames
+        /// stop short of the card's ends: splatted end to end, the gaps between flames glowed too; by its heat and its height:
+        /// a quiet stretch's low flames give little), for the terrain's glowing line under the flames (Terrain.shader, _SE_FrontInfo.w 1: the glow only where
+        /// flames stand, embers where they are low; 2026-12-30, the coordinator: at night "a broad flat ribbon where no flame
+        /// stands"). The ends are the strips' own (glided), so the glow keeps under them; and a texel's share rises at most 1.5
+        /// and falls at most 1 a second (carried over from refill to refill, scrolled with the window), so no patch of ground
+        /// lights up or goes dark in a frame as a strip slides over it (2026-12-30, the user: "flashing").</summary>
+        void SplatFlames(int i0, int jTop, int st)
+        {
+            float cx = field.CellX * st, cz = field.CellZ * st;
+            float ox = field.OriginX + (i0 + .5f) * field.CellX, oz = field.OriginZ + (jTop + .5f) * field.CellZ;   // texel (0, 0) in map
+            float r = math.max(.12f, cx * .75f);
+            System.Array.Clear(flameT, 0, flameT.Length); System.Array.Clear(flameRowT, 0, FieldRes);
+            // every marker's body, also those still dying after their marker has gone (their glow went out in a frame), as far as each
+            // has flared up (Vis: with the heat alone the glow came up within a refill or two)
+            for (int bi = 0; bi < bodyCount; bi++)
+            {
+                ref var b = ref bodies[bi];
+                if ((uint)b.Key < 0x60000000u || (uint)b.Key >= 0x70000000u) continue;
+                float hB = b.StripOn ? b.CardH / (StripAspect * StripFrameM / StripFlameM) : b.Height;   // the flames' eased height
+                float v = math.saturate(b.Heat * 1.4f) * (b.StripOn ? b.Vis : 1f) * math.smoothstep(.05f, .25f, hB);
+                if (v < .02f) continue;
+                float3 ea = b.StripOn ? b.GA : b.EndA, eb = b.StripOn ? b.GB : b.EndB;
+                if (!b.StripOn && !b.Ends) { var ax = new float3(b.Axis.x, 0, b.Axis.y) * b.Length; ea = b.Pos - ax; eb = b.Pos + ax; }
+                if (viewPeriod > 0f) { float sh = viewPeriod * math.round((b.Pos.x - ViewFocus.x) / viewPeriod); ea.x -= sh; eb.x -= sh; }
+                float2 a2 = ea.xz, ab = eb.xz - ea.xz;
+                float kp = b.StripOn ? math.saturate(b.K) : 0f;   // drawn as its three pieces: the glow under each, none in the gaps between
+                float l2 = math.max(math.lengthsq(ab), 1e-6f);
+                int c0 = math.max(0, (int)math.floor((math.min(ea.x, eb.x) - r - ox) / cx)), c1 = math.min(FieldRes - 1, (int)math.ceil((math.max(ea.x, eb.x) + r - ox) / cx));
+                int r0 = math.max(0, (int)math.floor((oz - math.max(ea.z, eb.z) - r) / cz)), r1 = math.min(FieldRes - 1, (int)math.ceil((oz - math.min(ea.z, eb.z) + r) / cz));
+                for (int row = r0; row <= r1; row++)
+                {
+                    flameRowT[row] = true;
+                    for (int col = c0; col <= c1; col++)
+                    {
+                        float2 q = new float2(ox + col * cx, oz - row * cz) - a2;
+                        float u = math.saturate(math.dot(q, ab) / l2);
+                        float d = math.length(q - ab * u);
+                        if (d >= r) continue;
+                        float w = v * (1f - math.smoothstep(r * .45f, r, d)) * math.smoothstep(0f, .33f, u) * math.smoothstep(1f, .67f, u);
+                        if (kp > .02f) { float um = math.abs(u - .5f); w *= math.lerp(1f, 1f - math.smoothstep(PieceW * .25f, PieceW * .55f, math.min(um, math.abs(um - PieceAt * .5f))), kp); }
+                        int o = row * FieldRes + col;
+                        if (w > flameT[o]) flameT[o] = w;
+                    }
+                }
+            }
+            // from the last refill's share, the window's scroll taken off
+            int di = i0 - flameI0, dj = flameJ0 - jTop;
+            if (field.Wraps) di -= field.Columns * (int)math.round((float)di / field.Columns);
+            float dt = fxClock - flameAt;
+            bool carry = flameStep == st && dt >= 0f && dt < .5f;
+            di /= st; dj /= st;
+            float up = 1.5f * dt, down = dt;
+            for (int row = 0; row < FieldRes; row++)
+            {
+                int was = row + dj;
+                bool had = carry && was >= 0 && was < FieldRes, any = false;
+                if (flameRowT[row] || (had && flameRowA[was]) || !had)
+                    for (int col = 0; col < FieldRes; col++)
+                    {
+                        int o = row * FieldRes + col, cw = col + di;
+                        float v = flameT[o];
+                        if (had && cw >= 0 && cw < FieldRes) { float a = flameA[was * FieldRes + cw]; v = math.clamp(v, a - down, a + up); }
+                        flameT[o] = v;
+                        if (v > .002f) { any = true; frontPx[o * 4 + 3] = (ushort)math.f32tof16(v); }
+                    }
+                flameRowT[row] = any;
+            }
+            (flameA, flameT) = (flameT, flameA); (flameRowA, flameRowT) = (flameRowT, flameRowA);
+            flameI0 = i0; flameJ0 = jTop; flameStep = st; flameAt = fxClock;
+        }
+
+        float[] flameA = new float[FieldRes * FieldRes], flameT = new float[FieldRes * FieldRes];   // the texels' share of flame: the last refill's, this one's
+        bool[] flameRowA = new bool[FieldRes], flameRowT = new bool[FieldRes];
+        int flameI0, flameJ0, flameStep;
+        float flameAt = -1f;
 
         int frontStep = 1, frontMapI, frontMapJ, frontMapStep;
         float frontMapClock = -1f;

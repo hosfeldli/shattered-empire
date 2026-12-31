@@ -584,7 +584,7 @@ namespace SE.Runtime.Cities
         IEnumerator<bool> ComposeBasePresentationSteps(ObjectiveSite site, BaseParcel[] lots, float2[] nodes)
         {
             bool held = site.Headquarters != 0 && site.Owner >= 0;
-            if (!held && DestroyedLook(site)) DestroyedBaseGround(site, lots);
+            if (!held && DestroyedLook(site)) { var razed = DestroyedBaseGroundSteps(site, lots, nodes); while (razed.MoveNext()) yield return false; }
             if (!held) yield break;
             var origin = new float2(site.X, site.Z);
             float memory = site.Memory ? .62f : 1f;
@@ -676,11 +676,11 @@ namespace SE.Runtime.Cities
             {
                 var c = new Ctx { X = site.X, Z = site.Z, Yaw = site.Parcels[0].Yaw, Seed = site.Id * 31 + 7, Tint = new float3(memory),
                     Civ = team, Era = 1, Level = 1, Tier = tier, FixedGround = true, GroundY = Ground(site.X, site.Z) - .01f };
-                for (int k = 0; k < 4; k++)
+                for (int k = 1; k < 3; k++)   // the rear corners: the headquarters' own two flags stand at the front ones
                 {
                     float a = k * math.PI * .5f + math.PI * .25f;
                     math.sincos(a, out float s, out float co);
-                    Flag(c, s * .83f, co * .83f, .46f);
+                    Flag(c, s * .84f, co * .84f, .7f);
                 }
             }
         }

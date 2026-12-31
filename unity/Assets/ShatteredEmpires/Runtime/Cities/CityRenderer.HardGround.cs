@@ -29,9 +29,9 @@ namespace SE.Runtime.Cities
             var origin = new float2(site.X, site.Z);
             float foundation = FoundationRadius(origin, lots);
             bool held = site.Headquarters != 0 && site.Owner >= 0;
-            if (held && Scheme)
+            if ((held || DestroyedLook(site)) && Scheme)   // a destroyed base keeps the hardstand it had
             {
-                int wallTier = Mathf.Clamp(Mathf.Max(Mathf.Clamp(Mathf.Max(site.Tier, 1), 1, 3), site.DefenseLevel), 1, 3);
+                int wallTier = Mathf.Clamp(Mathf.Max(held ? Mathf.Clamp(Mathf.Max(site.Tier, 1), 1, 3) : DestroyedTier(site), site.DefenseLevel), 1, 3);
                 float outer = foundation + .14f + (wallTier == 1 ? 0f : wallTier == 2 ? .14f : .24f);
                 return outer + .24f;
             }

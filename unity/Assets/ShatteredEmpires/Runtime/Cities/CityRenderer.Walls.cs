@@ -65,7 +65,10 @@ namespace SE.Runtime.Cities
             var team = math.lerp(civ, new float3(.5f, .5f, .47f), .25f) * memory;
             bool gate = b.Type == "city_gate";
             int seed = DistrictPlanner.StableHash(Seed, b.Id, b.Tile);
-            float h = WallHigh(li), t = WallThick(li);   // fb/defpass2: the heavier wall (CityRenderer.Walls2.cs), its forms too
+            float h = WallH[li], t = WallT[li];
+            // the authored wall (CityRenderer.Walls2.cs), its forms and gates too; below is the box wall it replaced, kept for
+            // -perf-off walls2 and for a build without the Wall_* models
+            if (Walls2) { WallModules(b, origin, r, mid, half, level, band, gate, civ, memory, memory * dmg, seed); return; }
 
             if (!b.Done)
             {
@@ -100,8 +103,7 @@ namespace SE.Runtime.Cities
                 return;
             }
 
-            if (gate) { if (Walls2) WallGate2(origin, r, mid, half, li, stone, team, memory, band, seed); else WallGate(origin, r, mid, half, li, stone, team, memory); return; }
-            if (Walls2) { WallPiece2(origin, r, mid, half, level, band, stone, team, seed, b.WallSite, memory); return; }   // fb/defpass2
+            if (gate) { WallGate(origin, r, mid, half, li, stone, team, memory); return; }
 
             float step = level == 3 ? .25f : .16f;
             int count = Mathf.Max(1, Mathf.CeilToInt(2f * half * r / step));
@@ -270,7 +272,7 @@ namespace SE.Runtime.Cities
         }
 
         /// <summary>fb/fxweak: true when one of the site's rubble gaps (wall pieces destroyed) ends at bearing <paramref name="edge"/>.</summary>
-        bool BreachAt(int siteId, float edge)
+        bool BreachAt(int siteId, float edge, float tolerance = .02f)
         {
             if (PerfFlags.OffFxWeak) return false;
             foreach (var s in objectiveByTile.Values)
@@ -279,7 +281,7 @@ namespace SE.Runtime.Cities
                 var arcs = s.WallRubble;
                 if (arcs == null) return false;
                 for (int i = 0; i + 1 < arcs.Length; i += 2)
-                    if (math.abs(AngleOff(arcs[i] - arcs[i + 1], edge)) < .02f || math.abs(AngleOff(arcs[i] + arcs[i + 1], edge)) < .02f) return true;
+                    if (math.abs(AngleOff(arcs[i] - arcs[i + 1], edge)) < tolerance || math.abs(AngleOff(arcs[i] + arcs[i + 1], edge)) < tolerance) return true;
                 return false;
             }
             return false;
@@ -433,16 +435,17 @@ namespace SE.Runtime.Cities
             {
                 float mid = arcs[i], half = arcs[i + 1];
                 int seed = DistrictPlanner.StableHash(Seed, site.Id * 97 + i, 431);
+                if (Walls2) { BreachModules(origin, r, mid, half, seed, memory); continue; }
                 int n = Mathf.Max(3, Mathf.CeilToInt(2f * half * r / .09f));
                 for (int k = 0; k < n; k++)
                 {
                     float a = mid - half + (k + Hash(seed, k)) / n * 2f * half;
-                    float off = (Hash(seed, k + 100) - .5f) * (WallThick(li) + .16f);
+                    float off = (Hash(seed, k + 100) - .5f) * (WallT[li] + .16f);
                     var at = origin + Polar(a) * (r + off);
                     if (OverWater(at)) continue;
                     float y = Ground(at.x, at.y) - .006f;
                     // dust: a pale, flat skirt under the heap
-                    if (k % 2 == 0) Put(Part.Box, new float3(at.x, y - .002f, at.y), a + Hash(seed, k + 200) * 3f, new float3(.15f, .004f, .12f + WallThick(li)), (PerfFlags.OffFxWeak ? new float3(.70f, .67f, .61f) : new float3(.58f, .53f, .45f)) * memory);
+                    if (k % 2 == 0) Put(Part.Box, new float3(at.x, y - .002f, at.y), a + Hash(seed, k + 200) * 3f, new float3(.15f, .004f, .12f + WallT[li]), (PerfFlags.OffFxWeak ? new float3(.70f, .67f, .61f) : new float3(.58f, .53f, .45f)) * memory);
                     // the heap itself
                     bool broken = !PerfFlags.OffRubble2;   // polishfx: a taller heap (the broken masonry model reads), slabs in pieces
                     Put(Hash(seed, k + 300) < .5f ? Part.CollapseB : Part.RubbleC, new float3(at.x, y, at.y), a + Hash(seed, k + 301) * 6.28f,
@@ -456,7 +459,7 @@ namespace SE.Runtime.Cities
                             float hb = Hash(seed, k * 5 + b + 407);
                             var pa = at + Tan(a) * ((b - (bits - 1) * .5f) * .035f) + Polar(a) * ((hb - .5f) * .04f);
                             var rot = math.mul(quaternion.RotateY(MapSpace.Yaw(a + (hb - .5f) * 2.4f)), math.mul(quaternion.RotateX((Hash(seed, k * 5 + b + 408) - .5f) * 1.9f), quaternion.RotateZ((Hash(seed, k * 5 + b + 409) - .5f) * 1.4f)));
-                            PutRot(Part.Concrete, new float3(pa.x, y + .004f + .008f * hb, pa.y), rot, new float3(.03f + .025f * hb, .011f + .005f * li, WallHigh(li) * (.18f + .12f * Hash(seed, k * 5 + b + 410))),
+                            PutRot(Part.Concrete, new float3(pa.x, y + .004f + .008f * hb, pa.y), rot, new float3(.03f + .025f * hb, .011f + .005f * li, WallH[li] * (.18f + .12f * Hash(seed, k * 5 + b + 410))),
                                 BarrierConcrete * memory * (.8f + .14f * hb));
                         }
                     }
@@ -465,7 +468,7 @@ namespace SE.Runtime.Cities
                     {
                         float yaw = a + (Hash(seed, k + 401) - .5f) * 1.6f;
                         var tilt = math.mul(quaternion.RotateY(MapSpace.Yaw(yaw)), math.mul(quaternion.RotateX((Hash(seed, k + 402) - .5f) * 1.2f), quaternion.RotateZ((Hash(seed, k + 403) - .5f) * .9f)));
-                        PutRot(Part.Concrete, new float3(at.x, y + .006f, at.y), tilt, new float3(.06f + .04f * Hash(seed, k + 404), .014f + .006f * li, WallHigh(li) * .55f), BarrierConcrete * memory * (.86f + .1f * Hash(seed, k + 405)));
+                        PutRot(Part.Concrete, new float3(at.x, y + .006f, at.y), tilt, new float3(.06f + .04f * Hash(seed, k + 404), .014f + .006f * li, WallH[li] * .55f), BarrierConcrete * memory * (.86f + .1f * Hash(seed, k + 405)));
                     }
                     // rebar: two bent bars standing out of it
                     if (Hash(seed, k + 500) < .55f)
@@ -500,7 +503,7 @@ namespace SE.Runtime.Cities
                 // a panel: fallen flat (or propped on the heap), its face up, broken across
                 float yaw = a + (Hash(seed, k + 703) - .5f) * .9f;
                 var tilt = math.mul(quaternion.RotateY(MapSpace.Yaw(yaw)), math.mul(quaternion.RotateX(outward * (1.35f + .25f * Hash(seed, k + 704))), quaternion.RotateZ((Hash(seed, k + 705) - .5f) * .35f)));
-                float pw = .08f + .05f * Hash(seed, k + 706), ph = WallHigh(li) * (.55f + .3f * Hash(seed, k + 707));
+                float pw = .08f + .05f * Hash(seed, k + 706), ph = WallH[li] * (.55f + .3f * Hash(seed, k + 707));
                 if (!PerfFlags.OffRubble2)
                 {
                     // polishfx: the panel snapped into two or three shorter pieces, each settled at its own angle and
@@ -513,12 +516,12 @@ namespace SE.Runtime.Cities
                         var pa = at + Polar(a) * (outward * seg * b * 1.06f) + Tan(a) * ((hb - .5f) * pw * .5f);
                         if (OverWater(pa)) continue;
                         var rot = math.mul(quaternion.RotateY(MapSpace.Yaw(yaw + (hb - .5f) * .7f)), math.mul(quaternion.RotateX(outward * (1.05f + .5f * Hash(seed, k * 4 + b + 722))), quaternion.RotateZ((Hash(seed, k * 4 + b + 723) - .5f) * .9f)));
-                        PutRot(Part.Concrete, new float3(pa.x, Ground(pa.x, pa.y) - .004f + .01f * b * hb, pa.y), rot, new float3(pw * (.45f + .35f * hb), seg * (.7f + .2f * Hash(seed, k * 4 + b + 724)), WallThick(li) * .4f),
+                        PutRot(Part.Concrete, new float3(pa.x, Ground(pa.x, pa.y) - .004f + .01f * b * hb, pa.y), rot, new float3(pw * (.45f + .35f * hb), seg * (.7f + .2f * Hash(seed, k * 4 + b + 724)), WallT[li] * .4f),
                             math.lerp(BarrierConcrete, new float3(.42f, .38f, .33f), .45f + .1f * b) * memory * (.78f + .16f * hb));
                     }
                 }
                 else
-                PutRot(Part.Concrete, new float3(at.x, y - .002f, at.y), tilt, new float3(pw, ph, WallThick(li) * .5f), math.lerp(BarrierConcrete, new float3(.42f, .38f, .33f), .45f) * memory * (.8f + .14f * Hash(seed, k + 708)));   // dust- and soot-stained, not the clean wall face
+                PutRot(Part.Concrete, new float3(at.x, y - .002f, at.y), tilt, new float3(pw, ph, WallT[li] * .5f), math.lerp(BarrierConcrete, new float3(.42f, .38f, .33f), .45f) * memory * (.8f + .14f * Hash(seed, k + 708)));   // dust- and soot-stained, not the clean wall face
                 // the panel's rebar torn out along its broken edge
                 for (int s = 0; s < 2; s++)
                 {

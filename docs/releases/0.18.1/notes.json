@@ -1,10 +1,9 @@
 {
  "schema": 1,
  "version": "0.18.1",
- "date": "2026-12-28",
- "draft": true,
+ "date": "2026-12-30",
  "title": "Shattered Empires 0.18.1",
- "summary": "The Mire is now the Black Tide, a crowd of tens of thousands of creatures, with new strains, mutations and up to 8 players in co-op. Forests are rebuilt, thick grass covers the battlefield and jets fly like planes. Defences are rebuilt as modern SAM sites, HESCO and concrete perimeters with working gates. Every unit has one clear upgrade, roads and bridges get their own tool, aircraft can escort, there is a battle camera and a match recap, a new adaptive score, and you can host your own server.",
+ "summary": "The Mire is now the Black Tide, a crowd of tens of thousands of creatures, with new strains, mutations and up to 8 players in co-op. Forests are rebuilt, thick grass covers the battlefield and jets fly like planes. Bases are rebuilt from headquarters to wall, and defences as modern SAM sites. Every unit has one clear upgrade, roads and bridges get their own tool, aircraft can escort, there is a battle camera and a match recap, a new adaptive score, and you can host your own server.",
  "since": {
   "version": "0.18.0",
   "commit": "9eb12bf5"
@@ -19,13 +18,19 @@
      "items": [
       "The Mire is now the Black Tide: a crowd of up to 65,000 creatures that piles up against your walls and pours over them, strains formed from the mass itself, wave mutations, flanking attacks and co-op for up to 8 players.",
       "AA batteries are now SAM sites: a missile launcher that turns to track aircraft, a spinning search radar, a fire-control shelter and spare missiles, dug in behind an earth berm.",
-      "City walls are now a modern military perimeter: HESCO barriers, then concrete T-walls, then tall blast walls, with razor wire, sangars and guard towers. Gates slide open for your and your allies' units and stay shut to enemies.",
+      "City walls are now a modern concrete perimeter: a low wall with piers, then tall panels with wire and watchtowers, then a battered wall with a railed walk and guard towers. Gates slide open for you and your allies and stay shut to enemies.",
       "Forests are rebuilt: oaks, birches, poplars and bushes with real branches and leafy crowns, real trees out to the far zoom, and heavy vehicles that push through woods, felling the trees in their path and wearing tracks into dirt roads.",
       "Jets fly and fight like planes: they bank and pitch through turns, dogfight, and the Warthog dives on its target firing from the nose. Missiles burst in airbursts and downed aircraft fall burning.",
       "Every unit now has one single-level upgrade that changes how it plays: smoke rounds for mortars, star shells for SP guns, active protection for the exo, foxholes for militia, a recoilless rifle for scout buggies, incendiary bombs and more.",
       "Battle camera: press F9 (or the camera button) and the camera follows the fighting across the map by itself, with establishing shots, tracking shots, orbits round sieges and small captions. Any key or click takes command back.",
       "Host your own server from Settings › Server for you and your friends. The game ships its own Node runtime for it, so nothing else needs installing."
      ]
+    },
+    {
+     "type": "image",
+     "image": "base.jpg",
+     "caption": "A full base: every building and the headquarters rebuilt in brick, concrete and coloured roofs.",
+     "alt": "A round base seen from above with a headquarters in the middle of a ring road and eight different buildings round it"
     }
    ]
   },
@@ -86,7 +91,7 @@
       "Every defence is easier to tell apart from above: bigger guns, camouflage paint and wear, pale concrete roofs and rims, and team-coloured stripes on every turret.",
       "Defences look manned and supplied: crews, ammunition crates, camo nets and spent brass. Damage reads in steps, from chipped concrete to a burnt-out wreck; damaged walls crack, then panels topple, then the wall is wrecked.",
       "Finishing a defence is a moment: the spot settles with a thud and a puff of dust, and a new turret's gun comes alive and sweeps its arc before it settles.",
-      "City gates are steel gates with a guard booth, a barrier arm, hazard stripes and a concrete-block chicane. Trenches read better from above: a darker cut, a pale sandbag parapet and an unbroken wire belt."
+      "City gates are sliding steel leaves between gate houses, with a guard room and a red and white barrier on the first level. Trenches read better from above: a darker cut, a pale sandbag parapet and an unbroken wire belt."
      ]
     }
    ]
@@ -99,12 +104,21 @@
      "type": "bullets",
      "items": [
       "New upgrade effects you can see: reactive tiles blow off tanks, smoke screens bloom round armoured cars and over mortar targets, star shells drift down over the battlefield.",
+      "The headquarters is a new, much larger building: a walled forward base that fills its ring road, in brick, concrete and green roofs, with a radar dome, a mast and guard towers. Every tier rises higher, up to a glass command cab, and it breaks down in stages.",
+      "Every building in the base and the wall around it are rebuilt to match: barracks, vehicle and gun works, lab, processor, generator, airfield and silo in brick, concrete and coloured roofs. The wall has piers, towers and real gates, and rises with its level.",
       "The engineers' upgrade is Power Tools (they build and repair twice as fast), bought at the headquarters.",
+      "The technical is gone. The headquarters trains militia, scout buggies and engineers; raiding AIs use armored cars, and early vehicle rewards against the Black Tide bring armored cars and a scout buggy.",
       "Units you train now come out of their building's door: vehicles roll out of the bay under a rising shutter, squads file out of the barracks, aircraft taxi out of the hangar.",
       "Each further Materials Processor or Energy Generator you own yields less: 100 %, 85 %, 72 %, 61 % and so on, never under 40 %. Levels still add +40 %. The base wheel shows what the next one adds.",
       "Every infantry squad can now capture objectives, mortar crews and repair drone teams included. They still can't garrison buildings.",
       "Right-clicking an enemy or a base sends the whole selection there as one group that keeps closing in while the target is out of sight. Big groups no longer leave units behind, and orders onto unexplored sea or another island go to the nearest shore."
      ]
+    },
+    {
+     "type": "image",
+     "image": "headquarters.jpg",
+     "caption": "The headquarters at Tier III. Every tier grows upwards.",
+     "alt": "A walled headquarters with a tall command tower, radar dome and watchtowers inside a ring road"
     }
    ]
   },
@@ -175,7 +189,8 @@
      "items": [
       "Forest fires creep forward as one smooth, ragged line of flame instead of jumping from hex to hex. The fire fingers ahead, leaves unburnt pockets, and the black ground, glowing edge and singed grass follow the same line.",
       "Flames are real tongues that lick, surge and die back with their fuel at a real fire's pace, in place of swarms of quick flat sprites. They differ in height and width along the line, with quiet stretches of low flame.",
-      "As the line passes, some trees torch: flame climbs into the crown for about ten seconds, the leaves brown and blacken, and a black snag is left standing on charcoal ground with ash streaks.",
+      "A forest fire visibly takes every tree: a glowing edge climbs it from the foot to the top, the big oaks and broadleaf trees go up in flames one after another, and nothing turns black without burning first.",
+      "A wood that burns down keeps its trees as charred snags, each in its place, near and far. Later most of them topple and scrub comes up.",
       "Fire colour matches real fire: pale yellow only low in the flame, orange through it, dark red at the tips, then smoke. At night it stays deep orange, and fires light their surroundings with a slow, warm flicker.",
       "Burning woods send up a dark column of smoke, so from far out a forest fire reads as a ragged front of flame under smoke.",
       "Infantry killed by flamethrowers, flame turrets, napalm or wildfire die burning: some stagger a few steps, some beat at the flames, some drop at once, and the body chars.",
@@ -185,6 +200,12 @@
       "Flamethrowers throw a torn stream of burning fuel that leaves a short line of fire where it lands. Napalm burns as a low, very sooty pool that smoulders afterwards.",
       "Smoke rising from burning buildings and wrecks is thinner up close, so it no longer hides the fighting, and still reads as a dark column from far out."
      ]
+    },
+    {
+     "type": "image",
+     "image": "wildfire.jpg",
+     "caption": "A forest fire takes hold of each tree before the wood turns black.",
+     "alt": "A tree with its lower crown on fire between burnt trunks, next to green grass"
     }
    ]
   },
@@ -201,10 +222,18 @@
       "Trees no longer pop from one detail level to the next as the camera moves: each tree dissolves smoothly into the next.",
       "Woods keep their shade on the ground when zoomed out, so a forest reads as a forest with dappled shade under it.",
       "Forests vary more: crowns differ tree to tree, trunks lean a little, a few dead trees stand among the living, and saplings and shrubs soften a wood's edge. In winter most broadleaf trees stand bare; conifers keep their needles.",
+      "Each kind of broadleaf tree has its own autumn colours, and in snowy country trees and bushes carry snow on their upper sides.",
       "A tree right in front of a heavy vehicle is shoved over after a moment of pushing and falls away from it; trees alongside bend aside and spring back. Blasts bend the trees around them.",
+      "A tree pushed over by a tank is the very tree that stood there: it falls from its foot with crown, snow and shadow and comes to rest on the ground. Bushes under the tracks go flat and stay flat.",
       "Worn tracks, ruts and dirt roads show at every zoom as continuous, smoothly curving lines that widen into dirt roads gradually and fade out at their ends.",
       "Thick, wind-swept grass now covers the battlefield out to combat zoom, except where snow lies, with no seam where it meets the ground. Troops and vehicles flatten it and it springs back. Settings › Graphics › Grass density sets how thick it grows (25–150 %)."
      ]
+    },
+    {
+     "type": "image",
+     "image": "grass.jpg",
+     "caption": "Thick grass covers the ground up to the foot of every tree.",
+     "alt": "Dense green grass with small flowers between oaks, seen from close above"
     }
    ]
   },
@@ -238,7 +267,7 @@
      "type": "bullets",
      "items": [
       "The Build wheel is now the Defense wheel (B, or the Defense button at the bottom centre): trenches, watchtowers, bunkers, anti-armor, anti-air and artillery emplacements, Field Repair and sensor posts.",
-      "The base wheel: each unit's upgrade sits right beside it and one click starts it. The walls and centre gun moved to the circle buttons under the wheel. A new turret offers its three paths at once; an upgrade is one click.",
+      "The base wheel: units on the right, each one's upgrade opposite on the left, one click to buy. The centre gun, base tier and walls (a shield) sit along the bottom. A new turret offers its three paths at once; an upgrade is one click.",
       "Selecting your base shows a small card in the bottom-right corner (tier, production, research, walls and turrets, threats, yield) instead of the large panel. It no longer flickers or pushes the wheel around.",
       "Match recap: \"Watch the match recap\" on the result screen plays a 45–90 s film of the match's real fighting, in chapters with captions, the AI's plans and army and economy graphs. When a match ends the whole map is revealed.",
       "Fewer interruptions: no more pop-ups about what the AI is planning or which of your positions is under attack. The minimap still pings fights, and the alert key still jumps to the latest one.",
@@ -290,6 +319,9 @@
   "Screenshots show leaf edges smoothed as the game draws them, not hard-edged.",
   "The download no longer carries leftovers of the old browser and Electron clients: the game is the Unity client and the Node server only.",
   "Infantry and the Repair Drone Team no longer leave tyre-like marks on the ground; infantry fighting vehicles now leave tracks, and the Black Tide's creatures no longer leave tank ruts and exhaust.",
-  "A burning Humvee, technical or scout buggy no longer keeps its gunner standing at the gun: he is gone as soon as it catches fire, and back once it is repaired."
+  "A burning Humvee or scout buggy no longer keeps its gunner standing at the gun: he is gone as soon as it catches fire, and back once it is repaired.",
+  "Explosions no longer flash a thin black ring for a single frame.",
+  "The ground under a base no longer changes from gravel to dark paving slabs when its headquarters falls: the same ground, lots and lanes stay, with scorch marks and craters over them.",
+  "A strategic missile leaves its silo upright and through the middle of the open doors (it rose lying flat, and its launch plume came first, from beside the shaft)."
  ]
 }

@@ -98,13 +98,16 @@ namespace SE.Runtime.Effects
             }
         }
 
-        /// <summary>An armed silo breathing steam from its vents (call about once a second).</summary>
-        public void SiloVent(float3 p, float size)
+        /// <summary>An armed silo breathing steam from its vents (call about once a second); atMouth: p is the vent's mouth itself.</summary>
+        public void SiloVent(float3 p, float size, bool atMouth = false)
         {
-            var at = new float3(p.x + (R() - .5f) * size * .4f, GroundOr(p) + size * .35f, p.z + (R() - .5f) * size * .4f);
+            var at = atMouth ? p + new float3((R() - .5f) * .06f, 0, (R() - .5f) * .06f) : new float3(p.x + (R() - .5f) * size * .4f, GroundOr(p) + size * .35f, p.z + (R() - .5f) * size * .4f);
             Emit(at, Wind * .2f + new float3(0, .22f + R() * .1f, 0), size * .14f, size * .3f, 2.4f + R(),
                 new float3(.92f, .92f, .9f), new float3(.84f, .85f, .87f), .32f, false, 0, .7f, .04f);
         }
+
+        /// <summary>Seconds after a launch that the motor lights: the blast doors run apart over .7 s (CityRenderer.SiloDoorOpen).</summary>
+        const float SiloIgnition = .35f;
 
         /// <summary>
         /// The launch itself, on top of <see cref="MissileLaunch"/>: the doors blow steam and dust off the pad in a ring, a
@@ -113,7 +116,7 @@ namespace SE.Runtime.Effects
         public void SiloLaunchPrep(float3 p)
         {
             float q = math.max(.4f, Intensity), floor = GroundOr(p);
-            var g = new float3(p.x, floor + .05f, p.z);
+            var g = new float3(p.x, math.max(floor + .05f, p.y), p.z);   // p: the mouth of the shaft, on the launch block's deck
             for (int k = 0; k < (int)(26 * q); k++)
             {
                 float a = k * 6.283f / (26 * q) + R() * .2f;
@@ -121,12 +124,14 @@ namespace SE.Runtime.Effects
                 Emit(g + side * .2f, side * (1.4f + R() * .9f) + new float3(0, .05f + R() * .1f, 0), .16f, .7f, 3.5f + R() * 2.5f,
                     new float3(.86f, .84f, .8f), new float3(.62f, .6f, .56f), .55f, false, 0, 1.6f, .03f);
             }
+            emitDelay = SiloIgnition;   // the plume and the column follow when the doors stand half open
             for (int k = 0; k < (int)(10 * q); k++)   // the hot plume out of the shaft
                 Emit(g + new float3(0, .1f + k * .12f, 0), new float3((R() - .5f) * .2f, 1.4f + R() * .8f, (R() - .5f) * .2f), .18f, .35f, .7f + R() * .4f,
                     new float3(1f, .86f, .55f), new float3(1f, .42f, .12f), 1f, true, 3.2f, 1.2f, 0);
             for (int k = 0; k < (int)(12 * q); k++)   // the column that stands over the silo
                 Emit(g + new float3((R() - .5f) * .3f, .2f + k * .35f, (R() - .5f) * .3f), Wind * .08f + new float3(0, .18f + R() * .12f, 0), .35f, .8f, 16f + R() * 10f,
                     new float3(.82f, .81f, .79f), new float3(.6f, .6f, .61f), .5f, false, 0, .4f, .03f);
+            emitDelay = 0f;
             AddEmitter(g, .32f, 25f, EmitterSmoke);
             ShakeAt(p, .7f);
         }

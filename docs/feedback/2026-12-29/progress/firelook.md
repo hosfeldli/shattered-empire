@@ -285,7 +285,7 @@ spread stays per hex.
   ten times a second the crowded give way (the younger fades over ~1 s) and stretched gaps fill (fading in), through a
   spatial hash. Each strip's two ends walk along the contour from the marker (two steps, each laid back on the line) and stop
   short where it turns hard (a finger's tip, a bay closing), so strips bend with the line, overlap by a third and never
-  stick off it as a lone tongue; a marker off the line (fading where two fronts met) keeps a straight strip. Spacing
+  stick off it as a lone tongue; a marker off the line (fading where two fronts met) keeps its last ends. Spacing
   .55 close in, 1.5/2.5/4x from higher up, wider again while the markers crowd the bodies' budget.
 * **The field window** (`EffectsRenderer.FireFront.cs`): 256x256 RGBA-half texels round the view (contour: seconds to the
   front clamped to +-5; heat; age), a cell apart close in and 2/4/8 cells apart from higher up, so every zoom reads the same
@@ -325,7 +325,64 @@ spread stays per hex.
 * Offline harness (not in the repo): `D:/Projects/se_scratch/fb/firelook_tmp/sim/Sim2.cs` replicates wildfire.js's spread on a
   22x18 grid and runs FireField and FireMarkers unchanged, writing frames and motion statistics.
 
+## Wrap-up: flashing, jumping, clipping (2026-12-30)
+
+The user accepted the look and the creeping motion, then watched it live: "noticing some clipping and flashing and jumping
+with some of the flames". Stills had hidden it, so everything below was found and checked frame by frame in clips filmed at a
+real 30 frames a second in the player. What was wrong and what was done:
+
+| seen | cause | now |
+|---|---|---|
+| flames race and flash, worse as the match goes on | a strip's frame was time x a rate that changes with its size (-240 to +290 frames a second at 150 s) | each strip adds dt x rate to its own phase (`TickStrip`) |
+| strips jump, shrink, mirror | ends, height and place set afresh every frame | they glide: root .6 unit/s, ends .25 (faster with the wider spacing from higher up), height .6; the ends never pass through each other |
+| flames pop in and out | the new strip's fade followed the heat | `Vis`: up over about 1.1 s, down over about .7 s |
+| overlapping flames swap | drawn in body order | back to front, last frame's order kept unless clearly wrong (`OrderStrips`, margin .15) |
+| patches of glowing ground light up in one frame | the glow followed the field's distance, the splat and the field's heat | a texel's share of flame rises at most 1.5 a second and falls at most 1 (`SplatFlames`); its brightness is that share, not the field's heat |
+| flat-cut flames | the ground, slopes and trunks cut the card; its lower edge cut the foot | depth taken toward the camera, a wider soft fade, a soft foot |
+| a sideways comb, diagonal streaks | a strip seen end-on, or bent into the view | three narrow upright pieces on the line, by how steeply the two halves climb the screen; the glow under each piece only |
+| from the middle zoom a big flame flashes on and off | the volume's axis was the field's gradient, which turns over from frame to frame where the field is level | the volume lies along the strip's glided ends (`GlideFront`) |
+| a hard line sweeps over the flames while zooming | the volume shader took two depth samples nearer than 7.8 units and one beyond | the two close up before one takes over (also for buildings) |
+| a thin black ring for one frame | a shock front drawn before the camera's colour copy existed; burning woods used it as shimmer | not drawn in its first frame; the woods no longer use it |
+| a pale pink ribbon at night | the glow painted along the whole edge | deep orange, narrower, only under flames, broken into embers under low ones |
+
+**Proof** (player build 44, `7758a874`, match time 621 to 705 s; `D:/Projects/se_scratch/fb/firelook_shots/player/final/`):
+* `front.mp4` (621-631 s), `slope.mp4` (641-651), `trees.mp4` (661-671), `turn.mp4` (682-692), `zoom.mp4` (695-705), each 10 s at a real
+  30 frames a second. A detector marks patches that change for one frame only; its worst spots in every clip were then looked at as
+  consecutive zoomed frames. They are the flames' own flicker: no flash, no jump, no hard cut, the front creeps, no hex outlines. One
+  real step is left, in the zoom clip (see What remains). Stills: `late_front.png`, `late_slope.png`, `late_turn.png`.
+* Counters over 60 s with a live fire at 87 frames a second (build 41, `71523ec8`, match time 190-347 s; 5224 frames): playback never runs
+  backwards and is off its own pace by at most .013 %; largest move in one frame .031 unit for a strip's end, .019 for its foot, .014 for its
+  height, .05 for its fade; 9 changes of draw order; no marker moved more than .02 unit in a frame.
+* The same counters at 733-793 s (build 44) are as low, but the staged fire was dying and the window ran at 5 frames a second, so
+  they prove little. The staging and the counters were mended afterwards (`4ffd4422`) and not run again.
+* Cost by stopwatch: strips about .10 ms and the glow's window about .06 ms a frame (CPU); the shader changes are a few instructions. No build of
+  before the wrap-up was measured beside this one.
+
+**The building fire lane's own order** (`FireBodies.cs`, "fb/buildingfire anti-flash") sorts the volumes, this lane's the strips:
+two separate draws, so they do not fight. The combat stills of the three fire bands (build 44, by day) look the same as that lane's own.
+
+**What remains**
+* **Zooming past view distance about 9.2 (out; 7 on the way in), and again at 18 and 37:** the fire field's window goes from a cell to
+  two cells a texel, so the burnt edge moves by a few pixels and a tree on the edge can catch or go out in one frame (`zoom.mp4`, frame 214). A
+  few pixels, once per zoom. The cure is to blend the finer window towards the coarser over the last refills before the step
+  (`UpdateFrontMap`), about 25 lines: not done.
+* **Compiled but not seen in a build** (the last commit of the code): a smoulder's flame spreads into its three tongues by degrees
+  (`Wide`; it switched in one frame), and the window sits on whole steps, so a pan zoomed out no longer moves the burnt edge.
+* **Not checked in the player:** the night edge (seen in the editor only), the counters late in a match with a live fire, building fires at
+  night and from close or middle distance.
+
+The staging: `node tools/fb-shots.mjs --player=... --out=... --scenario=firelate --timeout=35 [--extra="-fl-part clips,stills,count,night,perf"]`
+with `SE_FB_FIRELATE` the second the fire is lit (430: filmed from 610 s; 10: at once).
+
 ## Merge notes
+
+* **Wrap-up** (after `b6d07a7d`), new files `App/GameBootstrap.FireFrontShots.cs`, `test/firelate-staging-2026-12-30.test.js`. This lane's own
+  files: `FireFront.cs`, `FireMarkers.cs`, `FireStrips.cs`, `FireStrip.shader`, `FireBody.shader` (the volume's samples and a front's soft
+  fade: take mine). Shared, small: `FireBodies.cs` (fields of `FireBody`, `Quick` in `KeepFront`, the strip and `GlideFront` lines in `DrawBodies`,
+  the shimmer line gone from `ForestSparks`; the crown block is lane treepass's and untouched), `Distortion.cs` (`DrawDistortions`' first
+  lines), `Terrain.shader` (the `core` and `frontGlow` lines only), `GameBootstrap.FeedbackShots.cs` (one line: the `firelate` group; treepass
+  changes one line there too, keep both), `tools/fb-shots.mjs` (`--scenario=firelate`, `--timeout`), `devFeedbackScenario.js` `stageFlames` and
+  one line in `actionGame.js` (`fbfirelate`).
 
 * **Checkpoints 2 and 2b** (after `22f17849`): new files `FireField.cs`, `FireMarkers.cs`, `EffectsRenderer.FireFront.cs`,
   `EffectsRenderer.FireStrips.cs`, `FireStrip.shader`, `Textures/FireStripA{Atlas,Flow}.png`, `tools/blender/build_fire_strip.py`.
@@ -470,3 +527,9 @@ spread stays per hex.
 * Burnt ground, the fire's glowing edge and its light no longer trace hex outlines at any zoom, and a fire with nothing left to burn dies down over a few seconds.
 * Flamethrower men are now spread across their squad, turn to face the target, and every jet leaves the man's own nozzle in the direction he faces. Flame turrets fire along their barrel. No more flames from the squad's centre or sideways.
 * Burnt ground no longer goes on charring while the game is paused.
+* Flames along a forest fire no longer flash, race or jump as a match goes on: each flame keeps its own steady pace, and its ends, height and place glide instead of snapping.
+* Forest flames are no longer cut off along a hard line by slopes, trunks or the ground, and a fire line running away from the camera reads as upright flames instead of a sideways comb.
+* Zooming out over a forest fire no longer makes big flames flash on and off or draws a hard line across them.
+* A forest flame now flares up and dies down over about a second instead of popping in and out, and so does the glow on the ground beneath it.
+* At night the burning edge of a forest fire glows deep orange in broken embers instead of a pale pink ribbon.
+* Explosions and burning woods no longer flash a thin black ring for a single frame.

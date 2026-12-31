@@ -396,11 +396,12 @@ class Asset:
         return self
 
     # -------------------------------------------------------------- bake + export
-    def export(self, path, ao_radius=.09, ao_rays=20, ao_strength=.62, ground_ao=None, split_angle=38, atlas=None):
+    def export(self, path, ao_radius=.09, ao_rays=20, ao_strength=.62, ground_ao=None, split_angle=38, atlas=None, scale=1.):
         """atlas (base-art 2026-12-12, opt-in): (layer, rule) writes SEM2 in the InstancedLit tiling mode. rule(key,
         surface, face normal) -> (tile 0..15, repeat size in model units) or None (that face stays on the vertex-colour
         path). Tiled faces get box-projected UVs (the dominant normal axis), offset by +64 so they stay positive (the
-        decoder treats u < -0.5 as untextured); the vertex colour (palette x AO) still multiplies the texture."""
+        decoder treats u < -0.5 as untextured); the vertex colour (palette x AO) still multiplies the texture.
+        scale (2026-12-30): the written size of the whole model; tiled textures keep their real repeat size."""
         bm = self.bm
         bmesh.ops.triangulate(bm, faces=bm.faces[:])
         bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
@@ -465,7 +466,7 @@ class Asset:
                 c = tuple(max(0, min(255, int(round(ch * shade * 255)))) for ch in vcol)
                 uvk = None
                 if tl is not None:
-                    uvk = (tl[0], round(v.co[pu] / tl[1] + 64, 5), round(v.co[pv] / tl[1] + 64, 5))
+                    uvk = (tl[0], round(v.co[pu] * scale / tl[1] + 64, 5), round(v.co[pv] * scale / tl[1] + 64, 5))
                 key = (v.index, round(n.x, 3), round(n.y, 3), round(n.z, 3), c, surf, bone, uvk)
                 i = lookup.get(key)
                 if i is None:
@@ -480,7 +481,7 @@ class Asset:
                 fh.write(name + b'\0' * (36 - len(name)))
             else:
                 fh.write(b'SEM1'); fh.write(struct.pack('<II', len(verts), len(index)))
-            for p, _, _, _, _ in verts: fh.write(struct.pack('<3f', p.x, p.z, p.y))
+            for p, _, _, _, _ in verts: fh.write(struct.pack('<3f', p.x * scale, p.z * scale, p.y * scale))
             for _, n, _, _, _ in verts: fh.write(struct.pack('<3f', n.x, n.z, n.y))
             for _, _, c, _, _ in verts: fh.write(struct.pack('<4B', c[0], c[1], c[2], 255))
             for _, _, _, s, _ in verts: fh.write(struct.pack('<f', float(s)))

@@ -43,12 +43,13 @@ namespace SE.Runtime.Cities
         /// <summary>fb/turrets: perimeter turrets draw the base emplacement (Bld_city_turret2) and the Def_pt_* heads; -perf-off turret2: the old ones.</summary>
         static bool Turret2 => !PerfFlags.OffTurret2 && HasStaged("city_turret2");
         const int StageCount = 4;
-        static int ModelSlots => StagedKeys.Length * StageCount;
+        // after the staged buildings: the city wall's modules (Wall_*, CityRenderer.Walls2.cs), one slot each
+        static int ModelSlots => WallSlots + WallModelCount;
         static Mesh[] stagedHi, stagedLo;
         // 2026-11-20 (performance): meshes are decoded the first time a building of that type and stage is drawn, not
         // all ~120 at once, so a match only holds the models it shows and nothing hitches when the first base appears.
         static bool[] hiLoaded, loLoaded;
-        static string StagedName(int slot) => "Bld_" + StagedKeys[slot / StageCount] + "_s" + (slot % StageCount);
+        static string StagedName(int slot) => slot >= WallSlots ? WallModelName(slot - WallSlots) : "Bld_" + StagedKeys[slot / StageCount] + "_s" + (slot % StageCount);
         static Mesh HiMesh(int slot)
         {
             if (!hiLoaded[slot]) { hiLoaded[slot] = true; stagedHi[slot] = ModelLibrary.Get(StagedName(slot)); }
@@ -145,6 +146,10 @@ namespace SE.Runtime.Cities
             cell.Batches = next;
         }
 
+        /// <summary>A little light of their own for standing buildings, as the wall has (CityRenderer.Walls.cs Lift): the walls
+        /// turned from the sun read as brick and concrete, not as black. A ruin stays as dark as it is.</summary>
+        const float StagedLift = .09f;
+
         /// <summary>Place a staged model (its pivot at the building centre on the ground datum).</summary>
         void PutStaged(string key, int stage, float3 mapPos, float mapYaw, float3 size, float3 color)
         {
@@ -152,11 +157,14 @@ namespace SE.Runtime.Cities
             if (slot < 0) return;
             EnsureModelBatches(current);
             var p = MapSpace.W(mapPos);
-            var data = InstanceData.TRS(p, MapSpace.Yaw(mapYaw), size, new float4(color, 0));
+            var data = InstanceData.TRS(p, MapSpace.Yaw(mapYaw), size, new float4(color, stage < 3 ? StagedLift : 0));
             current.Batches[slot].Add(data);
             instanceTap?.Add((slot, data));
-            float r = .75f * math.max(size.x, size.z);
-            bmin = math.min(bmin, p - new float3(r, 0, r)); bmax = math.max(bmax, p + new float3(r, 1.2f * size.y, r));
+            float r = .75f, top = 1.2f;
+            var mesh = HiMesh(slot - (int)Part.Count);   // slot is the batch index: the ordinary parts come first
+            if (mesh != null) { var mb = mesh.bounds; r = math.max(r, new Vector2(mb.extents.x, mb.extents.z).magnitude); top = math.max(top, mb.max.y); }   // the headquarters is wider and taller
+            r *= math.max(size.x, size.z);
+            bmin = math.min(bmin, p - new float3(r, 0, r)); bmax = math.max(bmax, p + new float3(r, top * size.y, r));
         }
 
         /// <summary>The cell's batches; staged models switch to their LOD meshes when the cell is far from the eye.</summary>

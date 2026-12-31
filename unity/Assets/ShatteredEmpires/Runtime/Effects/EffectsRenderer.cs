@@ -545,7 +545,7 @@ namespace SE.Runtime.Effects
             markClock += Mathf.Max(0f, dt * simulationRate);
             TickFlameGround(Mathf.Max(0f, dt * simulationRate));   // fb/buildingfire: flamethrower landings and napalm pools (EffectsRenderer.FlameGround.cs)
             TickBodies(Mathf.Max(0f, dt * simulationRate));   // fb/firelook: the persistent flame bodies' heat (EffectsRenderer.FireBodies.cs)
-            AdvanceBodies(Mathf.Max(0f, dt));   // fb/firelook: and their flames' motion, on the effects clock
+            AdvanceBodies(Mathf.Max(0f, dt), simulationRate > 0f);   // fb/firelook: and their flames' motion, on the effects clock (the strips' stop while paused)
             craters.Refresh(markClock); RefreshFieldCraters(); wrecks.Refresh(markClock); rubble.Refresh(markClock); RefreshDecals(markClock); RefreshTracks(markClock); RefreshFoxholes(markClock); UpdateBlightFx();
             UpdateFlashes(dt);   // effect lights (EffectsRenderer.Lights.cs)
             Shake = Mathf.Max(0, Shake - dt * 1.6f);

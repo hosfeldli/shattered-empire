@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using SE.Core.Protocol;
 using SE.Runtime.Rendering;
 using Unity.Mathematics;
 using UnityEngine;
@@ -21,6 +22,38 @@ namespace SE.Runtime.Cities
     public sealed partial class CityRenderer
     {
         static readonly Dictionary<string, List<Opening>> openingsOf = new Dictionary<string, List<Opening>>();
+
+        /// <summary>Forward base (2026-12-30): the headquarters is a walled yard, so its fire, soot and breaches belong to the
+        /// buildings inside (tools/blender/build_headquarters.py), whose heights differ per tier, not to the recorded
+        /// footprint (the yard wall). Keyed by the staged model.</summary>
+        static readonly Dictionary<string, List<FootRect>> yardWalls = new Dictionary<string, List<FootRect>>
+        {
+            // the core, the brick quarters, the signals wing, the plant room, then what stands on the core (x is the recipe's, mirrored)
+            ["town"] = new List<FootRect> { Yard(0f, -.08f, .22f, .22f, .305f), Yard(-.4125f, -.09f, .1875f, .145f, .176f), Yard(.4125f, -.09f, .1875f, .145f, .20f), Yard(0f, -.392f, .155f, .086f, .17f) },
+            ["town_t2"] = new List<FootRect> { Yard(0f, -.08f, .22f, .22f, .425f), Yard(-.4125f, -.09f, .1875f, .145f, .296f), Yard(.4125f, -.09f, .1875f, .145f, .28f), Yard(0f, -.392f, .155f, .086f, .17f), Yard(0f, -.08f, .16f, .16f, .594f) },
+            ["town_t3"] = new List<FootRect> { Yard(0f, -.08f, .22f, .22f, .425f), Yard(-.4125f, -.09f, .1875f, .145f, .296f), Yard(.4125f, -.09f, .1875f, .145f, .31f), Yard(0f, -.392f, .155f, .086f, .17f), Yard(0f, -.08f, .16f, .16f, .839f) },
+        };
+
+        /// <summary>2026-12-30 (user: "the hq should take up more of the plot and be larger visually"): the headquarters' yard is
+        /// this many times its old plot (yard wall .679 from the centre, apron .854); radii and heights that go with it use this.</summary>
+        public const float HqScale = 1.4f;
+        static FootRect Yard(float x, float z, float halfW, float halfD, float top) => new FootRect { X = -x, Z = z, HalfW = halfW, HalfD = halfD, Top = top };
+
+        /// <summary>The name a building burns under: its type, or for the headquarters the model of its tier.</summary>
+        public string FireKey(in BuildingRecord b) => b.Type == "town" && b.HasPosition && b.City > 0 ? StagedKey("town", SiteTier(b.City)) ?? "town" : b.Type;
+
+        /// <summary>The walls a fire burns on (by <see cref="FireKey"/>): the recorded footprint, or the building in the headquarters' yard.</summary>
+        public static bool FireWalls(string key, out List<FootRect> rects)
+            => yardWalls.TryGetValue(key, out rects) || Footprints.TryGetValue(key, out rects) && rects.Count > 0;
+
+        /// <summary>The walls that come down in a collapse: for the headquarters the yard wall as well as the building in it.</summary>
+        public static bool CollapseWalls(string key, out List<FootRect> rects)
+        {
+            if (!yardWalls.TryGetValue(key, out var block)) return Footprints.TryGetValue(key, out rects) && rects.Count > 0;
+            rects = new List<FootRect>(block);
+            if (Footprints.TryGetValue("town", out var yard)) foreach (var w in yard) { var r = w; r.Top = .13f * HqScale; rects.Add(r); }
+            return true;
+        }
         static readonly Dictionary<string, List<Opening>> recordedOpenings = new Dictionary<string, List<Opening>>();
         static readonly Dictionary<string, float> modelTopOf = new Dictionary<string, float>();
         static readonly Dictionary<string, RoofGrid> roofOf = new Dictionary<string, RoofGrid>();
