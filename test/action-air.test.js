@@ -39,7 +39,8 @@ test('a patrol runs on fuel: bingo return with fuel in hand, refuel at the base,
   run(g, 1500, () => {
     const air = airOf(g, 0, f);
     states.add(air[0]);
-    if (last === AIR_STATE.refuelling && air[0] === AIR_STATE.airborne) relaunched++;
+    // (a full tank can stand on the pad for one tick, shown as grounded, before the take-off)
+    if ((last === AIR_STATE.refuelling || last === AIR_STATE.grounded) && air[0] === AIR_STATE.airborne) relaunched++;
     last = air[0];
     assert.ok(air[1] >= 0 && air[1] <= 255, 'fuel is a 0-255 byte');
     if (!f.grounded) minFuel = Math.min(minFuel, f.fuel);
