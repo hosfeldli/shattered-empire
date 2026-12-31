@@ -32,6 +32,7 @@ ONLY = set(args[1:])
 if 'SE_ONLY' in globals(): ONLY = set(SE_ONLY)
 NOBUILD = bool(globals().get('SE_NOBUILD'))
 os.makedirs(OUT, exist_ok=True)
+AO_BASE = .44      # corner shading (was .62): piers, bands and window frames everywhere darkened whole facades
 LOD_TRIS = 1400   # a stage heavier than this gets a _lo (level 1); was 2600, which left most damaged stages without one
 # _lod2 (every stage, art round 2): the _lo build with parts under min_long / thinner than min_thin dropped, then a
 # gentle collapse toward LOD2_SHARE of the stage (never below half of what is left): roofs, walls and the silhouette.
@@ -886,12 +887,12 @@ for r in ([] if NOBUILD else recs):
             with open(p0, 'rb') as fh: f = struct.unpack_from('<II', fh.read(12), 4)[1] // 3
         else:
             a = realize(r, stage)
-            v, f = a.export(p0, ao_radius=.07, ao_rays=12, atlas=BASE_ATLAS, scale=r.scale)
+            v, f = a.export(p0, ao_radius=.07, ao_strength=AO_BASE, ao_rays=12, atlas=BASE_ATLAS, scale=r.scale)
         lo = '-'
         if f > LOD_TRIS:
             b = realize(r, stage, lod=True)
             if b.tri_count() > LO_HEAVY: se_lod.simplify_static(b, LO_LONG, LO_THIN, LO_HEAVY, .45)
-            _, lo = b.export(os.path.join(OUT, b.name + '.bytes'), ao_radius=.07, ao_rays=8, atlas=BASE_ATLAS, scale=r.scale)
+            _, lo = b.export(os.path.join(OUT, b.name + '.bytes'), ao_radius=.07, ao_strength=AO_BASE, ao_rays=8, atlas=BASE_ATLAS, scale=r.scale)
             if lo > f * .85:   # the cheap build saved nothing (coarser damage can add rubble): no level 1
                 os.remove(os.path.join(OUT, b.name + '.bytes')); lo = '-'
         else:
@@ -899,7 +900,7 @@ for r in ([] if NOBUILD else recs):
             if os.path.exists(p): os.remove(p)
         c = realize(r, stage, lod=True)
         se_lod.simplify_static(c, LOD2_LONG, LOD2_THIN, int(f * LOD2_SHARE), .5)
-        _, l2 = c.export(os.path.join(OUT, name + '_lod2.bytes'), ao_radius=.07, ao_rays=5, atlas=BASE_ATLAS, scale=r.scale)
+        _, l2 = c.export(os.path.join(OUT, name + '_lod2.bytes'), ao_radius=.07, ao_strength=AO_BASE, ao_rays=5, atlas=BASE_ATLAS, scale=r.scale)
         row.append('%d/%s/%d' % (f, lo, l2))
     stats.append('%-26s ' % row[0] + '  '.join('s%d %-12s' % (i, c) for i, c in enumerate(row[1:])))
     layout += r.layout_lines({1: blasts_for(r, 1), 2: blasts_for(r, 2)})

@@ -145,6 +145,10 @@ namespace SE.Runtime.Cities
             cell.Batches = next;
         }
 
+        /// <summary>A little light of their own for standing buildings, as the wall has (CityRenderer.Walls.cs Lift): the walls
+        /// turned from the sun read as brick and concrete, not as black. A ruin stays as dark as it is.</summary>
+        const float StagedLift = .09f;
+
         /// <summary>Place a staged model (its pivot at the building centre on the ground datum).</summary>
         void PutStaged(string key, int stage, float3 mapPos, float mapYaw, float3 size, float3 color)
         {
@@ -152,7 +156,7 @@ namespace SE.Runtime.Cities
             if (slot < 0) return;
             EnsureModelBatches(current);
             var p = MapSpace.W(mapPos);
-            var data = InstanceData.TRS(p, MapSpace.Yaw(mapYaw), size, new float4(color, 0));
+            var data = InstanceData.TRS(p, MapSpace.Yaw(mapYaw), size, new float4(color, stage < 3 ? StagedLift : 0));
             current.Batches[slot].Add(data);
             instanceTap?.Add((slot, data));
             float r = .75f, top = 1.2f;

@@ -4,8 +4,9 @@
 # Change a part here only if every building that uses it stays right; a part of one building belongs in its own file.
 
 PAL.update({
-    'hq_wall': ((.74, .71, .64), CONCRETE), 'hq_trim': ((.68, .655, .60), CONCRETE), 'hq_deck': ((.47, .47, .45), CONCRETE),
-    'hq_yard': ((.52, .505, .465), CONCRETE), 'hq_frame': ((.30, .32, .31), PLAIN),
+    # paler than they look here: the game lights a shaded wall with little more than the sky, so mid greys turn near black there
+    'hq_wall': ((.87, .84, .765), CONCRETE), 'hq_trim': ((.81, .785, .72), CONCRETE), 'hq_deck': ((.56, .56, .535), CONCRETE),
+    'hq_yard': ((.68, .665, .615), CONCRETE), 'hq_frame': ((.30, .32, .31), PLAIN),
     'hq_glass': ((.12, .19, .22), GLASS), 'radome': ((.78, .78, .73), PLAIN), 'hq_rib': ((.58, .58, .54), PLAIN),
 })
 finalize_palette()

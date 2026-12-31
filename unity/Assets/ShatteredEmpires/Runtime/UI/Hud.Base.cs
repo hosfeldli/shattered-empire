@@ -1029,7 +1029,7 @@ namespace SE.Runtime.UI
             {
                 // the era glyph (the hub's tier pips) of the tier it leads to
                 Id = "upgrade:tier", Icon = site.Tier >= 2 ? "era_up3" : "era_up2", Hotkey = InputFacade.KeyLabel("upgrade_base"), Angle = 0f,
-                Name = () => session.Objectives.TryGetValue(siteId, out var s) && s.Tier < 3 ? $"Upgrade to Tier {TierLabels[Mathf.Clamp(s.Tier, 0, 2)]}" : "Tier III headquarters",
+                Name = () => session.Objectives.TryGetValue(siteId, out var s) && s.Tier < 3 ? $"Upgrade to Tier\u00a0{TierLabels[Mathf.Clamp(s.Tier, 0, 2)]}" : "Tier\u00a0III headquarters",
                 Cost = next?["cost"], Seconds = ProtocolDecoder.Int(next?["time"]),
                 Enabled = () => session.Objectives.TryGetValue(siteId, out var s) && s.Tier < 3 && HqOf(siteId).Project == null,
                 Info = () => session.Objectives.TryGetValue(siteId, out var s) && s.Tier < 3 ? TierUnlocks(s.Tier + 1) : null,   // Hud.CombatInfo.cs
