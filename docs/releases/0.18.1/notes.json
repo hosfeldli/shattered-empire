@@ -2,7 +2,6 @@
  "schema": 1,
  "version": "0.18.1",
  "date": "2026-12-30",
- "draft": true,
  "title": "Shattered Empires 0.18.1",
  "summary": "The Mire is now the Black Tide, a crowd of tens of thousands of creatures, with new strains, mutations and up to 8 players in co-op. Forests are rebuilt, thick grass covers the battlefield and jets fly like planes. Bases are rebuilt from headquarters to wall, and defences as modern SAM sites. Every unit has one clear upgrade, roads and bridges get their own tool, aircraft can escort, there is a battle camera and a match recap, a new adaptive score, and you can host your own server.",
  "since": {
@@ -26,6 +25,12 @@
       "Battle camera: press F9 (or the camera button) and the camera follows the fighting across the map by itself, with establishing shots, tracking shots, orbits round sieges and small captions. Any key or click takes command back.",
       "Host your own server from Settings › Server for you and your friends. The game ships its own Node runtime for it, so nothing else needs installing."
      ]
+    },
+    {
+     "type": "image",
+     "image": "base.jpg",
+     "caption": "A full base: every building and the headquarters rebuilt in brick, concrete and coloured roofs.",
+     "alt": "A round base seen from above with a headquarters in the middle of a ring road and eight different buildings round it"
     }
    ]
   },
@@ -108,6 +113,12 @@
       "Every infantry squad can now capture objectives, mortar crews and repair drone teams included. They still can't garrison buildings.",
       "Right-clicking an enemy or a base sends the whole selection there as one group that keeps closing in while the target is out of sight. Big groups no longer leave units behind, and orders onto unexplored sea or another island go to the nearest shore."
      ]
+    },
+    {
+     "type": "image",
+     "image": "headquarters.jpg",
+     "caption": "The headquarters at Tier III. Every tier grows upwards.",
+     "alt": "A walled headquarters with a tall command tower, radar dome and watchtowers inside a ring road"
     }
    ]
   },
@@ -189,6 +200,12 @@
       "Flamethrowers throw a torn stream of burning fuel that leaves a short line of fire where it lands. Napalm burns as a low, very sooty pool that smoulders afterwards.",
       "Smoke rising from burning buildings and wrecks is thinner up close, so it no longer hides the fighting, and still reads as a dark column from far out."
      ]
+    },
+    {
+     "type": "image",
+     "image": "wildfire.jpg",
+     "caption": "A forest fire takes hold of each tree before the wood turns black.",
+     "alt": "A tree with its lower crown on fire between burnt trunks, next to green grass"
     }
    ]
   },
@@ -211,6 +228,12 @@
       "Worn tracks, ruts and dirt roads show at every zoom as continuous, smoothly curving lines that widen into dirt roads gradually and fade out at their ends.",
       "Thick, wind-swept grass now covers the battlefield out to combat zoom, except where snow lies, with no seam where it meets the ground. Troops and vehicles flatten it and it springs back. Settings › Graphics › Grass density sets how thick it grows (25–150 %)."
      ]
+    },
+    {
+     "type": "image",
+     "image": "grass.jpg",
+     "caption": "Thick grass covers the ground up to the foot of every tree.",
+     "alt": "Dense green grass with small flowers between oaks, seen from close above"
     }
    ]
   },
