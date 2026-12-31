@@ -1,10 +1,10 @@
 {
  "schema": 1,
  "version": "0.18.1",
- "date": "2026-12-28",
+ "date": "2026-12-30",
  "draft": true,
  "title": "Shattered Empires 0.18.1",
- "summary": "The Mire is now the Black Tide, a crowd of tens of thousands of creatures, with new strains, mutations and up to 8 players in co-op. Forests are rebuilt, thick grass covers the battlefield and jets fly like planes. Defences are rebuilt as modern SAM sites, HESCO and concrete perimeters with working gates. Every unit has one clear upgrade, roads and bridges get their own tool, aircraft can escort, there is a battle camera and a match recap, a new adaptive score, and you can host your own server.",
+ "summary": "The Mire is now the Black Tide, a crowd of tens of thousands of creatures, with new strains, mutations and up to 8 players in co-op. Forests are rebuilt, thick grass covers the battlefield and jets fly like planes. Bases are rebuilt from headquarters to wall, and defences as modern SAM sites. Every unit has one clear upgrade, roads and bridges get their own tool, aircraft can escort, there is a battle camera and a match recap, a new adaptive score, and you can host your own server.",
  "since": {
   "version": "0.18.0",
   "commit": "9eb12bf5"
@@ -19,7 +19,7 @@
      "items": [
       "The Mire is now the Black Tide: a crowd of up to 65,000 creatures that piles up against your walls and pours over them, strains formed from the mass itself, wave mutations, flanking attacks and co-op for up to 8 players.",
       "AA batteries are now SAM sites: a missile launcher that turns to track aircraft, a spinning search radar, a fire-control shelter and spare missiles, dug in behind an earth berm.",
-      "City walls are now a modern military perimeter: HESCO barriers, then concrete T-walls, then tall blast walls, with razor wire, sangars and guard towers. Gates slide open for your and your allies' units and stay shut to enemies.",
+      "City walls are now a modern concrete perimeter: a low wall with piers, then tall panels with wire and watchtowers, then a battered wall with a railed walk and guard towers. Gates slide open for you and your allies and stay shut to enemies.",
       "Forests are rebuilt: oaks, birches, poplars and bushes with real branches and leafy crowns, real trees out to the far zoom, and heavy vehicles that push through woods, felling the trees in their path and wearing tracks into dirt roads.",
       "Jets fly and fight like planes: they bank and pitch through turns, dogfight, and the Warthog dives on its target firing from the nose. Missiles burst in airbursts and downed aircraft fall burning.",
       "Every unit now has one single-level upgrade that changes how it plays: smoke rounds for mortars, star shells for SP guns, active protection for the exo, foxholes for militia, a recoilless rifle for scout buggies, incendiary bombs and more.",
@@ -86,7 +86,7 @@
       "Every defence is easier to tell apart from above: bigger guns, camouflage paint and wear, pale concrete roofs and rims, and team-coloured stripes on every turret.",
       "Defences look manned and supplied: crews, ammunition crates, camo nets and spent brass. Damage reads in steps, from chipped concrete to a burnt-out wreck; damaged walls crack, then panels topple, then the wall is wrecked.",
       "Finishing a defence is a moment: the spot settles with a thud and a puff of dust, and a new turret's gun comes alive and sweeps its arc before it settles.",
-      "City gates are steel gates with a guard booth, a barrier arm, hazard stripes and a concrete-block chicane. Trenches read better from above: a darker cut, a pale sandbag parapet and an unbroken wire belt."
+      "City gates are sliding steel leaves between gate houses, with a guard room and a red and white barrier on the first level. Trenches read better from above: a darker cut, a pale sandbag parapet and an unbroken wire belt."
      ]
     }
    ]
