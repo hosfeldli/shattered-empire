@@ -793,8 +793,8 @@ namespace SE.Runtime.Cities
             // Legacy factory annexes and damage piles do not belong to these parcels.
             if (b.Type == "modern_block" || b.Type == "modern_office" || b.Type.StartsWith("cinematic_", StringComparison.Ordinal)) return;
             if (b.HasPosition && ctx.Tier >= 2 && stagedKey == null) MilitaryTierEquipment(ctx, b.Type);
-            if (ctx.Level >= 2 && b.Type != "house" && b.Type != "town" && b.Type != "wonder") UpgradeExtras(ctx, b.Type);
-            if (!Showcase && b.OutpostId <= 0) ParcelExtras(ctx, b.Type);   // outpost 0.8.1: no town parking lots on an outpost plot
+            if (stagedKey == null && ctx.Level >= 2 && b.Type != "house" && b.Type != "town" && b.Type != "wonder") UpgradeExtras(ctx, b.Type);
+            if (stagedKey == null && !Showcase && b.OutpostId <= 0) ParcelExtras(ctx, b.Type);   // outpost 0.8.1: no town parking lots on an outpost plot; nor beside the base kit's models, whose lots are complete
             DamageOverlay(b, cx, cz, yaw, seed);
         }
 
