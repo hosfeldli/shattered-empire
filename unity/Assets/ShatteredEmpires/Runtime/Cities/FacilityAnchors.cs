@@ -24,6 +24,9 @@ namespace SE.Runtime.Cities
         public static readonly Dictionary<string, float3> RankBadge = new Dictionary<string, float3>
         {
             // e.g. ["motor_works"] = new float3(0f, .62f, .1f),
+            // base kit (2026-12-30): over the main roof, not up at the height of the control tower or the service tower
+            ["airfield"] = new float3(-.10f, .47f, -.29f),      // the hangar's roof sign
+            ["missile_silo"] = new float3(.39f, .36f, .17f),    // the control bunker, clear of the missile's way up
         };
 
         /// <summary>Building id to the badge anchor's map position (x, y, z), recorded when the building's cell is composed.</summary>
