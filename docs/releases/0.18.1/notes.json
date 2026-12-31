@@ -297,6 +297,8 @@
   "The download no longer carries leftovers of the old browser and Electron clients: the game is the Unity client and the Node server only.",
   "Infantry and the Repair Drone Team no longer leave tyre-like marks on the ground; infantry fighting vehicles now leave tracks, and the Black Tide's creatures no longer leave tank ruts and exhaust.",
   "A burning Humvee or scout buggy no longer keeps its gunner standing at the gun: he is gone as soon as it catches fire, and back once it is repaired.",
-  "Explosions no longer flash a thin black ring for a single frame."
+  "Explosions no longer flash a thin black ring for a single frame.",
+  "The ground under a base no longer changes from gravel to dark paving slabs when its headquarters falls: the same ground, lots and lanes stay, with scorch marks and craters over them.",
+  "A strategic missile leaves its silo upright and through the middle of the open doors (it rose lying flat, and its launch plume came first, from beside the shaft)."
  ]
 }

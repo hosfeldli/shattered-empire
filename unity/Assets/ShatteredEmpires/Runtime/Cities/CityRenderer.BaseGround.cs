@@ -69,7 +69,7 @@ namespace SE.Runtime.Cities
         /// </summary>
         /// fb/lateperf (2026-12-27): resumable, yielding between and inside its draped discs; composed in one go it was the
         /// longest unsliced step of a base recompose (50-190 ms frames, the late-game city hitches).
-        System.Collections.Generic.IEnumerator<bool> BaseHardstandSteps(ObjectiveSite site, float2 origin, float2[] nodes, float foundation, int tier, float3 team, float glow, float memory)
+        System.Collections.Generic.IEnumerator<bool> BaseHardstandSteps(ObjectiveSite site, float2 origin, float2[] nodes, float foundation, int tier, float3 team, float glow, float memory, bool lamps = true)
         {
             SetYardLook();
             // the hardstand grows with the wall tier (the old gravel apron band, UpgradeVisuals.BasePerimeter, folded in)
@@ -86,7 +86,7 @@ namespace SE.Runtime.Cities
             { var e = GroundSectorSteps(origin, 0, plaza, 0, 2 * math.PI, -.0035f, ApronConcrete * memory, Yard2(SurfaceKind.Concrete)); while (e.MoveNext()) yield return false; }
             GroundSector(origin, plaza - .014f, plaza, 0, 2 * math.PI, -.0032f, KerbConcrete * .92f * memory, Yard2(SurfaceKind.Concrete));
             // (2026-12-30: the drain and the painted ring round the old podium lay under the larger headquarters' apron)
-            for (int k = 0; k < 8; k++)
+            for (int k = 0; lamps && k < 8; k++)
             {
                 float a = k * math.PI * .25f + math.PI * .125f;
                 GroundLight(origin + Polar(a) * (plaza - .03f), a, new float3(.026f, .010f, .026f), new float3(1f, .86f, .62f), .45f * glow);

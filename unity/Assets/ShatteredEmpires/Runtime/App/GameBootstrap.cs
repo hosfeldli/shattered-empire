@@ -1357,7 +1357,7 @@ namespace SE.Runtime.App
                         var p = EventPoint(e, true, .08f);
                         bool warheadLaunch = ProtocolDecoder.Str(session.Defs?["WEAPON_KEYS"]?[e.Weapon]) == "warhead" && e.Flight > 3f;   // nuke pass: a strategic launch is always presented (its arc crosses the map)
                         if (!warheadLaunch && !Near(p, reach)) break;
-                        if (warheadLaunch && session.Structures.Buildings.ContainsKey(e.Shooter)) { city?.SiloLaunched(e.Shooter); fx.SiloLaunchPrep(p);audioDirector?.Play("explosion_big", p, 1f, 20f, 4, rts.Distance); }
+                        if (warheadLaunch && session.Structures.Buildings.ContainsKey(e.Shooter)) { city?.SiloLaunched(e.Shooter); fx.SiloLaunchPrep(city != null && city.TrySiloShaftTop(e.Shooter, out var mouth) ? mouth : p); audioDirector?.Play("explosion_big", p, 1f, 20f, 4, rts.Distance); }
                         var target = EventPoint(e, false, .05f);
                         var launchGround = p - new float3(0, .08f, 0);   // airhimars: the battery's ground point (the event point carries a .08 lift)
                         p = WeaponMuzzle(e.Shooter, p, target);

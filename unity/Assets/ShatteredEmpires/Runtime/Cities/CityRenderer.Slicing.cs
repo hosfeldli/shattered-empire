@@ -584,7 +584,7 @@ namespace SE.Runtime.Cities
         IEnumerator<bool> ComposeBasePresentationSteps(ObjectiveSite site, BaseParcel[] lots, float2[] nodes)
         {
             bool held = site.Headquarters != 0 && site.Owner >= 0;
-            if (!held && DestroyedLook(site)) DestroyedBaseGround(site, lots);
+            if (!held && DestroyedLook(site)) { var razed = DestroyedBaseGroundSteps(site, lots, nodes); while (razed.MoveNext()) yield return false; }
             if (!held) yield break;
             var origin = new float2(site.X, site.Z);
             float memory = site.Memory ? .62f : 1f;

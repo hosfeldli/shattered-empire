@@ -17,7 +17,7 @@ namespace SE.Runtime.Effects
         const int MaxRubble = 5000, MaxPending = 96, MaxEmitters = 48;   // R52: rubble lasts 8x longer and there is more of it
         // rubble and vehicle fragments settle into the ground and are gone two minutes after they fell
         const float RubbleHold = 45f * RecoveryScale, RubbleFade = 75f * RecoveryScale;
-        const byte StageCollapse = 0, StageSecondary = 1;
+        const byte StageCollapse = 0, StageSecondary = 1, StageSiloFlash = 2;
         const byte EmitterSmoke = 0, EmitterFire = 1, EmitterWreck = 2, EmitterAcid = 3;
 
         struct Pending { public float At, Scale, Floor; public float3 Point; public byte Kind; }
@@ -407,6 +407,7 @@ namespace SE.Runtime.Effects
                 var stage = pending[i];
                 pending[i--] = pending[--pendingCount];
                 if (stage.Kind == StageCollapse) CollapseStage(stage);
+                else if (stage.Kind == StageSiloFlash) { FlashLight(stage.Point, stage.Scale); Blast?.Invoke(stage.Point, 1.5f); }
                 else SecondaryExplosion(stage.Point + new float3((R() - .5f) * .04f * stage.Scale, 0, (R() - .5f) * .04f * stage.Scale));
             }
             for (int i = 0; i < emitterCount; i++)
